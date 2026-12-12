@@ -1,7 +1,7 @@
 # AI OFFICE
 
-여러 AI(ChatGPT · Muse · Pickle 1 · Pickle 2 · Kling · GitHub)를 **역할별로 연결해**
-기획 → 디자인 → 개발 → QA → 저장 → 테스트 → 최종 검수까지 한 흐름으로 굴리는
+여러 AI(ChatGPT · Muse · Pickle 1 · Pickle 2 · Kling · GitHub, 그리고 **Claude · Gemini · Groq · OpenRouter · OpenAI · Grok**)를
+**역할별로 연결해** 기획 → 디자인 → 개발 → QA → 저장 → 테스트 → 최종 검수까지 한 흐름으로 굴리는
 **웹 기반 AI 프로젝트 오케스트레이션 플랫폼**입니다.
 
 - 무빌드 정적 웹앱 (HTML5 + CSS3 + Vanilla JS ES modules)
@@ -9,6 +9,7 @@
 - 데이터는 브라우저 `localStorage` (`ai_office_state_v1`)에만 저장
 - API 키·GitHub 토큰은 **sessionStorage에만** (탭을 닫으면 삭제), 코드에는 절대 없음
 - GitHub는 실제 `https://api.github.com`만 사용. 가짜 엔드포인트 없음
+- API 멤버는 **실제 LLM API를 브라우저에서 직접 호출**합니다(Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI). 실패하면 그 프로바이더의 실제 오류를 보여주고, 가짜 응답은 만들지 않습니다.
 
 ---
 
@@ -52,6 +53,9 @@ work/ai-office/
 │   ├── planner.js      자연어 → 작업 계획(프로젝트·의도·우선순위·요구사항·9단계)
 │   ├── workflow.js     상태 머신, AI Task Card 생성, 이전 AI 결과 주입, QA, 수정 작업 루프
 │   ├── github.js       GitHub REST API v3 읽기/쓰기, PAT(sessionStorage)
+│   ├── claude.js       Anthropic Messages API 어댑터(헤더·오류 분류) + 키 슬롯
+│   ├── llm.js          LLM 프로바이더 레지스트리·호출·연결 테스트
+│   │                   (Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI)
 │   └── app.js          라우팅, 화면 렌더링, 이벤트 위임, 테마, 토스트/모달
 ├── README.md
 └── tests/verify.py     헤드리스 브라우저 검증 스크립트
@@ -90,14 +94,34 @@ work/ai-office/
 사용자가 붙여넣은 결과를 회수해 다음 AI의 카드에 넣습니다. API 키 입력칸은
 `sessionStorage`에만 저장되며 MANUAL 멤버에게는 나타나지 않습니다.
 
+**API 멤버는 `▶ API 실행`으로 실제 호출합니다.** 엔드포인트의 호스트로 프로바이더를 구분합니다.
+
+| 프로바이더 | 엔드포인트 | 기본 모델 | 무료 티어 |
+| --- | --- | --- | --- |
+| Anthropic (Claude) | `https://api.anthropic.com/v1/messages` | `claude-sonnet-4-20250514` | — |
+| Google Gemini | `https://generativelanguage.googleapis.com/v1beta` | `gemini-2.5-flash` | 지원 |
+| Groq | `https://api.groq.com/openai/v1/chat/completions` | `openai/gpt-oss-120b` | 지원 |
+| OpenRouter | `https://openrouter.ai/api/v1/chat/completions` | `openrouter/free` | `:free` 모델 |
+| OpenAI | `https://api.openai.com/v1/chat/completions` | `gpt-4o-mini` | — |
+| xAI (Grok) | `https://api.x.ai/v1/chat/completions` | `grok-3-mini` | — |
+
+호출 형식: Anthropic은 Messages API(`system` + `messages`, `anthropic-version: 2023-06-01`,
+`anthropic-dangerous-direct-browser-access: true`), Gemini는 모델별 `generateContent`
+(`x-goog-api-key`, `systemInstruction` + `contents`), 나머지는 OpenAI Chat Completions 호환
+(`Authorization: Bearer`, OpenRouter는 `HTTP-Referer` · `X-Title: AI OFFICE`)입니다.
+`max_tokens`/`maxOutputTokens`는 4096, 멤버의 **지시문(instructions)** 은 system으로 전달합니다.
+
 ### 새 AI 멤버 추가 (프리셋 · 이름 감지)
 
 `+ AI 멤버 추가` 모달에서 바로 추가합니다.
 
-- **프리셋**: `Claude`(Anthropic, https://claude.ai) · `Gemini`(Google, https://gemini.google.com) ·
-  `Grok`(xAI, https://grok.com) · `Perplexity`(https://www.perplexity.ai) · `Cursor`(https://www.cursor.com) ·
-  `까바 피클`(Pickle, @kkaba1) · `직접 입력` — 누르면 이름·Provider·역할·모델·지시문·색·링크가 채워집니다.
-  프리셋은 모두 `MANUAL`로 추가되어 호출을 가장하지 않습니다.
+- **프리셋**: `Claude`(MANUAL) · **`Claude (API)`** · **`Gemini (무료 API)`** · **`Groq (무료 API)`** ·
+  **`OpenRouter (무료 API)`** · **`OpenAI (API)`** · **`Grok xAI (API)`** ·
+  `Gemini`(MANUAL) · `Grok`(MANUAL) · `Perplexity` · `Cursor` · `까바 피클` · `직접 입력`.
+  누르면 이름·Provider·역할·모델·지시문·색·링크가 채워지고, **API 프리셋은 `connectionType: 'API'`와
+  엔드포인트까지** 채워 바로 호출할 수 있습니다.
+- 다른 엔드포인트(사내 프록시 등)를 쓰려면 `연결 방식: API` + 지원 프로바이더 호스트를 넣으면 같은 버튼이 생깁니다.
+  지원하지 않는 호스트는 `▶ API 실행` 대상이 아니며, 그 사실을 화면에 적습니다.
 - **이름만 입력 + Enter**로도 즉시 추가됩니다(기본 역할 PLANNER).
 - **바로가기 링크(webUrl)** 는 `http://` / `https://`만 저장·렌더링하며 `javascript:` 같은 값은 버립니다.
 - 추가한 AI는 작업 상세의 **담당 AI**에서 바로 고를 수 있고, `커넥터 설정`에서 고치거나 `삭제`할 수 있습니다.
@@ -156,6 +180,13 @@ work/ai-office/
 
 - `COPY PROMPT` — 해당 단계의 AI Task Card 전체를 클립보드로 복사하고 단계를 `WORKING`으로
 - `PASTE RESULT` — 붙여넣은 결과를 저장하고 `COMPLETED`, 다음 단계 `READY`, 알림 생성
+- `▶ API 실행` — 담당 AI가 API 커넥터(Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI)일 때만 표시.
+  Task Card 전체를 실제 API로 보내고 `WORKING` 표시 → 응답을 그 단계 `result`에 자동 기록, `COMPLETED`,
+  다음 단계 `READY`, 활동 로그·알림 생성. 응답 메타(프로바이더·모델·지연·토큰)를 카드 아래에 남깁니다.
+  - 키가 없으면 프로바이더별 발급 안내 모달(예: Gemini는 aistudio.google.com/apikey)과 토스트를 띄우고 호출하지 않습니다.
+  - 실패하면 그 프로바이더의 실제 오류(401/400 인증, 429 크레딧, 네트워크/CORS 등)를 카드에 표시하고
+    결과를 쓰지 않으며 단계는 `WORKING`으로 남겨 같은 버튼으로 재시도합니다.
+  - 이미 결과가 있는 단계에서 다시 실행하면 덮어쓰기 확인을 먼저 묻습니다.
 - 모션이 필요 없는 작업(`needsMotion=false`)은 6단계를 자동으로 `SKIPPED` 처리
 - 마지막 단계가 끝나면 작업 `DONE`
 
@@ -224,7 +255,7 @@ AI OFFICE가 대신 만들어 주지 않습니다.
 
 **Phase 2 (미구현, 의도적으로 남김)**
 
-- API/MCP 자동 실행: OpenAI·Anthropic 등 API 키로 단계 자동 호출, 스트리밍 결과 수신
+- 스트리밍 응답 수신(현재는 완성된 응답을 한 번에 받아 기록), MCP 자동 실행
 - 실제 GitHub 쓰기 자동화: 이슈 생성, 브랜치 생성, PR 생성, Actions 로그 수집
 - 서버 측 저장/동기화(여러 기기), 사용자 계정
 - 카드 템플릿 편집기, 단계 순서 커스터마이즈, 역할별 프롬프트 라이브러리
@@ -236,12 +267,26 @@ AI OFFICE가 대신 만들어 주지 않습니다.
 python3 tests/verify.py      # 로컬 서버 기동 → 1440×900 / 390×844 헤드리스 검증 → 서버 종료
 ```
 
-검증 항목(91개 → GitHub 비인증 한도 상태에서는 실데이터 2개를 건너뛰고 89개): JS 모듈 로드, 콘솔/페이지 오류 0건, 두 뷰포트 가로 넘침 0px,
+검증 항목(108개): JS 모듈 로드, 콘솔/페이지 오류 0건, 두 뷰포트 가로 넘침 0px,
 커맨드 센터 → PLAN → START → 카드 복사 → 결과 붙여넣기 → 다음 카드에 결과 주입,
 새로고침 후 상태 유지, QA 15항목·판정·이슈·수정 작업 생성, 프로젝트 추가/메모리 편집,
 커넥터 편집, **AI 멤버 추가(프리셋·이름만 Enter·이니셜 자동)·담당 AI 변경·카드 복사+열기·링크 XSS 거부·삭제 시 단계 재배정**,
 **커맨드 센터의 AI 이름 감지 → MANUAL 자동 등록 → 단계 배정**, 단계 건너뛰기/되살리기, 알림 모두 읽음,
 실제 GitHub 데이터(AI/MASTER.md 포함), 스크린샷 저장.
+
+**LLM API 검증(추가 19개)** — `▶ API 실행`·`연결 테스트` 실동작:
+6개 API 프리셋이 엔드포인트·모델 ID·모델 제안을 채우는지, 멤버가 `connectionType: 'API'`로 저장되는지,
+설정 화면의 프로바이더별 모델 datalist·키 입력·테스트 버튼, 키 없이 실행하면 프로바이더별 설정 안내만 뜨고
+호출·가짜 결과가 없는지, **키가 sessionStorage에만 저장되고 localStorage·백업 JSON에는 없는지**,
+**실제 Anthropic 401 · Gemini 400(키 오류)을 인증 오류로 보여주는지**, 잘못된 키로 실행하면
+결과 없이 `WORKING` 유지(재시도)인지, **6개 프로바이더 모두 실제 요청 형식 — 헤더(`x-api-key`/
+`anthropic-version`/`anthropic-dangerous-direct-browser-access`, `x-goog-api-key`, `Bearer`, OpenRouter의
+`X-Title`·`HTTP-Referer`)과 본문(model, max_tokens/maxOutputTokens, system, Task Card), 응답 파싱 —
+이 맞는지**, 응답이 결과로 기록되고 다음 단계가 `READY`가 되는지, 키 삭제가 슬롯만 지우는지,
+6개 커넥터가 있는 화면의 1440/390 넘침, 키가 localStorage에 남지 않는지.
+
+> 실 API 키가 없는 환경이므로 **성공 경로는 네트워크 응답만 스텁**(Playwright route)으로 바꿔 검증합니다.
+> 앱 코드는 그대로 실제 요청을 보내며, 실패 경로는 Anthropic·Gemini의 실제 API에 잘못된 키로 호출해 확인합니다.
 
 > 이 샌드박스에는 Chromium의 공유 라이브러리(`libnss3` 등)와 root 권한이 없어
 > `tests/setup_browser_libs.py`가 Debian .deb을 `/workspace/.browserlibs/`에 풀어 두고

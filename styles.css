@@ -2384,6 +2384,70 @@ pre,
   }
 }
 
+/* ── Claude API connector ─────────────────────────────────────────────────── */
+
+/* [▶ API 실행] — distinct from COPY PROMPT / PASTE RESULT */
+.btn-api {
+  border-color: rgba(217, 119, 87, 0.55);
+  background: rgba(217, 119, 87, 0.14);
+  color: var(--text);
+}
+
+.btn-api:hover {
+  background: rgba(217, 119, 87, 0.22);
+}
+
+.connector-box {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  min-width: 0;
+}
+
+.connector-box-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.connector-box .field {
+  gap: 4px;
+}
+
+.test-result {
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.test-result[data-tone='ok'] {
+  border-color: var(--ok-line);
+  background: var(--ok-soft);
+  color: var(--text);
+}
+
+.test-result[data-tone='err'] {
+  border-color: var(--err-line);
+  background: var(--err-soft);
+  color: var(--text);
+}
+
+.test-result[data-tone='work'] {
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+  color: var(--text);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

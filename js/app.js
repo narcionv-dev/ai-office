@@ -30,10 +30,11 @@ import {
   normalizeInitials,
   uniqueMemberId,
   nowIso,
-} from './data.js?v=1.1.0b';
-import { planTask, PLAN_SAMPLES } from './planner.js?v=1.1.0b';
-import * as W from './workflow.js?v=1.1.0b';
-import * as GH from './github.js?v=1.1.0b';
+} from './data.js?v=1.3.0';
+import { planTask, PLAN_SAMPLES } from './planner.js?v=1.3.0';
+import * as W from './workflow.js?v=1.3.0';
+import * as GH from './github.js?v=1.3.0';
+import * as LLM from './llm.js?v=1.3.0';
 
 /* ── State ───────────────────────────────────────────────────────────────── */
 
@@ -49,6 +50,7 @@ const ui = {
   taskFilter: 'ALL',
   activityFilter: 'ALL',
   ghTab: 'overview',
+  apiRun: null, // { taskId, stepIndex, startedAt, model } while a Claude API call is in flight
   qaTaskId: state.ui.qaTaskId || (state.tasks[0] && state.tasks[0].id) || '',
   ghProjectId: state.ui.ghProjectId || (state.projects[0] && state.projects[0].id) || '',
   notice: null,
@@ -411,7 +413,7 @@ function viewDashboard() {
     <section class="hero">
       <div class="hero-top">
         <div>
-          <div class="eyebrow">AI OFFICE · v1.1 MVP</div>
+          <div class="eyebrow">AI OFFICE · v1.3 MVP</div>
           <h1>여러 AI를 한 팀처럼 굴리는 작업실</h1>
           <p>기획(ChatGPT) → 디자인(Muse) → 개발(Pickle 1) → QA(Pickle 2) → 모션(Kling) → 저장(GitHub).
           각 단계의 결과가 다음 AI의 작업 카드에 자동으로 이어집니다.</p>
@@ -839,6 +841,12 @@ function viewTaskDetail(taskId) {
   const card = W.buildTaskCard(task, step, state);
   const prev = W.previousCompletedStep(task, step);
   const ai = stepAi(step);
+  const aiMember = memberById(state, step.role);
+  const apiMember = LLM.isApiMember(aiMember);
+  const apiRunning = Boolean(ui.apiRun && ui.apiRun.taskId === task.id && ui.apiRun.stepIndex === step.index);
+  const apiButton = apiMember
+    ? `<button class="btn btn-api" type="button" data-action="api-run" data-task="${esc(task.id)}" data-step="${step.index}" ${apiRunning ? 'disabled' : ''}>${apiRunning ? '⏳ 실행 중…' : '▶ API 실행'}</button>`
+    : '';
   const qa = task.qa || { verdict: null, issues: [], checklist: [] };
   const qaT = W.qaTotals(task);
 
@@ -888,6 +896,7 @@ function viewTaskDetail(taskId) {
       <div class="page-actions">
         <button class="btn" type="button" data-action="copy-prompt" data-task="${esc(task.id)}" data-step="${step.index}">COPY PROMPT</button>
         <button class="btn btn-primary" type="button" data-action="open-paste" data-task="${esc(task.id)}" data-step="${step.index}">PASTE RESULT</button>
+        ${apiButton}
       </div>
     </div>
 
@@ -912,6 +921,7 @@ function viewTaskDetail(taskId) {
             <div class="tag-row">
               <span class="tag">${esc(roleName(step.role))}</span>
               <span class="tag">${esc((memberById(state, step.role) || {}).connectionType || 'MANUAL')}</span>
+              ${apiMember ? `<span class="tag">${esc(LLM.providerShort(aiMember))} API · ${esc(LLM.resolveModel(aiMember))}</span>` : ''}
               <span class="tag">${esc((WORKFLOW_STEPS.find((w) => w.key === step.key) || {}).deliverable || '')}</span>
               ${step.optional ? '<span class="tag">선택 단계</span>' : ''}
             </div>
@@ -940,6 +950,7 @@ function viewTaskDetail(taskId) {
             <div class="page-actions">
               <button class="btn btn-primary" type="button" data-action="copy-prompt" data-task="${esc(task.id)}" data-step="${step.index}">COPY PROMPT</button>
               <button class="btn" type="button" data-action="open-paste" data-task="${esc(task.id)}" data-step="${step.index}">PASTE RESULT</button>
+              ${apiButton}
               ${
                 ai.url
                   ? `<a class="btn btn-ghost" data-ai-open="task" href="${esc(ai.url)}" target="_blank" rel="noopener noreferrer">AI 열기 ↗</a>
@@ -955,6 +966,17 @@ function viewTaskDetail(taskId) {
             </div>
             ${step.note ? `<div class="notice warn"><span class="n-icon">!</span><div>${esc(step.note)}</div></div>` : ''}
             ${step.failedReason ? `<div class="notice err"><span class="n-icon">✕</span><div>${esc(step.failedReason)}</div></div>` : ''}
+            ${
+              apiRunning
+                ? `<div class="notice"><span class="n-icon">⏳</span><div><strong>${esc(LLM.providerLabel(aiMember))} 실행 중…</strong> ${esc(LLM.resolveModel(aiMember))}에 이 단계의 작업 카드를 보냈습니다. 응답이 오면 이 단계 결과에 자동으로 기록됩니다.</div></div>`
+                : ''
+            }
+            ${
+              step.apiError
+                ? `<div class="notice err" data-api-error><span class="n-icon">✕</span><div><strong>${esc(step.apiError.providerLabel || 'API')} 오류${step.apiError.status ? ` (${esc(step.apiError.status)})` : ''} · ${esc(step.apiError.code || '')}</strong><div>${esc(step.apiError.message)}</div><div class="hint">가짜 결과는 넣지 않았습니다. 키·모델·크레딧을 확인한 뒤 [▶ API 실행]을 다시 누르면 이 단계에서 재시도합니다.</div></div></div>`
+                : ''
+            }
+            ${apiMember && !apiRunning && !LLM.getMemberKey(aiMember.id) ? `<div class="notice warn"><span class="n-icon">🔑</span><div>${esc(LLM.providerLabel(aiMember))} 키가 없습니다. <a href="#/settings">설정</a>에서 키를 넣으면 [▶ API 실행]이 동작합니다. 키는 sessionStorage에만 저장됩니다.</div></div>` : ''}
 
             <div>
               <div class="section-title">AI Task Card (복사해서 ${esc(roleName(step.role))}에 붙여넣기)</div>
@@ -976,7 +998,8 @@ function viewTaskDetail(taskId) {
             ${
               step.result
                 ? `<div>
-                    <div class="section-title">이 단계 결과 <span class="count">${esc(fmtDate(step.completedAt))}</span></div>
+                    <div class="section-title">이 단계 결과 <span class="count">${esc(fmtDate(step.completedAt))}</span>${step.apiRun ? ` <span class="badge badge-api">${esc(step.apiRun.providerLabel || 'API')}</span>` : ''}</div>
+                    ${step.apiRun ? `<div class="hint">${esc(LLM.apiRunSummary(step))}</div>` : ''}
                     <div class="result-box" style="max-height:280px">${esc(step.result)}</div>
                   </div>`
                 : ''
@@ -1064,7 +1087,9 @@ function viewTaskDetail(taskId) {
 function viewTeam() {
   const cards = state.team
     .map((m) => {
-      const keySet = Boolean(sessionStorage.getItem(`ai_office_key_${m.id}`));
+      const keySet = Boolean(LLM.getMemberKey(m.id));
+      const isApi = LLM.isApiMember(m);
+      const prov = LLM.providerOf(m);
       const web = safeWebUrl(m.webUrl);
       const statusTone =
         m.apiStatus === API_STATUS.CONNECTED ? 'ok' : m.apiStatus === API_STATUS.ERROR ? 'fail' : 'skip';
@@ -1075,6 +1100,7 @@ function viewTeam() {
           <div class="tag-row">
             <span class="badge badge-${statusTone}">${esc(m.apiStatus)}</span>
             <span class="badge badge-${m.connectionType === 'MANUAL' ? 'manual' : 'api'}">${esc(m.connectionType)}</span>
+            ${isApi ? `<span class="badge badge-api">${esc(prov ? prov.short : 'API')} · API</span>` : ''}
             ${m.custom ? '<span class="badge badge-ready">직접 추가</span>' : ''}
           </div>
         </div>
@@ -1082,7 +1108,7 @@ function viewTeam() {
           <div class="tag-row">${m.roles.map((r) => `<span class="tag">${esc(r)}</span>`).join('')}</div>
           <dl class="kv">
             <dt>Provider</dt><dd>${esc(m.provider)}</dd>
-            <dt>Model</dt><dd>${esc(m.model || '—')}</dd>
+            <dt>Model / API</dt><dd>${esc(m.model || '—')}${isApi ? `<span class="hint"> · ${esc(prov ? prov.label : 'API')}${prov && prov.freeTier ? ' · 무료 티어' : ''}</span>` : ''}</dd>
             <dt>Endpoint</dt><dd class="mono small">${esc(m.endpoint || '— (수동)')}</dd>
             <dt>링크</dt><dd class="mono small">${
               web
@@ -1094,7 +1120,7 @@ function viewTeam() {
                 ? '<span class="muted small">사용하지 않음</span>'
                 : keySet
                   ? '<span class="badge badge-ok">sessionStorage에 있음</span>'
-                  : '<span class="muted small">없음 (선택)</span>'
+                  : `<span class="badge badge-${isApi ? 'fail' : 'skip'}">${isApi ? '없음 — API 실행 불가' : '없음 (선택)'}</span>`
             }</dd>
             <dt>활성</dt><dd>${m.enabled ? '사용' : '중지'}</dd>
           </dl>
@@ -1106,7 +1132,7 @@ function viewTeam() {
           <div class="page-actions">
             ${
               m.connectionType !== 'MANUAL'
-                ? `<button class="btn btn-sm btn-ghost" type="button" data-action="test-member" data-member="${esc(m.id)}">연결 확인</button>`
+                ? `<button class="btn btn-sm btn-ghost" type="button" data-action="test-member" data-member="${esc(m.id)}">${isApi ? '연결 테스트' : '연결 확인'}</button>`
                 : `<span class="hint">COPY PROMPT / PASTE RESULT</span>`
             }
             <button class="btn btn-sm btn-ghost" type="button" data-action="toggle-member" data-member="${esc(m.id)}">${m.enabled ? '중지' : '사용'}</button>
@@ -1143,6 +1169,9 @@ function viewTeam() {
 function memberModal(memberId) {
   const m = memberById(state, memberId);
   if (!m) return;
+  const isApi = LLM.isApiMember(m);
+  const prov = LLM.providerOf(m);
+  const keySet = Boolean(LLM.getMemberKey(m.id));
   openModal({
     title: `${m.name} · 커넥터 설정`,
     body: `
@@ -1155,8 +1184,17 @@ function memberModal(memberId) {
             ${CONNECTION_TYPES.map((t) => `<option value="${t}" ${t === m.connectionType ? 'selected' : ''}>${t}</option>`).join('')}
           </select>
         </div>
-        <div class="field"><label>모델</label><input class="input" data-mf="model" value="${esc(m.model || '')}" /></div>
-        <div class="field span-2"><label>Endpoint</label><input class="input mono" data-mf="endpoint" value="${esc(m.endpoint || '')}" placeholder="https://api.github.com" /></div>
+        <div class="field"><label>모델</label><input class="input" data-mf="model" list="mf-model-list" value="${esc(m.model || '')}" /><span class="hint">${
+          isApi
+            ? `${esc(prov ? prov.label : 'API')} 모델 ID를 넣습니다 (기본 ${esc(LLM.defaultModelFor(m))}).`
+            : '예: Claude Sonnet 4, Gemini 2.5 Pro. API로 연결하면 모델 ID가 필요합니다.'
+        }</span></div>
+        <datalist id="mf-model-list">${LLM.modelOptions(m).map((x) => `<option value="${esc(x.id)}">${esc(x.label)}</option>`).join('')}</datalist>
+        <div class="field span-2"><label>Endpoint</label><input class="input mono" data-mf="endpoint" value="${esc(m.endpoint || '')}" placeholder="https://api.anthropic.com/v1/messages" /><span class="hint">${
+          isApi
+            ? `${esc(prov.label)} — 이 멤버는 작업 상세에서 [▶ API 실행]으로 실제 호출합니다.${prov.freeTier ? ' 무료 티어 사용 가능.' : ''}`
+            : 'API · MCP · WEBHOOK일 때만 사용합니다. 지원 엔드포인트: Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI Grok.'
+        }</span></div>
         <div class="field span-2"><label>바로가기 링크 (URL)</label><input class="input mono" data-mf="webUrl" value="${esc(m.webUrl || '')}" placeholder="https://claude.ai" /><span class="hint">작업 카드·대시보드·AI 팀 카드의 [AI 열기 ↗]가 이 링크를 엽니다. http/https만 저장됩니다.</span></div>
         <div class="field span-2"><label>지시문 (작업 카드에 함께 표시)</label><textarea class="textarea" data-mf="instructions">${esc(m.instructions)}</textarea></div>
         <div class="field"><label>이니셜 (2–3자)</label><input class="input mono" data-mf="initials" maxlength="3" value="${esc(m.initials)}" /></div>
@@ -1174,9 +1212,18 @@ function memberModal(memberId) {
         m.connectionType === 'MANUAL'
           ? `<div class="notice"><span class="n-icon">✋</span><div>MANUAL 멤버는 API를 호출하지 않습니다. 작업 카드를 복사해 붙여넣는 방식으로만 동작합니다.</div></div>`
           : `<div class="field">
-              <label>API Key (선택 · sessionStorage에만 저장)</label>
-              <input class="input" type="password" data-mf="apikey" placeholder="비워 두면 저장된 키를 지웁니다" autocomplete="off" />
-              <span class="hint">이 값은 localStorage·서버로 전송되지 않습니다. 탭을 닫으면 삭제됩니다.</span>
+              <label>API Key (선택 · sessionStorage에만 저장) <span class="badge badge-${keySet ? 'ok' : 'skip'}">${keySet ? '키 있음' : '키 없음'}</span></label>
+              <input class="input" type="password" data-mf="apikey" placeholder="${keySet ? '저장됨 — 바꾸려면 새 키를 입력' : isApi ? `${esc(prov.short)} 키` : 'API 키'}" autocomplete="off" />
+              <span class="hint">이 값은 localStorage·서버·백업 JSON으로 전송되지 않습니다. 탭을 닫으면 삭제됩니다.</span>
+              ${
+                isApi
+                  ? `<div class="page-actions" style="margin-top:6px">
+                       <button class="btn btn-sm" type="button" data-action="test-member" data-member="${esc(m.id)}">연결 테스트</button>
+                       <span class="hint">지금 입력한 키(비어 있으면 저장된 키)로 “Reply with OK”를 실제 전송합니다.</span>
+                     </div>
+                     <div class="test-result" data-test-result hidden></div>`
+                  : ''
+              }
             </div>`
       }`,
     footer: `
@@ -1216,9 +1263,10 @@ function newMemberModal() {
         </div>
         <div class="field span-2"><label for="nm-custom-role">추가 역할 (쉼표로 구분, 선택)</label><input class="input" id="nm-custom-role" data-nm="customRole" placeholder="예: DATA ANALYST, DOC WRITER" autocomplete="off" /></div>
         <div class="field"><label for="nm-connection">연결 방식</label><select class="select" id="nm-connection" data-nm="connectionType">${CONNECTION_TYPES.map((t) => `<option value="${t}">${t}</option>`).join('')}</select></div>
-        <div class="field"><label for="nm-model">모델</label><input class="input" id="nm-model" data-nm="model" placeholder="예: Claude Sonnet 4, Gemini 2.5 Pro" autocomplete="off" /></div>
+        <div class="field"><label for="nm-model">모델</label><input class="input" id="nm-model" data-nm="model" list="nm-model-list" placeholder="예: claude-sonnet-4-20250514" autocomplete="off" /><span class="hint">Claude를 API로 쓸 때는 모델 ID를 넣습니다.</span></div>
+        <datalist id="nm-model-list">${LLM.modelOptions({ connectionType: 'API', endpoint: '' }).map((x) => `<option value="${esc(x.id)}">${esc(x.label)}</option>`).join('')}</datalist>
         <div class="field span-2"><label for="nm-web">바로가기 링크 (URL, 선택)</label><input class="input mono" id="nm-web" data-nm="webUrl" placeholder="https://claude.ai" autocomplete="off" /><span class="hint">http:// 또는 https:// 주소만 저장됩니다. 작업 카드의 [AI 열기 ↗]가 이 링크를 엽니다.</span></div>
-        <div class="field span-2" data-nm="endpointField" style="display:none"><label for="nm-endpoint">Endpoint (선택)</label><input class="input mono" id="nm-endpoint" data-nm="endpoint" placeholder="https://…" autocomplete="off" /><span class="hint">API · MCP · WEBHOOK일 때만 사용합니다. 키는 설정에서 넣고 sessionStorage에만 저장됩니다.</span></div>
+        <div class="field span-2" data-nm="endpointField" style="display:none"><label for="nm-endpoint">Endpoint (선택)</label><input class="input mono" id="nm-endpoint" data-nm="endpoint" placeholder="https://api.anthropic.com/v1/messages" autocomplete="off" /><span class="hint">API · MCP · WEBHOOK일 때만 사용합니다. <span class="code">api.anthropic.com</span>을 넣으면 작업 상세에 [▶ API 실행] 버튼이 생깁니다. 키는 설정에서 넣고 sessionStorage에만 저장됩니다.</span></div>
         <div class="field span-2"><label for="nm-instructions">지시문 (이 AI의 역할 프롬프트)</label><textarea class="textarea" id="nm-instructions" data-nm="instructions" placeholder="이 AI가 작업 카드에서 지켜야 할 것 — 말투, 검증 방식, 하지 말아야 할 것"></textarea></div>
         <div class="field"><label for="nm-initials">이니셜 (2–3자)</label><input class="input mono" id="nm-initials" data-nm="initials" maxlength="3" value="AI" autocomplete="off" /></div>
         <div class="field"><label for="nm-accent">강조 색</label>
@@ -1229,7 +1277,7 @@ function newMemberModal() {
         </div>
         <div class="field span-2"><label class="check"><input type="checkbox" data-nm="enabled" checked /> 저장 후 바로 파이프라인에서 사용</label></div>
       </div>
-      <div class="notice"><span class="n-icon">➕</span><div>추가한 AI는 작업 상세의 <strong>담당 AI</strong>에서 바로 고를 수 있고, COPY PROMPT에 이 AI의 이름·역할·지시문과 링크가 함께 실립니다. 이름만 적고 Enter를 눌러도 추가됩니다. MANUAL은 API를 호출하지 않습니다.</div></div>`,
+      <div class="notice"><span class="n-icon">➕</span><div>추가한 AI는 작업 상세의 <strong>담당 AI</strong>에서 바로 고를 수 있고, COPY PROMPT에 이 AI의 이름·역할·지시문과 링크가 함께 실립니다. 이름만 적고 Enter를 눌러도 추가됩니다. MANUAL은 API를 호출하지 않습니다. <strong>API(Anthropic)</strong>로 연결한 멤버는 작업 상세에서 <strong>[▶ API 실행]</strong>으로 실제 Messages API를 호출합니다 — 키는 설정에서 넣고 sessionStorage에만 저장됩니다.</div></div>`,
     footer: `<button class="btn" type="button" data-action="close-modal">취소</button>
       <button class="btn btn-primary" type="button" data-action="create-member">AI 멤버 추가</button>`,
     onMount(root) {
@@ -1242,6 +1290,8 @@ function newMemberModal() {
       const modelEl = q('model');
       const customRoleEl = q('customRole');
       const endpointField = q('endpointField');
+      const endpointEl = q('endpoint');
+      const modelListEl = root.querySelector('#nm-model-list');
       const avatarEl = root.querySelector('[data-nm-preview="avatar"]');
       const namePreview = root.querySelector('[data-nm-preview="name"]');
       const metaPreview = root.querySelector('[data-nm-preview="meta"]');
@@ -1263,6 +1313,13 @@ function newMemberModal() {
         namePreview.textContent = nameEl.value.trim() || '새 AI 멤버';
         metaPreview.textContent = `${all.length ? all.join(' / ') : 'CUSTOM'} · ${conn}${model ? ` · ${model}` : ' · 모델 미지정'}`;
         endpointField.style.display = conn === 'MANUAL' ? 'none' : '';
+        if (modelListEl) {
+          const prov = LLM.providerForEndpoint(endpointEl.value);
+          modelListEl.innerHTML = LLM.modelOptions({ connectionType: 'API', endpoint: endpointEl.value })
+            .map((x) => `<option value="${esc(x.id)}">${esc(x.label)}</option>`)
+            .join('');
+          endpointEl.placeholder = prov ? prov.endpoint : 'https://api.anthropic.com/v1/messages';
+        }
       };
 
       nameEl.addEventListener('input', () => {
@@ -1848,22 +1905,50 @@ function viewSettings() {
         </div>
 
         <div class="card">
-          <div class="card-head"><h2>멤버 API 키 (sessionStorage)</h2></div>
-          <div class="card-body stack" style="gap:10px">
+          <div class="card-head"><h2>멤버 API 키 (sessionStorage)</h2><span class="badge badge-api">Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI</span></div>
+          <div class="card-body stack" style="gap:14px">
             ${state.team
               .filter((m) => m.connectionType !== 'MANUAL')
-              .map(
-                (m) => `<div class="field">
-                  <label>${esc(m.name)} — ${esc(m.endpoint || '엔드포인트 미지정')}</label>
-                  <div class="page-actions">
-                    <input class="input" type="password" data-input="member-key" data-member="${esc(m.id)}" placeholder="${sessionStorage.getItem(`ai_office_key_${m.id}`) ? '저장됨 (변경하려면 입력)' : '키 없음 (선택)'}" autocomplete="off" style="flex:1;min-width:160px" />
-                    <button class="btn btn-sm" type="button" data-action="save-member-key" data-member="${esc(m.id)}">저장</button>
-                    <button class="btn btn-sm btn-ghost" type="button" data-action="clear-member-key" data-member="${esc(m.id)}">삭제</button>
+              .map((m) => {
+                const isApi = LLM.isApiMember(m);
+                const prov = LLM.providerOf(m);
+                const hasKey = Boolean(LLM.getMemberKey(m.id));
+                return `<div class="connector-box" data-connector="${esc(m.id)}" data-provider="${esc(prov ? prov.id : '')}">
+                  <div class="connector-box-head">
+                    <strong>${esc(m.name)}</strong>
+                    ${prov ? `<span class="badge badge-api">${esc(prov.short)}${prov.freeTier ? ' · 무료' : ''}</span>` : ''}
+                    <span class="badge badge-${hasKey ? 'ok' : isApi ? 'fail' : 'skip'}">${hasKey ? '키 있음' : '키 없음'}</span>
                   </div>
-                </div>`,
-              )
+                  <span class="hint mono">${esc(m.endpoint || '엔드포인트 미지정')}</span>
+                  ${
+                    isApi
+                      ? `<div class="field">
+                          <label for="ck-model-${esc(m.id)}">모델 (${esc(prov.label)} 모델 ID)</label>
+                          <div class="page-actions">
+                            <input id="ck-model-${esc(m.id)}" class="input mono" data-input="member-model" data-member="${esc(m.id)}" list="models-${esc(m.id)}" value="${esc(m.model || '')}" placeholder="${esc(LLM.defaultModelFor(m))}" autocomplete="off" style="flex:1;min-width:180px" />
+                            <button class="btn btn-sm" type="button" data-action="save-member-model" data-member="${esc(m.id)}">모델 저장</button>
+                          </div>
+                          <datalist id="models-${esc(m.id)}">${LLM.modelOptions(m).map((x) => `<option value="${esc(x.id)}">${esc(x.label)}</option>`).join('')}</datalist>
+                        </div>`
+                      : `<div class="hint">모델: ${esc(m.model || '—')} · ${
+                          m.id === 'github' ? 'PAT는 위 GitHub 연결 카드에서 넣습니다.' : 'MCP·WEBHOOK 엔드포인트는 연결 테스트 대상이 아닙니다.'
+                        }</div>`
+                  }
+                  <div class="field">
+                    <label for="ck-key-${esc(m.id)}">API Key</label>
+                    <div class="page-actions">
+                      <input id="ck-key-${esc(m.id)}" class="input" type="password" data-input="member-key" data-member="${esc(m.id)}" placeholder="${hasKey ? '저장됨 (변경하려면 입력)' : isApi ? `${esc(prov.short)} 키 (필수)` : '키 없음 (선택)'}" autocomplete="off" style="flex:1;min-width:160px" />
+                      <button class="btn btn-sm" type="button" data-action="save-member-key" data-member="${esc(m.id)}">저장</button>
+                      <button class="btn btn-sm btn-ghost" type="button" data-action="clear-member-key" data-member="${esc(m.id)}">삭제</button>
+                      ${isApi ? `<button class="btn btn-sm" type="button" data-action="test-member" data-member="${esc(m.id)}">연결 테스트</button>` : ''}
+                    </div>
+                  </div>
+                  ${isApi ? `<div class="test-result" data-test-result hidden></div>` : ''}
+                </div>`;
+              })
               .join('')}
-            <span class="hint">MANUAL 멤버(ChatGPT·Muse·Pickle 1·Pickle 2·Kling)는 키를 쓰지 않습니다.</span>
+            <span class="hint">MANUAL 멤버(ChatGPT·Muse·Pickle 1·Pickle 2·Kling)는 키를 쓰지 않습니다. 키는 <span class="code">sessionStorage</span>에만 보관되어 탭을 닫으면 사라지며, 백업 JSON·localStorage에 들어가지 않습니다.</span>
+            <span class="hint">지원 API: Anthropic(Claude) · Google Gemini(무료 티어) · Groq(무료) · OpenRouter(:free) · OpenAI · xAI Grok. 엔드포인트로 프로바이더를 구분합니다.</span>
           </div>
         </div>
       </div>
@@ -1892,9 +1977,9 @@ function viewSettings() {
         <div class="card">
           <div class="card-head"><h2>이 앱에 대해</h2></div>
           <div class="card-body stack" style="gap:10px">
-            <p class="small">AI OFFICE v1.1 MVP — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). GitHub Pages에 그대로 올릴 수 있습니다.</p>
+            <p class="small">AI OFFICE v1.3 MVP — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). Claude API 연동 포함. GitHub Pages에 그대로 올릴 수 있습니다.</p>
             <div class="kv">
-              <dt>파일</dt><dd class="mono small">index.html · styles.css · js/data.js · js/planner.js · js/workflow.js · js/github.js · js/app.js</dd>
+              <dt>파일</dt><dd class="mono small">index.html · styles.css · js/data.js · js/planner.js · js/workflow.js · js/github.js · js/claude.js · js/llm.js · js/app.js</dd>
               <dt>워크플로</dt><dd>9단계 · 선택 단계 1개(모션)</dd>
               <dt>QA</dt><dd>15항목 + PASS/FAIL/WARNING + 이슈 루프</dd>
             </div>
@@ -2165,6 +2250,40 @@ const actions = {
       toast(err.message || '저장 실패', 'err');
     }
   },
+  async 'api-run'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    if (!task || !step) return;
+    const member = memberById(state, step.role);
+    if (!LLM.isApiMember(member)) {
+      toast('이 단계 담당 AI가 지원 API(Anthropic·Gemini·Groq·OpenRouter·OpenAI·xAI)로 연결되어 있지 않습니다.', 'warn');
+      return;
+    }
+    if (ui.apiRun) {
+      toast('이미 API 실행이 진행 중입니다. 끝난 뒤 다시 시도하세요.', 'warn');
+      return;
+    }
+    if (step.status === STEP_STATUS.COMPLETED && step.result) {
+      confirmModal({
+        title: 'API 다시 실행',
+        message: `이 단계에는 이미 결과(${step.result.length.toLocaleString()}자)가 있습니다. 다시 실행하면 결과를 새 응답으로 덮어씁니다.`,
+        confirmLabel: '다시 실행',
+        action: 'do-api-run',
+        dataset: { task: task.id, step: step.index },
+      });
+      return;
+    }
+    await runApiStep(task, step, member);
+  },
+  async 'do-api-run'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    if (!task || !step) return;
+    const member = memberById(state, step.role);
+    closeModal();
+    if (!member || !LLM.isApiMember(member)) return;
+    await runApiStep(task, step, member);
+  },
   'skip-step'(node) {
     const task = taskById(state, node.dataset.task);
     const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
@@ -2361,10 +2480,10 @@ const actions = {
       setVal('webUrl', preset.webUrl);
       setVal('initials', suggestInitials(preset.name));
       setVal('accent', preset.accent);
-      setVal('endpoint', '');
+      setVal('endpoint', preset.endpoint || '');
       const conn = q('connectionType');
       if (conn) {
-        conn.value = 'MANUAL';
+        conn.value = preset.connectionType === 'API' && preset.endpoint ? 'API' : 'MANUAL';
         conn.dispatchEvent(new Event('change', { bubbles: true }));
       }
       document.querySelectorAll('[data-nm="roles"] input').forEach((i) => {
@@ -2560,11 +2679,10 @@ const actions = {
     const keyInput = document.querySelector('[data-mf="apikey"]');
     if (keyInput) {
       const v = keyInput.value.trim();
-      try {
-        if (v) sessionStorage.setItem(`ai_office_key_${m.id}`, v);
-        else if (v === '') sessionStorage.removeItem(`ai_office_key_${m.id}`);
-      } catch (err) {
-        toast('sessionStorage에 저장하지 못했습니다.', 'err');
+      // An empty field keeps the existing session key; deleting it is the
+      // explicit [삭제] button in 설정. This avoids wiping a key just by saving.
+      if (v) {
+        if (!LLM.setMemberKey(m.id, v)) toast('sessionStorage에 저장하지 못했습니다.', 'err');
       }
     }
     save();
@@ -2596,7 +2714,11 @@ const actions = {
       toast(`${m.name}은(는) 엔드포인트가 없습니다. 설정에서 주소를 먼저 넣으세요.`, 'warn');
       return;
     }
-    toast(`${m.name} 엔드포인트 확인은 아직 자동화되어 있지 않습니다.`, 'warn');
+    if (LLM.isApiMember(m)) {
+      await testApiMember(m);
+      return;
+    }
+    toast(`${m.name} 엔드포인트 확인은 아직 자동화되어 있지 않습니다. (Anthropic Messages API만 지원)`, 'warn');
   },
   'qa-set'(node) {
     const task = taskById(state, node.dataset.task);
@@ -2820,22 +2942,34 @@ const actions = {
       toast('키를 입력하세요.', 'warn');
       return;
     }
-    try {
-      sessionStorage.setItem(`ai_office_key_${id}`, v);
-      if (input) input.value = '';
-      render();
-      toast('sessionStorage에 저장했습니다.');
-    } catch (err) {
-      toast('저장 실패', 'err');
+    if (!LLM.setMemberKey(id, v)) {
+      toast('sessionStorage에 저장하지 못했습니다.', 'err');
+      return;
     }
+    if (input) input.value = '';
+    render();
+    toast('sessionStorage에 저장했습니다. 탭을 닫으면 삭제됩니다.');
+  },
+  'save-member-model'(node) {
+    const m = memberById(state, node.dataset.member);
+    if (!m) return;
+    const input = document.querySelector(`[data-input="member-model"][data-member="${m.id}"]`);
+    const v = input ? input.value.trim() : '';
+    m.model = v;
+    if (LLM.isApiMember(m)) m.apiStatus = m.apiStatus === API_STATUS.CONNECTED ? API_STATUS.CONNECTED : API_STATUS.UNKNOWN;
+    save();
+    render();
+    toast(`${m.name} 모델을 ${v || LLM.defaultModelFor(m)}로 저장했습니다.`);
   },
   'clear-member-key'(node) {
-    try {
-      sessionStorage.removeItem(`ai_office_key_${node.dataset.member}`);
-    } catch (err) {
-      /* ignore */
+    const m = memberById(state, node.dataset.member);
+    LLM.clearMemberKey(node.dataset.member);
+    if (m && LLM.isApiMember(m)) {
+      m.apiStatus = API_STATUS.NOT_CONNECTED;
+      save();
     }
     render();
+    toast(`${m ? m.name : '멤버'} 키를 삭제했습니다.`, 'warn');
   },
   'mark-read'(node) {
     const n = state.notifications.find((x) => x.id === node.dataset.id);
@@ -2890,6 +3024,10 @@ const actions = {
   },
   'close-modal'() {
     closeModal();
+  },
+  'go-settings'() {
+    closeModal();
+    go('settings');
   },
 };
 
@@ -2974,6 +3112,144 @@ async function openDoc(projectId, path) {
     ui.doc = { projectId, path, loading: false, error: err.message, hint: err.hint || '' };
   }
   if (routeParts()[0] === 'github') render();
+}
+
+/* ── LLM API execution (Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI) ── */
+
+/**
+ * Run one pipeline step against the real API of its assigned connector.
+ * Success → the response text is stored as the step result (COMPLETED, next READY).
+ * Failure → the provider's real error message is kept on the step, no result is
+ *           written, and the step stays WORKING so [▶ API 실행] is the retry.
+ */
+async function runApiStep(task, step, member) {
+  const prov = LLM.providerOf(member);
+  const key = LLM.getMemberKey(member.id);
+  const keyPlace = prov ? prov.keysUrl : 'https://console.anthropic.com/settings/keys';
+  if (!key) {
+    toast(`${member.name} API 키가 없습니다 — 설정에서 키를 넣어 주세요.`, 'warn');
+    openModal({
+      title: `${prov ? prov.label : 'API'} 키가 필요합니다`,
+      body: `<div class="notice warn"><span class="n-icon">🔑</span><div>이 단계의 담당 AI <strong>${esc(member.name)}</strong>은(는) ${esc(prov ? prov.label : 'API')}로 실행됩니다. 키가 없으면 실제 호출을 할 수 없고, 가짜 결과도 만들지 않습니다.</div></div>
+        <ol class="step-list" style="padding-left:16px;list-style:decimal;display:grid;gap:6px">
+          <li><a href="${esc(keyPlace)}" target="_blank" rel="noopener noreferrer">${esc(keyPlace)}</a>에서 API 키를 만듭니다.${prov && prov.freeTier ? ' (무료 티어 발급 가능)' : ''}</li>
+          <li><a href="#/settings">설정 → 멤버 API 키</a>에서 <strong>${esc(member.name)}</strong> 칸에 키를 넣고 [저장]을 누릅니다.</li>
+          <li>[연결 테스트]로 “Reply with OK” 응답을 확인한 뒤 작업으로 돌아옵니다.</li>
+        </ol>
+        <p class="hint">모델: <span class="code">${esc(LLM.resolveModel(member))}</span> · 엔드포인트: <span class="code">${esc(member.endpoint)}</span></p>
+        <p class="hint">키는 sessionStorage에만 보관되어 탭을 닫으면 사라지고, localStorage·백업 JSON에는 들어가지 않습니다.</p>`,
+      footer: `<button class="btn" type="button" data-action="close-modal">닫기</button>
+        <button class="btn btn-primary" type="button" data-action="go-settings">설정 열기</button>`,
+    });
+    return null;
+  }
+
+  const model = LLM.resolveModel(member);
+  const label = prov ? prov.label : 'API';
+  const card = W.buildTaskCard(task, step, state);
+  W.startApiStep(task, step, state, card, { model });
+  ui.apiRun = { taskId: task.id, stepIndex: step.index, startedAt: Date.now(), model, provider: prov ? prov.id : '' };
+  save();
+  render();
+
+  try {
+    const out = await LLM.callLLM({
+      provider: prov,
+      endpoint: member.endpoint,
+      apiKey: key,
+      model,
+      prompt: card,
+      system: member.instructions || '',
+      maxTokens: LLM.MAX_TOKENS,
+    });
+    step.apiRun = {
+      provider: out.provider,
+      providerLabel: label,
+      model: out.model,
+      requestedModel: model,
+      latencyMs: out.latencyMs,
+      at: nowIso(),
+      stopReason: out.stopReason,
+      inputTokens: (out.usage && out.usage.inputTokens) || 0,
+      outputTokens: (out.usage && out.usage.outputTokens) || 0,
+    };
+    member.apiStatus = API_STATUS.CONNECTED;
+    ui.apiRun = null;
+    const next = W.applyResult(task, step, out.text, state);
+    W.activityPush(state, {
+      type: 'API_DONE',
+      level: 'success',
+      actor: member.id,
+      taskId: task.id,
+      message: `${step.index}단계 ${step.name} — ${label} 응답 ${out.text.length.toLocaleString()}자 저장 (${out.model}, ${(out.latencyMs / 1000).toFixed(1)}s).`,
+    });
+    save();
+    render();
+    toast(
+      next
+        ? `${label} 응답 저장 → ${next.index}단계 ${next.name} 준비됨 (${out.model}, ${(out.latencyMs / 1000).toFixed(1)}s)`
+        : `${label} 응답 저장 — 모든 단계가 끝났습니다 (${out.model}).`,
+    );
+    return out;
+  } catch (err) {
+    const message = err && err.message ? err.message : '알 수 없는 오류';
+    ui.apiRun = null;
+    member.apiStatus = API_STATUS.ERROR;
+    W.failApiStep(task, step, state, message, {
+      code: (err && err.code) || 'ERROR',
+      status: (err && err.status) || null,
+      model,
+      providerLabel: label,
+    });
+    save();
+    render();
+    toast(`${label} 오류: ${message}`, 'err');
+    return null;
+  }
+}
+
+async function testApiMember(member, opts = {}) {
+  const modalKeyEl = document.querySelector('[data-mf="apikey"]');
+  const modalModelEl = document.querySelector('[data-mf="model"]');
+  const typedKey = modalKeyEl ? modalKeyEl.value.trim() : '';
+  const key = typedKey || LLM.getMemberKey(member.id);
+  const model = LLM.resolveModel(member, modalModelEl ? modalModelEl.value.trim() : '');
+  // Re-query on every write: render() rebuilds #view, so a captured node would
+  // be detached from the page by the time the test finishes.
+  const setResult = (text, tone) => {
+    // Scope to this member: the settings page renders one result box per
+    // connector, and the modal one lives inside the dialog.
+    const el =
+      document.querySelector(`[data-connector="${member.id}"] [data-test-result]`) ||
+      document.querySelector('.modal [data-test-result]');
+    if (!el) return;
+    el.textContent = text;
+    el.dataset.tone = tone;
+    el.hidden = false;
+  };
+
+  if (!key) {
+    const msg = 'API 키가 없습니다. 설정(또는 이 창의 API Key 칸)에 키를 넣은 뒤 다시 확인하세요.';
+    setResult(msg, 'err');
+    toast(`${member.name}: ${msg}`, 'warn');
+    return { status: 'ERROR', message: msg, code: 'NO_KEY' };
+  }
+
+  const prov = LLM.providerOf(member);
+  const label = prov ? prov.label : 'API';
+  setResult(`${label}에 “Reply with OK”를 보내 확인하는 중…`, 'work');
+  const out = await LLM.testLLMConnection({ member, apiKey: key, model });
+  member.apiStatus = out.status === 'CONNECTED' ? API_STATUS.CONNECTED : API_STATUS.ERROR;
+  save();
+  if (!opts.keepModal) render();
+  const line = `${out.status === 'CONNECTED' ? '✓' : '✕'} ${out.message} (${(out.latencyMs / 1000).toFixed(1)}s)`;
+  setResult(line, out.status === 'CONNECTED' ? 'ok' : 'err');
+  toast(
+    `${member.name} ${out.status === 'CONNECTED' ? '연결됨' : '연결 실패'} — ${out.message}` +
+      (typedKey ? ' (입력한 키는 아직 저장되지 않았습니다 — [저장]을 누르세요)' : ''),
+    out.status === 'CONNECTED' ? 'ok' : 'err',
+  );
+  return out;
 }
 
 async function testGitHub(notifyUser = false) {
@@ -3184,6 +3460,8 @@ if (!window.__AIOFFICE_BOOTED__) {
     plan: (text) =>
       planTask(text, { projects: state.projects, team: state.team, tasks: state.tasks }),
     safeWebUrl,
-    version: '1.1.0',
+    llm: LLM,
+    apiRunning: () => (ui.apiRun ? { ...ui.apiRun } : null),
+    version: '1.3.0',
   };
 }

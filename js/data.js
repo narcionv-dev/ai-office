@@ -49,7 +49,9 @@ export const MEMBER_ACCENTS = [
 
 /**
  * One-click presets for "+ AI 멤버 추가".
- * Every preset is added as MANUAL — AI OFFICE never pretends to call an API.
+ * By default a preset is added as MANUAL (AI OFFICE never pretends to call an
+ * API). A preset that carries `connectionType: 'API'` + `endpoint` is added as
+ * a real API connector instead — currently only `Claude (API)`.
  * `webUrl` is the AI's own web app, used by [AI 열기 ↗].
  * `aliases` feed command-center name detection (planner.js).
  */
@@ -65,6 +67,90 @@ export const AI_PRESETS = [
     aliases: ['claude', '클로드'],
     instructions:
       '긴 문서·코드 리뷰와 기획 검토를 맡는다. 작업 카드의 요구사항·수용 기준과 결과를 한 줄씩 대조하고, 확인하지 못한 것은 PASS로 적지 않는다.',
+  },
+  {
+    key: 'claude-api',
+    name: 'Claude (API)',
+    provider: 'Anthropic',
+    model: 'claude-sonnet-4-20250514',
+    roles: ['REVIEWER', 'PLANNER'],
+    accent: '#d97757',
+    webUrl: 'https://claude.ai',
+    endpoint: 'https://api.anthropic.com/v1/messages',
+    connectionType: 'API',
+    aliases: ['claude api', '클로드 api', 'claude-api'],
+    instructions:
+      'Anthropic Messages API로 직접 호출되는 Claude. 작업 카드 전체를 system(지시문)+user(카드)로 받아 단계 결과를 돌려준다. 확인하지 못한 것은 PASS로 적지 않고, 결과는 카드의 OUTPUT FORMAT 형식을 지킨다.',
+  },
+  {
+    key: 'gemini-api',
+    name: 'Gemini (무료 API)',
+    provider: 'Google',
+    model: 'gemini-2.5-flash',
+    roles: ['REVIEWER', 'PLANNER'],
+    accent: '#4285f4',
+    webUrl: 'https://gemini.google.com',
+    endpoint: 'https://generativelanguage.googleapis.com/v1beta',
+    connectionType: 'API',
+    aliases: ['gemini api', '제미나이 api'],
+    instructions:
+      'Google Gemini API로 직접 호출되는 AI. 무료 티어(gemini-2.5-flash)부터 쓸 수 있고, 리서치·자료 정리·대안 비교를 맡는다. 확인된 것만 쓰고 추측은 추측이라고 표시한다.',
+  },
+  {
+    key: 'groq-api',
+    name: 'Groq (무료 API)',
+    provider: 'Groq',
+    model: 'openai/gpt-oss-120b',
+    roles: ['REVIEWER', 'BUILDER'],
+    accent: '#f55036',
+    webUrl: 'https://console.groq.com',
+    endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+    connectionType: 'API',
+    aliases: ['groq api', '그록 api'],
+    instructions:
+      'Groq API(OpenAI 호환)로 직접 호출되는 AI. 빠른 초안·코드 검토를 맡고, 무료 티어 모델 한도 안에서 답한다. 바꿔야 할 것과 이유를 구분해 적는다.',
+  },
+  {
+    key: 'openrouter-api',
+    name: 'OpenRouter (무료 API)',
+    provider: 'OpenRouter',
+    model: 'openrouter/free',
+    roles: ['REVIEWER', 'PLANNER'],
+    accent: '#6467f2',
+    webUrl: 'https://openrouter.ai',
+    endpoint: 'https://openrouter.ai/api/v1/chat/completions',
+    connectionType: 'API',
+    aliases: ['openrouter api', '오픈라우터 api'],
+    instructions:
+      'OpenRouter API로 직접 호출되는 AI. 무료(:free) 모델을 골라 쓰고, 여러 모델의 답을 비교할 때 쓴다. 출처가 없는 내용은 확인 불가로 적는다.',
+  },
+  {
+    key: 'openai-api',
+    name: 'OpenAI (API)',
+    provider: 'OpenAI',
+    model: 'gpt-4o-mini',
+    roles: ['PROJECT MANAGER', 'PLANNER', 'REVIEWER'],
+    accent: '#10a37f',
+    webUrl: 'https://chatgpt.com',
+    endpoint: 'https://api.openai.com/v1/chat/completions',
+    connectionType: 'API',
+    aliases: ['openai api', '오픈에이아이 api', 'gpt api'],
+    instructions:
+      'OpenAI Chat Completions API로 직접 호출되는 AI. 기획·요구사항·최종 검수를 맡고, 확인하지 못한 것은 PASS로 적지 않는다.',
+  },
+  {
+    key: 'xai-api',
+    name: 'Grok xAI (API)',
+    provider: 'xAI',
+    model: 'grok-3-mini',
+    roles: ['REVIEWER', 'CUSTOM'],
+    accent: '#64748b',
+    webUrl: 'https://grok.com',
+    endpoint: 'https://api.x.ai/v1/chat/completions',
+    connectionType: 'API',
+    aliases: ['grok api', '그록 api', 'xai api'],
+    instructions:
+      'xAI Grok API(OpenAI 호환)로 직접 호출되는 AI. 실시간 이슈·X 반응 확인을 맡고, 확인된 게시물과 시점을 함께 적는다.',
   },
   {
     key: 'gemini',
@@ -380,6 +466,8 @@ export function makeSteps() {
     startedAt: null,
     completedAt: null,
     failedReason: '',
+    apiError: null,
+    apiRun: null,
   }));
 }
 

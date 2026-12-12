@@ -20,7 +20,7 @@ import {
   uniqueTaskId,
   memberById,
   projectById,
-} from './data.js?v=1.1.0b';
+} from './data.js?v=1.3.0';
 
 export { STEP_STATUS, TASK_STATUS, QA_VERDICT };
 
@@ -386,6 +386,62 @@ export function markCopied(task, step, state, promptText) {
     actor: step.role,
     taskId: task.id,
     message: `${step.index}단계 ${step.name} 작업 카드를 복사했습니다 (${(memberById(state, step.role) || {}).name || step.role}).`,
+  });
+  return step;
+}
+
+/* ── API execution (real connector calls) ────────────────────────────────── */
+
+/**
+ * Mark a step as being executed by an API connector (Claude Messages API).
+ * The task card built for this step is stored as the prompt that was sent.
+ */
+export function startApiStep(task, step, state, promptText, meta = {}) {
+  step.prompt = promptText || step.prompt || '';
+  step.status = STEP_STATUS.WORKING;
+  step.startedAt = step.startedAt || nowIso();
+  step.failedReason = '';
+  step.apiError = null;
+  step.apiRun = null;
+  if (task.status === TASK_STATUS.PLANNED) {
+    task.status = TASK_STATUS.RUNNING;
+    task.startedAt = task.startedAt || nowIso();
+  }
+  touchTask(task);
+  const who = (memberById(state, step.role) || {}).name || step.role;
+  activityPush(state, {
+    type: 'API_STARTED',
+    level: 'info',
+    actor: step.role,
+    taskId: task.id,
+    message: `${step.index}단계 ${step.name} — ${who} API 실행 시작${meta.model ? ` (${meta.model})` : ''}.`,
+  });
+  return step;
+}
+
+/**
+ * Record a failed API call. No result is written and the step stays WORKING so
+ * the same [▶ API 실행] button is the retry.
+ */
+export function failApiStep(task, step, state, message, meta = {}) {
+  step.status = STEP_STATUS.WORKING;
+  step.apiError = {
+    message: String(message || '알 수 없는 오류'),
+    code: meta.code || 'ERROR',
+    status: meta.status || null,
+    model: meta.model || '',
+    providerLabel: meta.providerLabel || '',
+    at: nowIso(),
+  };
+  step.apiRun = null;
+  touchTask(task);
+  const who = (memberById(state, step.role) || {}).name || step.role;
+  activityPush(state, {
+    type: 'API_ERROR',
+    level: 'err',
+    actor: step.role,
+    taskId: task.id,
+    message: `${step.index}단계 ${step.name} — ${who} API 실패 (${step.apiError.code}): ${step.apiError.message}`,
   });
   return step;
 }

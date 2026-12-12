@@ -1,16 +1,16 @@
 {
-  "at": "2026-12-13T00:19:03",
+  "at": "2026-12-13T06:28:46",
   "ok": true,
   "results": [
     {
       "name": "app boots and modules load",
       "ok": true,
-      "detail": "window.AIOffice.version=1.1.0"
+      "detail": "window.AIOffice.version=1.3.0"
     },
     {
-      "name": "all 5 ES modules import cleanly",
+      "name": "all 7 ES modules import cleanly",
       "ok": true,
-      "detail": "data/planner/workflow/github/app"
+      "detail": "data/planner/workflow/github/claude/llm/app"
     },
     {
       "name": "seed: 6 AI members with connector schema",
@@ -343,6 +343,91 @@
       "detail": "unread=0, badgeHidden=True"
     },
     {
+      "name": "6개 API 프리셋이 이름·Provider·엔드포인트·모델 ID·모델 제안을 채운다",
+      "ok": true,
+      "detail": "{\"claude-api\": \"ai-claude-api\", \"gemini-api\": \"ai-gemini-api\", \"groq-api\": \"ai-groq-api\", \"openrouter-api\": \"ai-openrouter-api\", \"openai-api\": \"ai-openai-api\", \"xai-api\": \"ai-grok-xai-api\"}"
+    },
+    {
+      "name": "6개 API 멤버가 실제 API 커넥터로 저장된다 (키 없음)",
+      "ok": true,
+      "detail": "[{\"id\": \"ai-claude-api\", \"type\": \"API\", \"endpoint\": \"https://api.anthropic.com/v1/messages\", \"model\": \"claude-sonnet-4-20250514\", \"custom\": true}, {\"id\": \"ai-gemini-api\", \"type\": \"API\", \"endpoint\": \"https://generativelanguage.googleapis.com"
+    },
+    {
+      "name": "설정 화면에 프로바이더별 모델 입력(datalist) · API Key · 연결 테스트가 있다",
+      "ok": true,
+      "detail": "[{\"id\": \"ai-gemini-api\", \"modelInput\": true, \"modelValue\": \"gemini-2.5-flash\", \"list\": 4, \"keyInput\": true, \"testBtn\": true, \"provider\": \"gemini\"}, {\"id\": \"ai-groq-api\", \"modelInput\": true, \"modelValue\": \"openai/gpt-oss-120b\", \"list\": 3, \"keyInput\": true, \"tes"
+    },
+    {
+      "name": "API 멤버가 담당인 단계에 ▶ API 실행 버튼(헤더+스텝 카드)이 생긴다",
+      "ok": true,
+      "detail": "buttons=2, notices=1"
+    },
+    {
+      "name": "키 없이 ▶ API 실행 → 프로바이더별 설정 안내 모달, 호출·가짜 결과 없음",
+      "ok": true,
+      "detail": "{\"status\": \"READY\", \"result\": null}"
+    },
+    {
+      "name": "API 키는 sessionStorage에만 저장된다 (localStorage·백업 JSON에 없음)",
+      "ok": true,
+      "detail": "[\"ai_office_key_ai-gemini-api\"]"
+    },
+    {
+      "name": "Gemini 연결 테스트가 실제 키 오류를 인증 오류로 보여준다 (400 → AUTH 분류)",
+      "ok": true,
+      "detail": "✕ 인증 오류(400) — Google Gemini API 키가 올바르지 않습니다. (API key not valid. Please pass a valid API key.) 설정에서 키를 다시 넣으세요. (0.1s)"
+    },
+    {
+      "name": "다른 멤버의 테스트 결과 상자가 섞이지 않는다",
+      "ok": true,
+      "detail": "claude box empty"
+    },
+    {
+      "name": "잘못된 키로 ▶ API 실행 → 실제 인증 오류 표시 · 결과 미기록 · WORKING 유지(재시도 가능)",
+      "ok": true,
+      "detail": "{\"status\": \"WORKING\", \"result\": null, \"err\": {\"message\": \"인증 오류(400) — Google Gemini API 키가 올바르지 않습니다. (API key not valid. Please pass a valid API key.) 설정에서 키를 다시 넣으세요.\", \"code\": \"AUTH\", \"status\": 400, \"model\": \"gemini-2.5-flash\", \"provide"
+    },
+    {
+      "name": "6개 프로바이더 모두 ▶ API 실행 → 실제 요청 형식·헤더·응답 파싱·결과 기록",
+      "ok": true,
+      "detail": "[{\"p\": \"Anthropic\", \"ok\": \"anthropic\", \"url\": \"https://api.anthropic.com/v1/messages\", \"status\": \"COMPLETED\"}, {\"p\": \"Google\", \"ok\": \"gemini\", \"url\": \"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent\", \"status\": \"COMPLETED\"}, {\"p\": \"Groq\", \"ok\": \"groq\", \"url\": \"https://api.groq.com/openai/v1/chat/completions\", \"status\": \"COMPLETED\"}, {\"p\": \"OpenRouter\", \"ok\""
+    },
+    {
+      "name": "API 응답에 프로바이더·모델·토큰 메타가 기록된다",
+      "ok": true,
+      "detail": "[{\"provider\": \"anthropic\", \"providerLabel\": \"Anthropic (Claude)\", \"model\": \"claude-sonnet-4-20250514\", \"requestedModel\": \"claude-sonnet-4-20250514\", \"latencyMs\": 12, \"at\": \"2026-12-12T21:28:30.765Z\", \"stopReason\": \"end_turn\", \"inputTokens\": 10, \"outputTokens\": 5}, {\"provider\": \"gemini\", \"providerLab"
+    },
+    {
+      "name": "작업 화면에 API 응답 결과와 프로바이더/모델 메타가 보인다",
+      "ok": true,
+      "detail": "작업 / TASK-20261213-004 렌즈 비교 화면에 API 실행 단계를 붙여 검증 RUNNING MEDIUM FEATURE 까비오피스 C"
+    },
+    {
+      "name": "6개 키를 넣어도 localStorage에는 키 값이 없다",
+      "ok": true,
+      "detail": "103596 chars"
+    },
+    {
+      "name": "키 삭제 버튼이 sessionStorage 슬롯을 지우고 멤버는 남긴다",
+      "ok": true,
+      "detail": "{\"slot\": null, \"member\": true}"
+    },
+    {
+      "name": "overflow @1440 · team (API 커넥터 6종)",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "overflow @1440 · settings (API 커넥터 6종)",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "overflow @1440 · API 커넥터 설정 모달",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
       "name": "GitHub 403/한도 초과 시 앱이 가짜 데이터 대신 원인과 안내를 표시",
       "ok": true,
       "detail": "GITHUB & DOCS GitHub·문서 공개 저장소는 토큰 없이 읽습니다. 실제 api.github.com 응답만 표시하고, 없는 것을 있는 것처럼 그리지 않습니다. 까비오피스 · kkabi-office 만화뷰어 · comic-viewer-android 밈 키보드 · k-meme-a"
@@ -423,9 +508,19 @@
       "detail": "overflow=0px"
     },
     {
+      "name": "overflow @390 · API 단계 (▶ API 실행 버튼)",
+      "ok": true,
+      "detail": "overflow=0px, button=True"
+    },
+    {
+      "name": "overflow @390 · settings API 커넥터",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
       "name": "localStorage holds no token-like secret",
       "ok": true,
-      "detail": "68305 chars"
+      "detail": "114525 chars"
     },
     {
       "name": "sessionStorage only holds optional key slots (empty here)",
@@ -433,7 +528,7 @@
       "detail": "(empty)"
     },
     {
-      "name": "0 console errors (GitHub API 403 resource logs excluded)",
+      "name": "0 console errors (GitHub 403 · 의도한 API 키 오류 리소스 로그 제외)",
       "ok": true,
       "detail": "0"
     },

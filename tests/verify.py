@@ -166,7 +166,7 @@ def run(headed=False):
             page.goto(f"{base}/#/dashboard", wait_until="load")
             page.wait_for_selector(".hero h1", timeout=15000)
             version = page.evaluate("() => window.AIOffice && window.AIOffice.version")
-            check("app boots and modules load", version == "1.1.0", f"window.AIOffice.version={version}")
+            check("app boots and modules load", version == "1.3.0", f"window.AIOffice.version={version}")
             asset_v = page.evaluate(
                 "() => { const s = document.querySelector('script[type=module]'); return s ? (s.getAttribute('src') || '').split('v=')[1] || '1' : '1'; }"
             )
@@ -174,7 +174,7 @@ def run(headed=False):
             modules = page.evaluate(
                 """async () => {
                     const out = [];
-                    for (const m of ['data','planner','workflow','github','app']) {
+                    for (const m of ['data','planner','workflow','github','claude','llm','app']) {
                       try { await import(`./js/${m}.js?v=__V__`); out.push([m,'ok']); }
                       catch (e) { out.push([m, String(e && e.message || e)]); }
                     }
@@ -182,7 +182,7 @@ def run(headed=False):
                 }""".replace("__V__", str(asset_v))
             )
             bad = [m for m, s in modules if s != "ok"]
-            check("all 5 ES modules import cleanly", not bad, json.dumps(modules, ensure_ascii=False) if bad else "data/planner/workflow/github/app")
+            check("all 7 ES modules import cleanly", not bad, json.dumps(modules, ensure_ascii=False) if bad else "data/planner/workflow/github/claude/llm/app")
 
             state0 = page.evaluate("() => JSON.parse(JSON.stringify(window.AIOffice.getState()))")
             check(
@@ -867,6 +867,377 @@ def run(headed=False):
             badge_hidden = page.evaluate("() => document.getElementById('bell-badge').hidden")
             check("notifications mark all read + badge clears", unread == 0 and badge_hidden, f"unread={unread}, badgeHidden={badge_hidden}")
 
+            # ── 8f. LLM API connectors (Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI) ──
+            PROVIDERS = [
+                ("claude-api", "Claude (API)", "claude-sonnet-4-20250514", "https://api.anthropic.com/v1/messages", "Anthropic", "Claude"),
+                ("gemini-api", "Gemini (무료 API)", "gemini-2.5-flash", "https://generativelanguage.googleapis.com/v1beta", "Google", "Gemini"),
+                ("groq-api", "Groq (무료 API)", "openai/gpt-oss-120b", "https://api.groq.com/openai/v1/chat/completions", "Groq", "Groq"),
+                ("openrouter-api", "OpenRouter (무료 API)", "openrouter/free", "https://openrouter.ai/api/v1/chat/completions", "OpenRouter", "OpenRouter"),
+                ("openai-api", "OpenAI (API)", "gpt-4o-mini", "https://api.openai.com/v1/chat/completions", "OpenAI", "OpenAI"),
+                ("xai-api", "Grok xAI (API)", "grok-3-mini", "https://api.x.ai/v1/chat/completions", "xAI", "xAI (Grok)"),
+            ]
+            api_ids = {}
+            preset_bad = []
+            for key, name, model, endpoint, provider, short in PROVIDERS:
+                page.goto(f"{base}/#/team")
+                page.wait_for_selector('[data-action="new-member"]', timeout=8000)
+                page.click('[data-action="new-member"]')
+                page.wait_for_selector("#nm-name")
+                page.click(f'[data-action="member-preset"][data-preset="{key}"]')
+                page.wait_for_timeout(220)
+                filled = page.evaluate(
+                    """() => ({
+                        name: document.querySelector('[data-nm="name"]').value,
+                        provider: document.querySelector('[data-nm="provider"]').value,
+                        model: document.querySelector('[data-nm="model"]').value,
+                        endpoint: document.querySelector('[data-nm="endpoint"]').value,
+                        conn: document.querySelector('[data-nm="connectionType"]').value,
+                        endpointShown: document.querySelector('[data-nm="endpointField"]').style.display !== 'none',
+                        options: Array.from(document.querySelectorAll('#nm-model-list option')).map((o) => o.value),
+                        models: document.querySelectorAll('#nm-model-list option').length,
+                    })"""
+                )
+                if not (
+                    filled["name"] == name
+                    and filled["provider"] == provider
+                    and filled["model"] == model
+                    and filled["endpoint"] == endpoint
+                    and filled["conn"] == "API"
+                    and filled["endpointShown"]
+                    and filled["models"] >= 3
+                    and model in filled["options"]
+                ):
+                    preset_bad.append((key, filled))
+                page.click('[data-action="create-member"]')
+                page.wait_for_timeout(360)
+                mid = page.evaluate(
+                    "() => { const m = window.AIOffice.getState().team.find((x) => x.name === '%s'); return m ? m.id : ''; }" % name
+                )
+                api_ids[key] = mid
+            check(
+                "6개 API 프리셋이 이름·Provider·엔드포인트·모델 ID·모델 제안을 채운다",
+                not preset_bad and all(api_ids.values()),
+                json.dumps(preset_bad, ensure_ascii=False)[:200] if preset_bad else json.dumps(api_ids, ensure_ascii=False),
+            )
+            members = page.evaluate(
+                """(ids) => { const st = window.AIOffice.getState();
+                    return ids.map((id) => { const m = st.team.find((x) => x.id === id);
+                      return m ? {id:m.id, type:m.connectionType, endpoint:m.endpoint, model:m.model, custom:!!m.custom} : null; }); }""",
+                list(api_ids.values()),
+            )
+            check(
+                "6개 API 멤버가 실제 API 커넥터로 저장된다 (키 없음)",
+                all(m and m["type"] == "API" and m["custom"] for m in members)
+                and [m["endpoint"] for m in members] == [pv[3] for pv in PROVIDERS]
+                and [m["model"] for m in members] == [pv[2] for pv in PROVIDERS]
+                and page.evaluate("(ids) => ids.every((id) => !sessionStorage.getItem('ai_office_key_'+id))", list(api_ids.values())),
+                json.dumps(members, ensure_ascii=False)[:240],
+            )
+
+            # settings: one model box per provider with its own datalist and a test button
+            page.goto(f"{base}/#/settings")
+            page.wait_for_selector(f'[data-connector="{api_ids["gemini-api"]}"]', timeout=8000)
+            settings_api = page.evaluate(
+                """(ids) => ids.map((id) => { const box = document.querySelector(`[data-connector="${id}"]`);
+                    const modelEl = box ? box.querySelector('[data-input="member-model"]') : null;
+                    return {id, modelInput: !!modelEl, modelValue: modelEl ? modelEl.value : '',
+                            list: box ? box.querySelectorAll('datalist option').length : 0,
+                            keyInput: !!(box && box.querySelector('[data-input="member-key"]')),
+                            testBtn: !!(box && box.querySelector('[data-action="test-member"]')),
+                            provider: box ? box.dataset.provider : ''}; })""",
+                [api_ids["gemini-api"], api_ids["groq-api"], api_ids["openrouter-api"], api_ids["openai-api"], api_ids["xai-api"], api_ids["claude-api"]],
+            )
+            by_provider = {r["provider"]: r for r in settings_api}
+            check(
+                "설정 화면에 프로바이더별 모델 입력(datalist) · API Key · 연결 테스트가 있다",
+                set(by_provider) == {"anthropic", "gemini", "groq", "openrouter", "openai", "xai"}
+                and all(r["modelInput"] and r["list"] >= 3 and r["keyInput"] and r["testBtn"] for r in settings_api)
+                and by_provider["gemini"]["modelValue"] == "gemini-2.5-flash"
+                and by_provider["anthropic"]["modelValue"] == "claude-sonnet-4-20250514",
+                json.dumps(settings_api, ensure_ascii=False)[:260],
+            )
+
+            # a fresh task; each provider gets its own step
+            page.goto(f"{base}/#/command")
+            page.wait_for_selector("#command-input", timeout=8000)
+            page.fill("#command-input", "까비오피스 렌즈 비교 화면에 API 실행 단계를 붙여 검증")
+            page.click('[data-action="plan-task"]')
+            page.wait_for_selector("text=생성된 작업 계획", timeout=8000)
+            page.click('[data-action="start-task"]')
+            page.wait_for_selector(".pipeline .step", timeout=8000)
+            api_task = page.evaluate("() => { const m = location.hash.match(/tasks\\/([^\\/?]+)/); return m ? m[1] : ''; }")
+
+            # no key → provider-aware guidance modal, nothing sent
+            page.wait_for_selector('[data-change="step-assignee"]', timeout=8000)
+            page.select_option('[data-change="step-assignee"]', api_ids["gemini-api"])
+            page.wait_for_timeout(350)
+            api_buttons = page.locator('[data-action="api-run"]').count()
+            key_notice = page.locator(".notice.warn", has_text="키가 없습니다").count()
+            check(
+                "API 멤버가 담당인 단계에 ▶ API 실행 버튼(헤더+스텝 카드)이 생긴다",
+                api_buttons == 2 and page.locator('[data-action="api-run"]').first.is_visible() and key_notice >= 1,
+                f"buttons={api_buttons}, notices={key_notice}",
+            )
+            page.click('[data-action="api-run"]')
+            page.wait_for_selector(".modal", timeout=5000)
+            guide = page.locator(".modal").inner_text()
+            step_after_guide = page.evaluate(
+                """(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id);
+                    return {status:t.steps[0].status, result:t.steps[0].result}; }""",
+                api_task,
+            )
+            check(
+                "키 없이 ▶ API 실행 → 프로바이더별 설정 안내 모달, 호출·가짜 결과 없음",
+                "Google Gemini 키가 필요합니다" in guide
+                and "aistudio.google.com/apikey" in guide
+                and page.evaluate("() => window.AIOffice.apiRunning()") is None
+                and step_after_guide["status"] == "READY"
+                and not step_after_guide["result"],
+                json.dumps(step_after_guide, ensure_ascii=False),
+            )
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(250)
+
+            # keys: saved through the settings UI → sessionStorage only
+            bad_key = "invalid-key-verify"
+            page.goto(f"{base}/#/settings")
+            page.wait_for_selector(f'[data-input="member-key"][data-member="{api_ids["gemini-api"]}"]', timeout=8000)
+            page.fill(f'[data-input="member-key"][data-member="{api_ids["gemini-api"]}"]', bad_key)
+            page.click(f'[data-action="save-member-key"][data-member="{api_ids["gemini-api"]}"]')
+            page.wait_for_timeout(350)
+            key_place = page.evaluate(
+                """(id) => ({ session: sessionStorage.getItem('ai_office_key_'+id),
+                    local: localStorage.getItem('ai_office_state_v1') || '',
+                    exported: JSON.stringify(window.AIOffice.getState()),
+                    slots: Object.keys(sessionStorage) })""",
+                api_ids["gemini-api"],
+            )
+            check(
+                "API 키는 sessionStorage에만 저장된다 (localStorage·백업 JSON에 없음)",
+                key_place["session"] == bad_key
+                and bad_key not in key_place["local"]
+                and bad_key not in key_place["exported"]
+                and any(k.startswith("ai_office_key_") for k in key_place["slots"]),
+                json.dumps(key_place["slots"], ensure_ascii=False),
+            )
+
+            # real provider responses: Gemini reports an invalid key as 400, Claude as 401
+            page.click(f'[data-action="test-member"][data-member="{api_ids["gemini-api"]}"]')
+            page.wait_for_selector(f'[data-connector="{api_ids["gemini-api"]}"] [data-test-result][data-tone="err"]', timeout=45000)
+            gemini_test = page.locator(f'[data-connector="{api_ids["gemini-api"]}"] [data-test-result]').inner_text()
+            check(
+                "Gemini 연결 테스트가 실제 키 오류를 인증 오류로 보여준다 (400 → AUTH 분류)",
+                "인증" in gemini_test and ("400" in gemini_test or "키" in gemini_test),
+                gemini_test[:140],
+            )
+            check(
+                "다른 멤버의 테스트 결과 상자가 섞이지 않는다",
+                page.locator(f'[data-connector="{api_ids["claude-api"]}"] [data-test-result]').inner_text().strip() == "",
+                "claude box empty",
+            )
+
+            page.goto(f"{base}/#/tasks/{api_task}")
+            page.wait_for_selector('[data-change="step-assignee"]', timeout=8000)
+            page.locator('[data-action="select-step"]').first.click()
+            page.wait_for_timeout(250)
+            page.select_option('[data-change="step-assignee"]', api_ids["gemini-api"])
+            page.wait_for_timeout(300)
+            page.click('[data-action="api-run"]')
+            page.wait_for_selector("[data-api-error]", timeout=45000)
+            err_state = page.evaluate(
+                """(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id); const s = t.steps[0];
+                    return {status:s.status, result:s.result, err:s.apiError,
+                            acts:window.AIOffice.getState().activity.filter((a) => a.taskId === id && a.type === 'API_ERROR').length}; }""",
+                api_task,
+            )
+            check(
+                "잘못된 키로 ▶ API 실행 → 실제 인증 오류 표시 · 결과 미기록 · WORKING 유지(재시도 가능)",
+                err_state["status"] == "WORKING"
+                and not err_state["result"]
+                and err_state["err"]
+                and err_state["err"].get("code") == "AUTH"
+                and err_state["err"].get("providerLabel") == "Google Gemini"
+                and err_state["acts"] >= 1,
+                json.dumps(err_state, ensure_ascii=False)[:240],
+            )
+
+            # success path for every provider — the network edge is stubbed (no live
+            # keys in this sandbox); the app's request build, headers and recording run for real.
+            stub_ok = True
+            stub_details = []
+            for idx, (key, name, model, endpoint, provider, short) in enumerate(PROVIDERS):
+                mid = api_ids[key]
+                step_no = idx + 1
+                page.goto(f"{base}/#/tasks/{api_task}")
+                page.wait_for_selector('[data-change="step-assignee"]', timeout=8000)
+                page.locator('[data-action="select-step"]').nth(step_no - 1).click()
+                page.wait_for_timeout(220)
+                page.select_option('[data-change="step-assignee"]', mid)
+                page.wait_for_timeout(300)
+                stub_key = f"verify-key-{key}"
+                page.evaluate("(a) => sessionStorage.setItem('ai_office_key_'+a[0], a[1])", [mid, stub_key])
+                marker = f"{key}-STUB-RESULT"
+                seen = {}
+
+                if provider == "Anthropic":
+                    pattern = "https://api.anthropic.com/v1/messages"
+                    stub = {"type": "message", "role": "assistant", "model": model,
+                            "content": [{"type": "text", "text": marker}], "stop_reason": "end_turn",
+                            "usage": {"input_tokens": 10, "output_tokens": 5}}
+                elif provider == "Google":
+                    pattern = "https://generativelanguage.googleapis.com/**"
+                    stub = {"candidates": [{"content": {"parts": [{"text": marker}]}, "finishReason": "STOP"}],
+                            "usageMetadata": {"promptTokenCount": 11, "candidatesTokenCount": 6}}
+                else:
+                    pattern = endpoint
+                    stub = {"model": model, "choices": [{"message": {"role": "assistant", "content": marker}, "finish_reason": "stop"}],
+                            "usage": {"prompt_tokens": 12, "completion_tokens": 7}}
+
+                def make_handler(stub_body, seen_box):
+                    def handler(route, request=None):
+                        seen_box["url"] = route.request.url
+                        seen_box["headers"] = route.request.headers
+                        seen_box["body"] = route.request.post_data
+                        route.fulfill(status=200, content_type="application/json", body=json.dumps(stub_body))
+                    return handler
+
+                page.route(pattern, make_handler(stub, seen))
+                page.click('[data-action="api-run"]')
+                try:
+                    page.wait_for_function(
+                        "(a) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === a[0]); return t && t.steps[a[1]-1].status === 'COMPLETED'; }",
+                        arg=[api_task, step_no],
+                        timeout=20000,
+                    )
+                    state_now = page.evaluate(
+                        "(a) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === a[0]); const s = t.steps[a[1]-1]; return {status:s.status, result:s.result || '', next:t.steps[a[1]] ? t.steps[a[1]].status : '', apiRun:s.apiRun, err:s.apiError}; }",
+                        [api_task, step_no],
+                    )
+                    hdrs = {k.lower(): v for k, v in (seen.get("headers") or {}).items()}
+                    try:
+                        body = json.loads(seen.get("body") or "{}")
+                    except Exception:
+                        body = {}
+                    url_ok = True
+                    if provider == "Google":
+                        url_ok = seen.get("url", "").startswith(
+                            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+                        ) and "key=" not in seen.get("url", "")
+                    elif provider == "OpenRouter":
+                        url_ok = seen.get("url") == endpoint and hdrs.get("x-title") == "AI OFFICE" and bool(hdrs.get("http-referer"))
+                    else:
+                        url_ok = seen.get("url") == endpoint
+                    header_ok = (
+                        hdrs.get("x-api-key") == stub_key
+                        and hdrs.get("anthropic-version") == "2023-06-01"
+                        and hdrs.get("anthropic-dangerous-direct-browser-access") == "true"
+                        if provider == "Anthropic"
+                        else hdrs.get("x-goog-api-key") == stub_key
+                        if provider == "Google"
+                        else hdrs.get("authorization") == f"Bearer {stub_key}"
+                    )
+                    body_ok = (
+                        body.get("model") == model
+                        and body.get("max_tokens") == 4096
+                        and "AI OFFICE · TASK CARD" in json.dumps(body, ensure_ascii=False)
+                        if provider != "Google"
+                        else body.get("generationConfig", {}).get("maxOutputTokens") == 4096
+                        and body.get("systemInstruction", {}).get("parts", [{}])[0].get("text", "")
+                        and "AI OFFICE · TASK CARD" in ((body.get("contents") or [{}])[0]).get("parts", [{}])[0].get("text", "")
+                    )
+                    ok = (
+                        state_now["status"] == "COMPLETED"
+                        and state_now["result"].startswith(marker)
+                        and url_ok and header_ok and body_ok
+                        and state_now["apiRun"] and state_now["apiRun"].get("providerLabel")
+                        and state_now["apiRun"].get("provider")
+                    )
+                    if not ok:
+                        stub_ok = False
+                    stub_details.append(
+                        {
+                            "provider": provider,
+                            "ok": ok,
+                            "url": seen.get("url"),
+                            "headers": {k: hdrs.get(k) for k in ("authorization", "x-api-key", "x-goog-api-key", "x-title", "http-referer")},
+                            "status": state_now["status"],
+                            "result": state_now["result"][:30],
+                            "apiRun": state_now["apiRun"],
+                        }
+                    )
+                except Exception as exc:
+                    stub_ok = False
+                    stub_details.append({"provider": provider, "ok": False, "error": str(exc)[:160]})
+                finally:
+                    page.unroute(pattern)
+            check(
+                "6개 프로바이더 모두 ▶ API 실행 → 실제 요청 형식·헤더·응답 파싱·결과 기록",
+                stub_ok,
+                json.dumps([{"p": d.get("provider"), "ok": d.get("ok"), "url": d.get("url"), "status": d.get("status")} for d in stub_details], ensure_ascii=False)[:400],
+            )
+            check(
+                "API 응답에 프로바이더·모델·토큰 메타가 기록된다",
+                all(d.get("apiRun") and d["apiRun"].get("inputTokens") for d in stub_details if d.get("ok")),
+                json.dumps([d.get("apiRun") for d in stub_details if d.get("ok")], ensure_ascii=False)[:300],
+            )
+            result_ui = page.locator("#view").inner_text()
+            check(
+                "작업 화면에 API 응답 결과와 프로바이더/모델 메타가 보인다",
+                "-STUB-RESULT" in result_ui and "grok-3-mini" in result_ui,
+                result_ui[:80].replace("\n", " "),
+            )
+            # no secrets in localStorage after all six keys were entered
+            ls_keys = page.evaluate("() => localStorage.getItem('ai_office_state_v1') || ''")
+            check(
+                "6개 키를 넣어도 localStorage에는 키 값이 없다",
+                "verify-key-" not in ls_keys and bad_key not in ls_keys and "sk-ant-" not in ls_keys,
+                f"{len(ls_keys)} chars",
+            )
+
+            # clearing a key removes the slot and keeps the member
+            page.goto(f"{base}/#/settings")
+            page.wait_for_selector(f'[data-action="clear-member-key"][data-member="{api_ids["gemini-api"]}"]', timeout=8000)
+            page.click(f'[data-action="clear-member-key"][data-member="{api_ids["gemini-api"]}"]')
+            page.wait_for_timeout(350)
+            cleared = page.evaluate(
+                """(id) => ({ slot: sessionStorage.getItem('ai_office_key_'+id),
+                    member: !!window.AIOffice.getState().team.find((m) => m.id === id) })""",
+                api_ids["gemini-api"],
+            )
+            check(
+                "키 삭제 버튼이 sessionStorage 슬롯을 지우고 멤버는 남긴다",
+                cleared["slot"] is None and cleared["member"],
+                json.dumps(cleared),
+            )
+            page.evaluate(
+                "(ids) => ids.forEach((id) => sessionStorage.removeItem('ai_office_key_'+id))",
+                list(api_ids.values()),
+            )
+
+            # overflow with six API connectors in place
+            for route in ("team", "settings"):
+                page.goto(f"{base}/#/{route}")
+                page.wait_for_timeout(450)
+                m = page.evaluate(OVERFLOW_JS)
+                check(
+                    f"overflow @1440 · {route} (API 커넥터 6종)",
+                    m["overflow"] <= 0,
+                    f"overflow={m['overflow']}px" + (f" offenders={m['offenders']}" if m["overflow"] > 0 else ""),
+                )
+            page.goto(f"{base}/#/team")
+            page.wait_for_selector(f'[data-action="edit-member"][data-member="{api_ids["groq-api"]}"]', timeout=8000)
+            page.click(f'[data-action="edit-member"][data-member="{api_ids["groq-api"]}"]')
+            page.wait_for_selector('[data-mf="model"]', timeout=5000)
+            page.wait_for_timeout(300)
+            modal_over = page.evaluate(OVERFLOW_JS)
+            check(
+                "overflow @1440 · API 커넥터 설정 모달",
+                modal_over["overflow"] <= 0,
+                f"overflow={modal_over['overflow']}px",
+            )
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(200)
+
             # ── 9. GitHub: real data, or an honest rate-limit notice ───────
             page.goto(f"{base}/#/github")
             page.wait_for_function(
@@ -991,12 +1362,40 @@ def run(headed=False):
             mpage.wait_for_timeout(600)
             shot(mpage, "ai-office-mobile.png")
 
+            # Claude API UI at 390: seed the mobile context with the desktop state
+            # (its own storage has only the seed data, the API member/task live in ctx).
+            mobile_state = page.evaluate("() => localStorage.getItem('ai_office_state_v1') || ''")
+            if mobile_state:
+                mpage.evaluate("s => { try { localStorage.setItem('ai_office_state_v1', s); } catch (e) {} }", mobile_state)
+            mpage.goto(f"{base}/index.html#/tasks/{api_task}")
+            mpage.wait_for_selector(".pipeline .step", timeout=8000)
+            mpage.locator('[data-action="select-step"]').first.click()
+            mpage.wait_for_timeout(350)
+            mpage.wait_for_selector('[data-action="api-run"]', timeout=8000)
+            mpage.wait_for_timeout(350)
+            m_api = mpage.evaluate(OVERFLOW_JS)
+            api_btn_mobile = mpage.locator('[data-action="api-run"]').first.is_visible()
+            check(
+                "overflow @390 · API 단계 (▶ API 실행 버튼)",
+                m_api["overflow"] <= 0 and api_btn_mobile,
+                f"overflow={m_api['overflow']}px, button={api_btn_mobile}",
+            )
+            mpage.goto(f"{base}/#/settings")
+            mpage.wait_for_selector(f'[data-connector="{api_ids["gemini-api"]}"]', timeout=8000)
+            mpage.wait_for_timeout(300)
+            m_settings = mpage.evaluate(OVERFLOW_JS)
+            check(
+                "overflow @390 · settings API 커넥터",
+                m_settings["overflow"] <= 0,
+                f"overflow={m_settings['overflow']}px" + (f" offenders={m_settings['offenders']}" if m_settings["overflow"] > 0 else ""),
+            )
+
             # settings / command screens mobile shots are optional; keep 4 total
             # ── 11. no secrets in localStorage ─────────────────────────────
             ls = page.evaluate("() => JSON.stringify(Object.fromEntries(Object.entries(localStorage)))")
             check(
                 "localStorage holds no token-like secret",
-                "ghp_" not in ls and "github_pat_" not in ls and "Bearer " not in ls,
+                "ghp_" not in ls and "github_pat_" not in ls and "Bearer " not in ls and "sk-ant-" not in ls,
                 f"{len(ls)} chars",
             )
             ss = page.evaluate("() => Object.keys(sessionStorage).join(',')")
@@ -1006,14 +1405,24 @@ def run(headed=False):
             real_console = [
                 e["text"]
                 for e in console_errors
-                if "favicon" not in e["text"].lower() and "api.github.com" not in e["url"]
+                if "favicon" not in e["text"].lower()
+                and "api.github.com" not in e["url"]
+                # the deliberate invalid-key tests: providers answer 4xx and Chrome logs
+                # the resource (the app turned them into auth errors; checks above)
+                and not (
+                    any(h in e["url"] for h in ("api.anthropic.com", "generativelanguage.googleapis.com", "api.groq.com", "openrouter.ai", "api.openai.com", "api.x.ai"))
+                    and any(code in e["text"] for code in ("400", "401", "403", "429"))
+                )
             ]
             gh_console = [e for e in console_errors if "api.github.com" in e["url"]]
+            anthropic_console = [e for e in console_errors if any(h in e["url"] for h in ("api.anthropic.com", "generativelanguage.googleapis.com", "api.groq.com", "api.openai.com", "api.x.ai", "openrouter.ai"))]
             check(
-                "0 console errors (GitHub API 403 resource logs excluded)",
+                "0 console errors (GitHub 403 · 의도한 API 키 오류 리소스 로그 제외)",
                 not real_console,
                 json.dumps(real_console[:4], ensure_ascii=False) if real_console else "0",
             )
+            if anthropic_console:
+                print(f"NOTE  Anthropic 401 리소스 로그 {len(anthropic_console)}건 — 잘못된 키로 오류 처리를 검증한 결과(앱은 인증 오류 안내로 처리)")
             if gh_console:
                 print(f"NOTE  GitHub API 응답 403 로그 {len(gh_console)}건 — 비인증 한도 초과 상태(앱은 안내 표시로 처리)")
             check("0 page errors", not page_errors, json.dumps(page_errors[:4], ensure_ascii=False) if page_errors else "0")

@@ -1,0 +1,306 @@
+{
+  "at": "2026-12-12T23:15:31",
+  "ok": true,
+  "results": [
+    {
+      "name": "app boots and modules load",
+      "ok": true,
+      "detail": "window.AIOffice.version=1.0.0"
+    },
+    {
+      "name": "all 5 ES modules import cleanly",
+      "ok": true,
+      "detail": "data/planner/workflow/github/app"
+    },
+    {
+      "name": "seed: 6 AI members with connector schema",
+      "ok": true,
+      "detail": "ChatGPT:MANUAL, Muse:MANUAL, Pickle 1:MANUAL, Pickle 2:MANUAL, Kling:MANUAL, GitHub:API"
+    },
+    {
+      "name": "seed: 4 real projects",
+      "ok": true,
+      "detail": "kkabi-office, comic-viewer-android, k-meme-android, poke-watchface"
+    },
+    {
+      "name": "seed: 9-step workflow / 15 QA items / 10 GitHub stages",
+      "ok": true,
+      "detail": "steps=9, qa=15"
+    },
+    {
+      "name": "MANUAL members have no endpoint (not pretended connected)",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "name": "390/1440 overflow @1440 · dashboard",
+      "ok": true,
+      "detail": "overflow=0px scroll=1440/1440"
+    },
+    {
+      "name": "390/1440 overflow @1440 · command",
+      "ok": true,
+      "detail": "overflow=0px scroll=1440/1440"
+    },
+    {
+      "name": "390/1440 overflow @1440 · projects",
+      "ok": true,
+      "detail": "overflow=0px scroll=1440/1440"
+    },
+    {
+      "name": "390/1440 overflow @1440 · tasks",
+      "ok": true,
+      "detail": "overflow=0px scroll=1440/1440"
+    },
+    {
+      "name": "390/1440 overflow @1440 · team",
+      "ok": true,
+      "detail": "overflow=0px scroll=1440/1440"
+    },
+    {
+      "name": "390/1440 overflow @1440 · qa",
+      "ok": true,
+      "detail": "overflow=0px scroll=1440/1440"
+    },
+    {
+      "name": "390/1440 overflow @1440 · github",
+      "ok": true,
+      "detail": "overflow=0px scroll=1440/1440"
+    },
+    {
+      "name": "390/1440 overflow @1440 · activity",
+      "ok": true,
+      "detail": "overflow=0px scroll=1440/1440"
+    },
+    {
+      "name": "390/1440 overflow @1440 · notifications",
+      "ok": true,
+      "detail": "overflow=0px scroll=1440/1440"
+    },
+    {
+      "name": "390/1440 overflow @1440 · settings",
+      "ok": true,
+      "detail": "overflow=0px scroll=1440/1440"
+    },
+    {
+      "name": "PLAN TASK builds a 9-step plan on the right project",
+      "ok": true,
+      "detail": "{\"title\": \"렌즈 비교 화면 개선\", \"projectId\": \"kkabi-office\", \"priority\": \"MEDIUM\", \"steps\": 9, \"req\": 8, \"scope\": [\"fx/index.html\", \"fx/index.css\", \"fx/index.js\", \"sw.js\"]}"
+    },
+    {
+      "name": "plan preview lists 9 workflow steps",
+      "ok": true,
+      "detail": "rows=9"
+    },
+    {
+      "name": "START TASK opens Task Detail",
+      "ok": true,
+      "detail": "TASK-20261212-002"
+    },
+    {
+      "name": "Task Detail shows 9 pipeline steps",
+      "ok": true,
+      "detail": "steps=9"
+    },
+    {
+      "name": "step 1 is READY after start",
+      "ok": true,
+      "detail": "READY"
+    },
+    {
+      "name": "GitHub workflow metadata attached",
+      "ok": true,
+      "detail": "{\"stage\": \"task\", \"branch\": \"feat/task-20261212-002\"}"
+    },
+    {
+      "name": "COPY PROMPT puts the full structured card on the clipboard",
+      "ok": true,
+      "detail": "2763 chars, starts: '# AI OFFICE · TASK CARD (v1.0)\\n> 단계 1/9 — 요구사항 분'"
+    },
+    {
+      "name": "copying moves the step to WORKING",
+      "ok": true,
+      "detail": "WORKING"
+    },
+    {
+      "name": "PASTE RESULT completes step 1 and readies step 2",
+      "ok": true,
+      "detail": "{\"s1\": \"COMPLETED\", \"s2\": \"READY\", \"result\": \"CHATGPT-RESULT-MARKER-요구사항-확정\\n\\n1) 요약: 렌즈\", \"tasks\": \"RUNNING\"}"
+    },
+    {
+      "name": "step 2 (ChatGPT UX) card carries step 1's result",
+      "ok": true,
+      "detail": "2979 chars"
+    },
+    {
+      "name": "Task Detail renders the injected card in the UI",
+      "ok": true,
+      "detail": "2979 chars"
+    },
+    {
+      "name": "Muse card (step 3) includes both previous results",
+      "ok": true,
+      "detail": "3070 chars"
+    },
+    {
+      "name": "step 4 (Pickle 1) card receives Muse's result",
+      "ok": true,
+      "detail": "3171 chars"
+    },
+    {
+      "name": "activity log + notifications recorded the handoffs",
+      "ok": true,
+      "detail": "activity=7"
+    },
+    {
+      "name": "state persists across reload (localStorage ai_office_state_v1)",
+      "ok": true,
+      "detail": "{\"s1\": \"COMPLETED\", \"s3\": \"COMPLETED\", \"has\": true}"
+    },
+    {
+      "name": "dark/light toggle switches theme",
+      "ok": true,
+      "detail": "dark → light, bg=rgb(244, 246, 250)"
+    },
+    {
+      "name": "QA view renders 15 checklist items",
+      "ok": true,
+      "detail": "rows=15"
+    },
+    {
+      "name": "QA verdict + issue logger persist",
+      "ok": true,
+      "detail": "{\"v\": \"WARNING\", \"issues\": 1, \"pass\": 1}"
+    },
+    {
+      "name": "Create Fix Task builds the fix loop (ChatGPT → Pickle 1 → QA)",
+      "ok": true,
+      "detail": "{\"id\": \"TASK-20261212-005\", \"parent\": \"TASK-20261212-002\", \"steps\": 4, \"type\": \"FIX\"}"
+    },
+    {
+      "name": "new project can be added",
+      "ok": true,
+      "detail": "{\"id\": \"mem-test-repo\", \"name\": \"검증용 프로젝트\"}"
+    },
+    {
+      "name": "project memory editor saves rules/do-not",
+      "ok": true,
+      "detail": "{\"rules\": [\"규칙 하나\", \"규칙 둘\"], \"doNot\": [\"하면 안 되는 것\"]}"
+    },
+    {
+      "name": "connector settings are editable",
+      "ok": true,
+      "detail": "Muse Web v2"
+    },
+    {
+      "name": "step can be skipped (optional step auto-skips too)",
+      "ok": true,
+      "detail": "[\"COMPLETED\", \"COMPLETED\", \"COMPLETED\", \"READY\", \"SKIPPED\", \"SKIPPED\", \"READY\", \"WAITING\", \"WAITING\"]"
+    },
+    {
+      "name": "skipped step can be revived",
+      "ok": true,
+      "detail": "WAITING"
+    },
+    {
+      "name": "notifications mark all read + badge clears",
+      "ok": true,
+      "detail": "unread=0, badgeHidden=True"
+    },
+    {
+      "name": "GitHub 403/한도 초과 시 앱이 가짜 데이터 대신 원인과 안내를 표시",
+      "ok": true,
+      "detail": "GITHUB & DOCS GitHub·문서 공개 저장소는 토큰 없이 읽습니다. 실제 api.github.com 응답만 표시하고, 없는 것을 있는 것처럼 그리지 않습니다. 까비오피스 · kkabi-office 만화뷰어 · comic-viewer-android 밈 키보드 · k-meme-a"
+    },
+    {
+      "name": "실데이터 없음이 화면에 명시됨(모른 채 성공처럼 그리지 않음)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "overflow @390 · dashboard",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "overflow @390 · command",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "overflow @390 · projects",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "overflow @390 · tasks",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "overflow @390 · team",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "overflow @390 · qa",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "overflow @390 · github",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "overflow @390 · activity",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "overflow @390 · notifications",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "overflow @390 · settings",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "mobile drawer opens and closes",
+      "ok": true,
+      "detail": "open=True, closed=True"
+    },
+    {
+      "name": "overflow @390 · task detail",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "localStorage holds no token-like secret",
+      "ok": true,
+      "detail": "46543 chars"
+    },
+    {
+      "name": "sessionStorage only holds optional key slots (empty here)",
+      "ok": true,
+      "detail": "(empty)"
+    },
+    {
+      "name": "0 console errors (GitHub API 403 resource logs excluded)",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "0 page errors",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "no failed asset requests",
+      "ok": true,
+      "detail": "0"
+    }
+  ]
+}

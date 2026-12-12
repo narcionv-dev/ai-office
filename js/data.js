@@ -1,0 +1,837 @@
+/**
+ * AI OFFICE — data layer
+ * -----------------------------------------------------------------------------
+ * Schemas, seed data and localStorage persistence.
+ * Zero-build ES module. No API key or token is ever stored in this file.
+ * Keys, when the user provides one, live only in sessionStorage.
+ */
+
+export const STORAGE_KEY = 'ai_office_state_v1';
+export const SCHEMA_VERSION = 1;
+export const GH_TOKEN_KEY = 'ai_office_gh_pat';
+export const GH_API_BASE = 'https://api.github.com';
+
+/** A per-member API key slot — sessionStorage only, cleared when the tab closes. */
+export const memberKeyName = (memberId) => `ai_office_key_${memberId}`;
+
+/* ── Enumerations ─────────────────────────────────────────────────────────── */
+
+export const CONNECTION_TYPES = ['MANUAL', 'API', 'MCP', 'WEBHOOK'];
+
+export const API_STATUS = {
+  NOT_CONNECTED: 'NOT_CONNECTED',
+  CONNECTED: 'CONNECTED',
+  ERROR: 'ERROR',
+  UNKNOWN: 'UNKNOWN',
+};
+
+export const STEP_STATUS = {
+  WAITING: 'WAITING',
+  READY: 'READY',
+  WORKING: 'WORKING',
+  WAITING_FOR_INPUT: 'WAITING FOR INPUT',
+  COMPLETED: 'COMPLETED',
+  FAILED: 'FAILED',
+  SKIPPED: 'SKIPPED',
+};
+
+export const PRIORITY = ['URGENT', 'HIGH', 'MEDIUM', 'LOW'];
+
+export const TASK_STATUS = {
+  PLANNED: 'PLANNED',
+  RUNNING: 'RUNNING',
+  BLOCKED: 'BLOCKED',
+  DONE: 'DONE',
+  CANCELLED: 'CANCELLED',
+};
+
+export const QA_VERDICT = { PASS: 'PASS', FAIL: 'FAIL', WARNING: 'WARNING' };
+
+export const ISSUE_SEVERITY = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
+
+/** GitHub workflow tracker — the 10 stages a task walks through on the repo side. */
+export const GITHUB_STAGES = [
+  { key: 'task', name: 'TASK 생성' },
+  { key: 'issue', name: 'GitHub Issue' },
+  { key: 'branch', name: 'Feature Branch' },
+  { key: 'ai_work', name: 'AI 작업' },
+  { key: 'commit', name: 'Commit' },
+  { key: 'pr', name: 'Pull Request' },
+  { key: 'auto_test', name: 'Automated Test' },
+  { key: 'qa', name: 'QA' },
+  { key: 'merge', name: 'Merge' },
+  { key: 'release', name: 'Release' },
+];
+
+/**
+ * The 9-step AI OFFICE workflow.
+ * Step 6 (모션/영상) is optional and may be skipped.
+ */
+export const WORKFLOW_STEPS = [
+  {
+    key: 'requirements',
+    name: '요구사항 분석',
+    role: 'chatgpt',
+    optional: false,
+    deliverable: '요구사항 목록 · 범위 / 비범위 · 우선순위 · 리스크',
+    focus: '요청을 검증 가능한 요구사항으로 쪼개고, 이번 작업에서 하지 않을 것을 명시한다.',
+    minutes: 10,
+  },
+  {
+    key: 'ux',
+    name: 'UX 분석',
+    role: 'chatgpt',
+    optional: false,
+    deliverable: '사용자 흐름 · 화면 상태 · 예외 처리 · 수용 기준(AC)',
+    focus: '누가 어떤 화면에서 무엇을 하게 되는지 순서로 적고, 빈 상태·오류 상태까지 정의한다.',
+    minutes: 10,
+  },
+  {
+    key: 'design',
+    name: '디자인',
+    role: 'muse',
+    optional: false,
+    deliverable: '레이아웃 · 색/타이포 · 컴포넌트 상태 · 모바일/PC 시안',
+    focus: '기존 톤을 유지하면서 바뀌는 부분만 구체적 수치(px·색상값)로 제안한다.',
+    minutes: 15,
+  },
+  {
+    key: 'build',
+    name: '개발',
+    role: 'pickle1',
+    optional: false,
+    deliverable: '수정 파일 목록 · 구현 코드 · 변경 요약',
+    focus: '기존 기능을 깨지 않게 최소 범위로 구현하고, 바꾼 파일과 이유를 남긴다.',
+    minutes: 40,
+  },
+  {
+    key: 'qa',
+    name: 'QA',
+    role: 'pickle2',
+    optional: false,
+    deliverable: '15항목 체크리스트 · PASS/FAIL/WARNING · 이슈 목록',
+    focus: '실제로 열어 보고 판정한다. 확인하지 못한 항목은 통과로 적지 않는다.',
+    minutes: 20,
+  },
+  {
+    key: 'motion',
+    name: '모션/영상',
+    role: 'kling',
+    optional: true,
+    deliverable: '모션 시안 · 영상 클립(있는 경우) · 적용 가이드',
+    focus: '모션이 필요한 작업일 때만 진행한다. 필요 없으면 건너뛴다.',
+    minutes: 15,
+  },
+  {
+    key: 'store',
+    name: 'GitHub 저장',
+    role: 'github',
+    optional: false,
+    deliverable: '브랜치 · 커밋 · PR 링크 · 변경 파일',
+    focus: '변경을 브랜치에 모으고 PR 본문에 검증 결과를 붙인다.',
+    minutes: 10,
+  },
+  {
+    key: 'test',
+    name: '테스트',
+    role: 'pickle2',
+    optional: false,
+    deliverable: '390×844 / 1440×900 검증 결과 · 콘솔 오류 수 · 회귀 확인',
+    focus: '두 뷰포트에서 가로 넘침 0px, 콘솔 오류 0건을 실제 측정값으로 남긴다.',
+    minutes: 15,
+  },
+  {
+    key: 'review',
+    name: '최종 검수',
+    role: 'chatgpt',
+    optional: false,
+    deliverable: '수용 기준 대조 · 남은 리스크 · 배포/보류 판단',
+    focus: '요구사항과 결과를 한 줄씩 대조하고, 남은 것을 다음 작업으로 넘긴다.',
+    minutes: 10,
+  },
+];
+
+/** The 15 QA checklist items. */
+export const QA_CHECKLIST = [
+  { key: 'existing', label: '기존 기능 정상 작동' },
+  { key: 'new', label: '새로운 기능 정상 작동' },
+  { key: 'mobile_ui', label: '모바일 UI' },
+  { key: 'pc_ui', label: 'PC UI' },
+  { key: 'responsive', label: '반응형' },
+  { key: 'buttons', label: '버튼' },
+  { key: 'inputs', label: '입력' },
+  { key: 'links', label: '링크' },
+  { key: 'images', label: '이미지' },
+  { key: 'animation', label: '애니메이션' },
+  { key: 'console', label: '콘솔 오류' },
+  { key: 'performance', label: '성능' },
+  { key: 'a11y', label: '접근성' },
+  { key: 'urls', label: '기존 URL' },
+  { key: 'data', label: '기존 데이터' },
+];
+
+/* ── Small helpers ────────────────────────────────────────────────────────── */
+
+let counter = 0;
+
+export function uid(prefix = 'id') {
+  counter += 1;
+  const stamp = Date.now().toString(36);
+  return `${prefix}_${stamp}${counter.toString(36)}`;
+}
+
+export function nowIso() {
+  return new Date().toISOString();
+}
+
+export function taskIdFor(date = new Date(), seq = 1) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `TASK-${y}${m}${d}-${String(seq).padStart(3, '0')}`;
+}
+
+/* ── Workflow / QA builders ───────────────────────────────────────────────── */
+
+export function makeSteps() {
+  return WORKFLOW_STEPS.map((def, i) => ({
+    key: def.key,
+    index: i + 1,
+    name: def.name,
+    role: def.role,
+    optional: !!def.optional,
+    status: i === 0 ? STEP_STATUS.READY : STEP_STATUS.WAITING,
+    prompt: null,
+    result: null,
+    note: '',
+    startedAt: null,
+    completedAt: null,
+    failedReason: '',
+  }));
+}
+
+export function makeQA() {
+  return {
+    verdict: null,
+    verdictNote: '',
+    checkedAt: null,
+    checklist: QA_CHECKLIST.map((item) => ({ key: item.key, status: 'PENDING', note: '' })),
+    issues: [],
+  };
+}
+
+export function makeGitHubTrack() {
+  return {
+    stage: 'task',
+    issue: null,
+    branch: null,
+    commit: null,
+    pr: null,
+    release: null,
+    history: [{ stage: 'task', at: nowIso() }],
+  };
+}
+
+/* ── Seed: AI team (Connector schema) ─────────────────────────────────────── */
+
+export const SEED_TEAM = [
+  {
+    id: 'chatgpt',
+    name: 'ChatGPT',
+    provider: 'OpenAI',
+    roles: ['PROJECT MANAGER', 'PLANNER', 'REVIEWER'],
+    connectionType: 'MANUAL',
+    apiStatus: API_STATUS.NOT_CONNECTED,
+    enabled: true,
+    endpoint: '',
+    model: 'ChatGPT 웹 (수동)',
+    instructions:
+      '기획·요구사항 정리·UX 분석·최종 검수를 맡는다. AI OFFICE가 만든 작업 카드를 ChatGPT에 붙여 넣고, 답변을 [PASTE RESULT]로 회수한다. API 연동 전까지는 자동 호출하지 않는다.',
+    accent: '#10a37f',
+    initials: 'GPT',
+  },
+  {
+    id: 'muse',
+    name: 'Muse',
+    provider: 'Muse',
+    roles: ['DESIGNER'],
+    connectionType: 'MANUAL',
+    apiStatus: API_STATUS.NOT_CONNECTED,
+    enabled: true,
+    endpoint: '',
+    model: 'Muse 웹 (수동)',
+    instructions:
+      'UI/UX 시안, 레이아웃, 색·타이포, 컴포넌트 상태를 설계한다. 기존 프로젝트의 디자인 톤(AI/DESIGN.md, AI/UX.md)을 먼저 읽고 바뀌는 부분만 제안한다.',
+    accent: '#8b5cf6',
+    initials: 'MS',
+  },
+  {
+    id: 'pickle1',
+    name: 'Pickle 1',
+    provider: 'Pickle',
+    roles: ['BUILDER'],
+    connectionType: 'MANUAL',
+    apiStatus: API_STATUS.NOT_CONNECTED,
+    enabled: true,
+    endpoint: '',
+    model: 'Pickle Code Agent (수동)',
+    instructions:
+      '실제 코드를 구현한다. 디자인 결과와 프로젝트 규칙(캐시 버전, 무빌드 정적 구조 등)을 지키고, 바꾼 파일·이유·검증 방법을 결과에 남긴다.',
+    accent: '#22c55e',
+    initials: 'P1',
+  },
+  {
+    id: 'pickle2',
+    name: 'Pickle 2',
+    provider: 'Pickle',
+    roles: ['QA', 'CODE REVIEWER'],
+    connectionType: 'MANUAL',
+    apiStatus: API_STATUS.NOT_CONNECTED,
+    enabled: true,
+    endpoint: '',
+    model: 'Pickle QA Agent (수동)',
+    instructions:
+      '15항목 QA 체크리스트로 판정하고, 문제를 Problem / Severity / File / Description / Suggested Fix 형식으로 기록한다. 확인하지 못한 항목은 PASS로 적지 않는다.',
+    accent: '#f59e0b',
+    initials: 'P2',
+  },
+  {
+    id: 'kling',
+    name: 'Kling',
+    provider: 'Kling AI',
+    roles: ['MOTION', 'VIDEO'],
+    connectionType: 'MANUAL',
+    apiStatus: API_STATUS.NOT_CONNECTED,
+    enabled: true,
+    endpoint: '',
+    model: 'Kling 웹 (수동)',
+    instructions:
+      '모션·영상·시각 자산이 필요한 작업에서만 호출한다(6단계, 선택). 필요 없는 작업은 단계를 SKIPPED로 넘긴다.',
+    accent: '#ec4899',
+    initials: 'KL',
+  },
+  {
+    id: 'github',
+    name: 'GitHub',
+    provider: 'GitHub',
+    roles: ['SOURCE CONTROL', 'PROJECT STORAGE'],
+    connectionType: 'API',
+    apiStatus: API_STATUS.UNKNOWN,
+    enabled: true,
+    endpoint: 'https://api.github.com',
+    model: 'REST API v3',
+    instructions:
+      '공개 저장소는 토큰 없이 읽는다. 쓰기(이슈·PR·커밋·파일 반영)는 사용자가 Settings에서 넣은 PAT가 sessionStorage에 있을 때만 가능하며, 탭을 닫으면 사라진다.',
+    accent: '#3b82f6',
+    initials: 'GH',
+  },
+];
+
+/* ── Seed: projects with real project memory ──────────────────────────────── */
+
+export const SEED_PROJECTS = [
+  {
+    id: 'kkabi-office',
+    name: '까비오피스',
+    owner: 'narcionv-dev',
+    repo: 'kkabi-office',
+    branch: 'main',
+    stack: 'HTML · CSS · Vanilla JS (무빌드)',
+    description:
+      '개인 비서 대시보드와 매장 실무 도구. `/` 비서실, `/fx/` 계산기·렌즈 5탭, `/lens/` 렌즈 가이드, `/dinner/` 저녁 인원 체크.',
+    pagesUrl: 'https://narcionv-dev.github.io/kkabi-office/',
+    memory: {
+      purpose:
+        '까비 비서실(사주·적립·응모·브리핑)과 안경원 매장에서 바로 쓰는 무설치·반응형 웹 도구를 한 저장소에서 운영한다.',
+      keyPaths: [
+        { path: '/ (index.html)', desc: '4개 방 픽셀 오피스 맵, 루틴 카운트다운, PWA 오프라인 캐시' },
+        { path: '/fx/ (fx/index.html)', desc: '환율·일반 계산기·렌즈 견적·체험·렌즈 설계 5탭' },
+        { path: '/lens/ (lens/index.html)', desc: '렌즈·환율·계산기 3탭 호환 버전' },
+        { path: '/dinner/ (dinner/index.html)', desc: '근무표 기반 저녁식사 인원 체크' },
+        { path: 'sw.js', desc: '세 페이지 공용 서비스워커 — 코드/에셋 수정 시 CACHE 버전 상향' },
+        { path: 'AI/*.md', desc: 'MASTER·CURRENT_TASK·DESIGN·UX·TECHNICAL·CHANGELOG' },
+      ],
+      rules: [
+        '작업 전 대상 파일의 HTML/CSS/JS 구조, localStorage 키, sw.js 캐시 목록을 먼저 확인한다.',
+        '의미 있는 변경 뒤 AI/CHANGELOG.md 와 AI/CURRENT_TASK.md(Test Result / Final Result)를 갱신한다.',
+        'HTML/CSS/JS/에셋을 고치면 sw.js CACHE 버전을 올린다(AI/*.md만 고칠 때는 올리지 않는다).',
+        '무빌드 정적 구조 유지 — 번들러·프레임워크를 임의로 도입하지 않는다.',
+        '공동 저장소이므로 작업 시작 전 main 최신 커밋을 동기화한다.',
+        '모바일 우선: 390px 가로 넘침 0px, 터치 영역, KO/EN/中文 줄바꿈을 최우선 검증한다.',
+      ],
+      doNot: [
+        '기존 기능(/, /fx/, /lens/, /dinner/) 삭제 및 URL 변경 금지',
+        '확인되지 않은 렌즈 제품명·가격·광학 수치 임의 생성 금지',
+        '공개 저장소에 개인정보·계정·API 키 포함 금지',
+        '요청하지 않은 대규모 리팩터링·외부 라이브러리 추가 금지',
+      ],
+      design: [
+        '/ — 따뜻한 픽셀 레트로(#FFF6E9, Galmuri11 + Noto Sans KR)',
+        '/fx/, /lens/ — 모던 블루(#f4f6f9 / 다크 #0f172a, 시스템 산세리프)',
+        '/dinner/ — 따뜻한 오렌지 미니멀(#FAF7F2 / 다크 #161412, Pretendard)',
+      ],
+      current:
+        '/fx/ 렌즈 설계 탭(v56~v58)까지 배포됨. /novel/ 탭은 12-09 PR #18로 되돌려 404 상태이며, 상단 메뉴바도 함께 사라진 상태.',
+    },
+    docPaths: [
+      'AI/MASTER.md',
+      'AI/CURRENT_TASK.md',
+      'AI/DESIGN.md',
+      'AI/UX.md',
+      'AI/TECHNICAL.md',
+      'AI/CHANGELOG.md',
+    ],
+    seed: true,
+  },
+  {
+    id: 'comic-viewer',
+    name: '만화뷰어',
+    owner: 'narcionv-dev',
+    repo: 'comic-viewer-android',
+    branch: 'main',
+    stack: 'Kotlin · Jetpack Compose · GitHub Actions APK',
+    description:
+      '웹 만화 페이지 주소를 넣으면 이미지를 모아 세로로 읽는 안드로이드 앱. main 푸시마다 APK 자동 빌드, 웹소설 리더 포함.',
+    pagesUrl: '',
+    memory: {
+      purpose: '주소만 넣으면 바로 보이는 만화/소설 뷰어를 APK로 배포한다(com.kkabi.comicviewer, minSdk 26).',
+      keyPaths: [
+        { path: 'core/', desc: '이미지 추출·Referer 로더·다음 화 프리로드·이어보기·보관함·묶음 저장·웹소설 리더' },
+        { path: 'ui/', desc: '세로 웹툰/가로 1·2장 뷰어, 회전, 상·하단 바 숨김, 테마' },
+        { path: '.github/workflows/build-apk.yml', desc: 'main 푸시 시 APK 아티팩트 생성' },
+        { path: 'novel/', desc: '웹소설 리더(스크롤·페이지 넘김 모드)' },
+      ],
+      rules: [
+        'core/는 ui와 무관하게 동작해야 한다 — ui 작업 중에도 빌드는 초록이어야 한다.',
+        'core와 ui의 책임을 섞지 않는다. ui는 core API만 호출한다.',
+        'APK는 Actions 아티팩트로만 배포하고, 로컬 빌드 산출물을 커밋하지 않는다.',
+        '서명 키·local.properties는 저장소에 올리지 않는다.',
+      ],
+      doNot: [
+        'core/ 동작을 깨는 ui 의존성 추가 금지',
+        '확인되지 않은 사이트 DOM 셀렉터 하드코딩 금지(추출기 규칙으로 분리)',
+        '권한·개인정보를 늘리는 변경은 사용자 확인 없이 금지',
+      ],
+      design: ['Material 3 기본 컴포넌트, 다크/라이트 테마 토글, 전체화면 읽기 우선'],
+      current: 'PR #4~#16로 이어보기·오프라인 저장·묶음 저장·작품별 폴더·소설 페이지 넘김 모드까지 반영, main ee1e949 · APK 1.0.43.',
+    },
+    docPaths: [],
+    seed: true,
+  },
+  {
+    id: 'k-meme',
+    name: '밈 키보드',
+    owner: 'narcionv-dev',
+    repo: 'k-meme-android',
+    branch: 'main',
+    stack: 'Kotlin · Compose · GitHub Actions APK',
+    description:
+      '한국 밈짤 추천 안드로이드 앱(까비 밈짤). 까바 주개발, 까비가 저장소·CI·PR 검토·병합을 맡는 공동 프로젝트.',
+    pagesUrl: '',
+    memory: {
+      purpose: '상황에 맞는 한국 밈짤을 빠르게 찾아 쓰게 한다(카탈로그 160종, 한국 13 · 해외 12 분류).',
+      keyPaths: [
+        { path: 'core/MemeCatalog.kt', desc: '카탈로그·분류 필터·인기·비슷한 밈·검색' },
+        { path: 'core/MemeMatcher.kt', desc: '낱말 매칭 + 문장 의도 분석 + 자연어 검색' },
+        { path: 'core/WebMemeParser.kt', desc: '인터넷 응답 변환·성인물 필터·중복 정리' },
+        { path: 'ci/ci.sh', desc: '테스트 → APK 빌드 → 서명 지문 확인 → 아티팩트' },
+      ],
+      rules: [
+        'core 로직은 JVM 테스트가 가능한 순수 Kotlin으로 유지한다(org.json 의존 금지, MiniJson 사용).',
+        'CI는 테스트 → APK → 서명 지문 확인 순서를 지킨다.',
+        '까바가 주개발이므로 큰 변경은 PR로 올리고 병합 전 검토한다.',
+      ],
+      doNot: [
+        '외부 이미지 소스에 성인물 필터를 우회하는 경로 추가 금지',
+        'CI 워크플로우 권한을 넓히는 변경 금지',
+      ],
+      design: ['Compose Material 3, 짤 중심 그리드, 오버레이 상세/검색 딥링크'],
+      current: 'main 12-10 푸시 기준. 밈 카탈로그·자연어 검색·인터넷 소스 구조 완성 단계.',
+    },
+    docPaths: [],
+    seed: true,
+  },
+  {
+    id: 'poke-watchface',
+    name: '갤럭시 워치페이스',
+    owner: 'narcionv-dev',
+    repo: 'poke-watchface',
+    branch: 'main',
+    stack: 'Watch Face Format v2 (리소스 전용 APK)',
+    description:
+      '크레파스 손글씨 시계와 1·2세대 포켓몬 96종이 뛰어다니는 Wear OS 워치페이스. 갤럭시 워치5에서 동작.',
+    pagesUrl: '',
+    memory: {
+      purpose: '갤럭시 워치5 시계 화면 목록에 정상으로 뜨는 포켓몬 워치페이스를 만든다.',
+      keyPaths: [
+        { path: 'app/src/main/res/raw/watchface.xml', desc: 'WFF v2 시계 화면 정의(시간·날짜·날씨·배터리·걸음수)' },
+        { path: 'res/', desc: '크레파스 숫자·파스텔 팔레트·포켓몬 스프라이트' },
+        { path: '.github/workflows/build.yml', desc: 'WFF APK 빌드·검증' },
+      ],
+      rules: [
+        'Watch Face Format v2 리소스 전용 구조를 유지한다(코드 없는 APK).',
+        'Wear OS 5 / One UI Watch 호환을 깨지 않는다.',
+        '96종 캐릭터 순환·16초 간격·로밍 범위 같은 기존 움직임 규칙을 유지한다.',
+      ],
+      doNot: ['WFF를 벗어나는 코드/라이브러리 추가 금지', '확인되지 않은 포켓몬 스프라이트 추가 금지'],
+      design: ['모던 픽셀·파스텔, 84px 캐릭터, 110px 시간, 원형 무대'],
+      current: '2.2 모던 픽셀·파스텔 리디자인 반영, main 12-11 푸시.',
+    },
+    docPaths: [],
+    seed: true,
+  },
+];
+
+/* ── Seed: example tasks ──────────────────────────────────────────────────── */
+
+const seedTaskA = (() => {
+  const steps = makeSteps();
+  const results = [
+    `[요구사항 분석 · ChatGPT]\n\n목표: /fx/ 「렌즈 설계」 탭에서 DBL(동공간 거리) 슬라이더 조작 시 광학 단면이 즉시 반응하도록 마감한다.\n\n범위\n1. DBL 슬라이더 40~70mm, 1mm 단위\n2. 값 변경 시 렌즈 두 개 간격·테두리 두께 표시 갱신\n3. 모바일에서 슬라이더 터치 영역 44px 이상\n\n비범위\n- 렌즈 등급/가격 로직 변경 없음\n- 새 탭 추가 없음\n\n리스크: 슬라이더 input 이벤트마다 전체 SVG를 다시 그리면 모바일에서 끊길 수 있음 → rAF 스로틀 필요.`,
+    `[UX 분석 · ChatGPT]\n\n흐름: 손님이 「렌즈 설계」 탭 진입 → 도수 선택 → DBL 슬라이더 조작 → 단면 변화 확인 → 견적 확인.\n\n상태\n- 기본값 62mm, 단계 표시 0.5mm\n- 값 라벨은 슬라이더 오른쪽에 항상 노출\n- 모바일: 슬라이더 아래 현재 값 요약 1줄\n\n수용 기준(AC)\n- [ ] 슬라이더 조작 시 60fps 체감(프레임 드랍 없음)\n- [ ] 값 변경이 단면 그림과 텍스트에 동시 반영\n- [ ] 390px에서 가로 넘침 0px`,
+    `[디자인 · Muse]\n\n- 슬라이더 트랙 높이 6px, 썸 20px(모바일 24px), 액티브 색 #2563eb\n- 값 라벨: 13px / 600 / tabular-nums, 우측 정렬 고정폭 52px\n- 단면 변화 구간은 2px 점선 가이드 + 120ms ease-out\n- 다크 모드: 트랙 #1e293b, 썸 #60a5fa\n- 모바일에서 슬라이더-단면 사이 간격 12px 유지`,
+    `[개발 · Pickle 1]\n\n변경 파일\n- fx/index.html — DBL 슬라이더 마크업에 output 라벨 추가\n- fx/lens-design.js — setDbl() 추가, requestAnimationFrame 스로틀\n- fx/index.css — 슬라이더 트랙/썸·라벨 스타일(라이트/다크)\n- sw.js — CACHE v58 → v59\n\n구현\n- input 이벤트에서 값을 즉시 라벨에 반영하고, SVG 재계산은 rAF로 1프레임 1회만 수행\n- 기존 견적 계산 함수는 건드리지 않고 dbl 변수만 주입\n\n검증\n- 390px / 1440px에서 가로 넘침 0px\n- 콘솔 오류 0건(로컬 확인)`,
+  ];
+  results.forEach((r, i) => {
+    steps[i].result = r;
+    steps[i].status = STEP_STATUS.COMPLETED;
+    steps[i].startedAt = `2026-12-10T0${9 + Math.floor(i / 3)}:${String(20 + (i % 3) * 12).padStart(2, '0')}:00+09:00`;
+    steps[i].completedAt = steps[i].startedAt;
+  });
+  steps[4].status = STEP_STATUS.READY;
+  return {
+    id: 'TASK-20261210-001',
+    title: '렌즈 설계 탭 DBL 슬라이더 마감',
+    goal: '/fx/ 「렌즈 설계」 탭의 DBL 슬라이더를 손님이 매장에서 바로 쓸 수 있는 수준으로 마감한다.',
+    priority: 'HIGH',
+    type: 'IMPROVE',
+    projectId: 'kkabi-office',
+    status: TASK_STATUS.RUNNING,
+    createdAt: '2026-12-10T09:12:00+09:00',
+    startedAt: '2026-12-10T09:20:00+09:00',
+    completedAt: null,
+    requirements: [
+      'DBL 슬라이더 40~70mm · 1mm 단위 · 기본 62mm',
+      '값 변경 시 광학 단면과 라벨이 즉시 갱신',
+      '모바일 터치 영역 44px 이상, 390px 가로 넘침 0px',
+      '기존 견적 계산 로직 변경 없음',
+      '코드 변경 시 sw.js CACHE 버전 상향',
+    ],
+    doNot: [
+      '기존 기능(/, /fx/, /lens/, /dinner/) 삭제 및 URL 변경 금지',
+      '확인되지 않은 렌즈 제품명·가격·광학 수치 임의 생성 금지',
+      '요청 범위 밖 대규모 리팩터링 금지',
+    ],
+    acceptance: [
+      '390×844 / 1440×900 가로 넘침 0px',
+      '콘솔 오류 0건',
+      '기존 5탭 정상 동작',
+      'sw.js 캐시 버전 반영',
+    ],
+    tags: ['렌즈 설계', 'fx', '슬라이더'],
+    scopeFiles: ['fx/index.html', 'fx/index.css', 'fx/lens-design.js', 'sw.js'],
+    needsMotion: false,
+    source: 'COMMAND_CENTER',
+    seed: true,
+    steps,
+    github: {
+      stage: 'ai_work',
+      issue: null,
+      branch: 'feat/fx-dbl-slider',
+      commit: null,
+      pr: null,
+      release: null,
+      history: [
+        { stage: 'task', at: '2026-12-10T09:12:00+09:00' },
+        { stage: 'branch', at: '2026-12-10T09:26:00+09:00' },
+        { stage: 'ai_work', at: '2026-12-10T09:30:00+09:00' },
+      ],
+    },
+    qa: makeQA(),
+  };
+})();
+
+const seedTaskB = (() => {
+  const steps = makeSteps();
+  const results = [
+    '[요구사항 분석] /novel/ 소설 탭을 되돌린 뒤 남은 참조(링크·서비스워커 캐시)까지 정리한다. 범위: 링크 제거, 캐시 버전 상향, 문서 갱신.',
+    '[UX 분석] 사용자가 홈에서 소설 탭을 보지 못하게 되고, 기존 /novel/ URL은 404로 안내된다. 계산기·렌즈 바로가기는 유지 여부를 확인한다.',
+    '[디자인] 홈 상단 메뉴바(.onav) 제거 상태 유지. 계산기·렌즈 바로가기를 되살릴 경우 기존 톤 그대로.',
+    '[개발] index.html에서 소설 링크 제거, sw.js CACHE 상향, AI/CHANGELOG.md 기록. 되돌림 커밋 4acf9d8 기준.',
+    '[QA] 15항목 확인 — 기존 3개 방·계산기·렌즈 정상, 콘솔 오류 0건, /novel/ 404 확인. 판정 PASS.',
+    null,
+    '[GitHub 저장] PR #18 병합(4acf9d8). 트리가 6a38d1f와 동일해짐.',
+    '[테스트] 390/1440 넘침 0px, 라이브 페이지 HTTP 200.',
+    '[최종 검수] 요구사항 대조 완료. 계산기·렌즈 바로가기 복구 여부는 사용자 답 대기로 남김.',
+  ];
+  steps.forEach((s, i) => {
+    if (i === 5) {
+      s.status = STEP_STATUS.SKIPPED;
+      s.note = '모션/영상 불필요 — 되돌리기 작업';
+      return;
+    }
+    s.result = results[i];
+    s.status = STEP_STATUS.COMPLETED;
+    s.startedAt = `2026-12-09T1${5 + (i % 2)}:${String(10 + i * 3).padStart(2, '0')}:00+09:00`;
+    s.completedAt = s.startedAt;
+  });
+  const qa = makeQA();
+  qa.verdict = QA_VERDICT.PASS;
+  qa.verdictNote = '기존 방 3개·계산기·렌즈 정상, /novel/ 404 의도된 상태.';
+  qa.checkedAt = '2026-12-09T16:20:00+09:00';
+  qa.checklist = qa.checklist.map((c) => ({ ...c, status: c.key === 'animation' ? 'N/A' : 'PASS' }));
+  return {
+    id: 'TASK-20261209-002',
+    title: '까비오피스 소설 탭 되돌리기',
+    goal: '/novel/ 탭과 상단 메뉴바를 되돌리고 저장소 상태를 6a38d1f와 같게 만든다.',
+    priority: 'HIGH',
+    type: 'FIX',
+    projectId: 'kkabi-office',
+    status: TASK_STATUS.DONE,
+    createdAt: '2026-12-09T15:58:00+09:00',
+    startedAt: '2026-12-09T16:00:00+09:00',
+    completedAt: '2026-12-09T16:22:00+09:00',
+    requirements: ['/novel/ 관련 링크·파일 제거', 'sw.js CACHE 버전 상향', 'AI/CHANGELOG.md 기록'],
+    doNot: ['기존 기능(/, /fx/, /lens/, /dinner/) 삭제 금지', '다른 사람의 커밋 revert 금지'],
+    acceptance: ['라이브 /novel/ 404', '기존 3개 방 정상', '콘솔 오류 0건'],
+    tags: ['되돌리기', 'novel'],
+    scopeFiles: ['index.html', 'sw.js', 'AI/CHANGELOG.md'],
+    needsMotion: false,
+    source: 'COMMAND_CENTER',
+    seed: true,
+    steps,
+    github: {
+      stage: 'merge',
+      issue: null,
+      branch: 'revert/novel-tab',
+      commit: '4acf9d8',
+      pr: 18,
+      release: null,
+      history: [
+        { stage: 'task', at: '2026-12-09T15:58:00+09:00' },
+        { stage: 'branch', at: '2026-12-09T16:00:00+09:00' },
+        { stage: 'pr', at: '2026-12-09T16:14:00+09:00' },
+        { stage: 'qa', at: '2026-12-09T16:20:00+09:00' },
+        { stage: 'merge', at: '2026-12-09T16:22:00+09:00' },
+      ],
+    },
+    qa,
+  };
+})();
+
+const seedTaskC = (() => ({
+  id: 'TASK-20261212-001',
+  title: '밈 키보드 검색 결과 정렬 개선',
+  goal: '자연어 검색 결과에서 인기·최신 밈이 상위에 오도록 정렬 기준을 정리한다.',
+  priority: 'MEDIUM',
+  type: 'IMPROVE',
+  projectId: 'k-meme',
+  status: TASK_STATUS.PLANNED,
+  createdAt: '2026-12-12T21:40:00+09:00',
+  startedAt: null,
+  completedAt: null,
+  requirements: [
+    '검색 점수 → 인기 → 최신 순으로 정렬 기준 명확화',
+    '기존 카탈로그 160종·분류 25종 데이터 변경 없음',
+    'core/MemeMatcher.kt 단위 테스트 추가',
+  ],
+  doNot: ['성인물 필터 우회 경로 추가 금지', 'CI 권한 확대 금지'],
+  acceptance: ['기존 검색 결과 회귀 없음', 'JVM 테스트 통과', 'APK 빌드 초록'],
+  tags: ['검색', '정렬', 'kotlin'],
+  scopeFiles: ['core/MemeMatcher.kt', 'core/MemeCatalog.kt'],
+  needsMotion: false,
+  source: 'COMMAND_CENTER',
+  seed: true,
+  steps: makeSteps(),
+  github: makeGitHubTrack(),
+  qa: makeQA(),
+}))();
+
+export const SEED_TASKS = [seedTaskA, seedTaskB, seedTaskC];
+
+/* ── Seed: activity & notifications ───────────────────────────────────────── */
+
+export const SEED_ACTIVITY = [
+  {
+    id: 'act_seed_01',
+    ts: '2026-12-12T21:40:00+09:00',
+    type: 'TASK_PLANNED',
+    level: 'info',
+    actor: 'user',
+    taskId: 'TASK-20261212-001',
+    message: '「밈 키보드 검색 결과 정렬 개선」 계획이 생성되었습니다 (9단계).',
+  },
+  {
+    id: 'act_seed_02',
+    ts: '2026-12-10T13:20:00+09:00',
+    type: 'STEP_DONE',
+    level: 'success',
+    actor: 'pickle1',
+    taskId: 'TASK-20261210-001',
+    message: '4단계 개발 결과가 등록되었습니다 — 다음은 QA(Pickle 2).',
+  },
+  {
+    id: 'act_seed_03',
+    ts: '2026-12-10T13:10:00+09:00',
+    type: 'PROMPT_COPIED',
+    level: 'info',
+    actor: 'pickle1',
+    taskId: 'TASK-20261210-001',
+    message: '3단계 결과를 포함한 작업 카드를 복사했습니다 (Muse → Pickle 1).',
+  },
+  {
+    id: 'act_seed_04',
+    ts: '2026-12-09T16:22:00+09:00',
+    type: 'TASK_DONE',
+    level: 'success',
+    actor: 'github',
+    taskId: 'TASK-20261209-002',
+    message: '「까비오피스 소설 탭 되돌리기」 완료 — PR #18 병합.',
+  },
+  {
+    id: 'act_seed_05',
+    ts: '2026-12-09T16:20:00+09:00',
+    type: 'QA_PASS',
+    level: 'success',
+    actor: 'pickle2',
+    taskId: 'TASK-20261209-002',
+    message: 'QA 판정 PASS — 15항목 중 14 PASS / 1 N/A.',
+  },
+];
+
+export const SEED_NOTIFICATIONS = [
+  {
+    id: 'ntf_seed_01',
+    ts: '2026-12-10T13:20:00+09:00',
+    level: 'info',
+    read: false,
+    taskId: 'TASK-20261210-001',
+    message: 'TASK-20261210-001 · 5단계 QA(Pickle 2)가 대기 중입니다. 작업 카드를 복사해 붙여 넣으세요.',
+  },
+  {
+    id: 'ntf_seed_02',
+    ts: '2026-12-09T16:22:00+09:00',
+    level: 'success',
+    read: true,
+    taskId: 'TASK-20261209-002',
+    message: 'TASK-20261209-002 완료 — PR #18 병합, 라이브 404 확인.',
+  },
+];
+
+/* ── State ────────────────────────────────────────────────────────────────── */
+
+export function defaultState() {
+  return {
+    version: SCHEMA_VERSION,
+    ui: {
+      theme: 'dark',
+      activeTab: 'dashboard',
+      lastProjectId: 'kkabi-office',
+      qaTaskId: 'TASK-20261210-001',
+      ghProjectId: 'kkabi-office',
+    },
+    settings: {
+      defaultProjectId: 'kkabi-office',
+      confirmBeforeSkip: true,
+      autoCopyPrompt: false,
+    },
+    team: JSON.parse(JSON.stringify(SEED_TEAM)),
+    projects: JSON.parse(JSON.stringify(SEED_PROJECTS)),
+    tasks: JSON.parse(JSON.stringify(SEED_TASKS)),
+    plans: [],
+    activity: JSON.parse(JSON.stringify(SEED_ACTIVITY)),
+    notifications: JSON.parse(JSON.stringify(SEED_NOTIFICATIONS)),
+    docs: {}, // projectId -> { path: { content, sha, fetchedAt } }
+    meta: { createdAt: nowIso(), lastSavedAt: null, githubRateLimit: null },
+  };
+}
+
+export function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return defaultState();
+    const parsed = JSON.parse(raw);
+    return migrate(parsed);
+  } catch (err) {
+    console.warn('[AI OFFICE] 저장된 상태를 읽지 못했습니다. 기본값으로 시작합니다.', err);
+    return defaultState();
+  }
+}
+
+function migrate(state) {
+  const base = defaultState();
+  const merged = { ...base, ...state };
+  merged.ui = { ...base.ui, ...(state.ui || {}) };
+  merged.settings = { ...base.settings, ...(state.settings || {}) };
+  merged.meta = { ...base.meta, ...(state.meta || {}) };
+  if (!Array.isArray(merged.team) || !merged.team.length) merged.team = base.team;
+  if (!Array.isArray(merged.projects) || !merged.projects.length) merged.projects = base.projects;
+  if (!Array.isArray(merged.tasks)) merged.tasks = base.tasks;
+  if (!Array.isArray(merged.activity)) merged.activity = [];
+  if (!Array.isArray(merged.notifications)) merged.notifications = [];
+  if (!Array.isArray(merged.plans)) merged.plans = [];
+  if (!merged.docs || typeof merged.docs !== 'object') merged.docs = {};
+  merged.version = SCHEMA_VERSION;
+  return merged;
+}
+
+export function saveState(state) {
+  state.meta.lastSavedAt = nowIso();
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return true;
+  } catch (err) {
+    console.warn('[AI OFFICE] 저장 실패(용량 초과 가능).', err);
+    return false;
+  }
+}
+
+export function resetState() {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch (err) {
+    console.warn('[AI OFFICE] 초기화 실패', err);
+  }
+  return defaultState();
+}
+
+export function exportState(state) {
+  return JSON.stringify(
+    {
+      app: 'AI OFFICE',
+      schema: SCHEMA_VERSION,
+      exportedAt: nowIso(),
+      state,
+    },
+    null,
+    2,
+  );
+}
+
+export function importState(json) {
+  const data = typeof json === 'string' ? JSON.parse(json) : json;
+  const state = data && data.state ? data.state : data;
+  if (!state || !Array.isArray(state.tasks) || !Array.isArray(state.projects)) {
+    throw new Error('AI OFFICE 백업 형식이 아닙니다 (projects/tasks 누락).');
+  }
+  return migrate(state);
+}
+
+/* ── Lookups (pure, used by planner/workflow/app) ─────────────────────────── */
+
+export function memberById(state, id) {
+  return (state.team || []).find((m) => m.id === id) || null;
+}
+
+export function projectById(state, id) {
+  return (state.projects || []).find((p) => p.id === id) || null;
+}
+
+export function taskById(state, id) {
+  return (state.tasks || []).find((t) => t.id === id) || null;
+}
+
+export function roleLabel(state, memberId) {
+  const m = memberById(state, memberId);
+  return m ? m.name : memberId;
+}

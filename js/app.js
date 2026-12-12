@@ -1,0 +1,2668 @@
+/**
+ * AI OFFICE — app
+ * -----------------------------------------------------------------------------
+ * UI controller: hash routing, rendering, event delegation, persistence.
+ * No framework, no build step.
+ */
+
+import {
+  loadState,
+  saveState,
+  resetState,
+  exportState,
+  importState,
+  projectById,
+  taskById,
+  memberById,
+  STEP_STATUS,
+  TASK_STATUS,
+  GITHUB_STAGES,
+  WORKFLOW_STEPS,
+  QA_CHECKLIST,
+  PRIORITY,
+  ISSUE_SEVERITY,
+  API_STATUS,
+  CONNECTION_TYPES,
+  nowIso,
+} from './data.js';
+import { planTask, PLAN_SAMPLES } from './planner.js';
+import * as W from './workflow.js';
+import * as GH from './github.js';
+
+/* ── State ───────────────────────────────────────────────────────────────── */
+
+let state = loadState();
+
+const ui = {
+  commandText: '',
+  plan: null,
+  stepIndex: {},
+  gh: {},
+  doc: null,
+  drawerOpen: false,
+  taskFilter: 'ALL',
+  activityFilter: 'ALL',
+  ghTab: 'overview',
+  qaTaskId: state.ui.qaTaskId || (state.tasks[0] && state.tasks[0].id) || '',
+  ghProjectId: state.ui.ghProjectId || (state.projects[0] && state.projects[0].id) || '',
+  notice: null,
+};
+
+/* ── Utilities ───────────────────────────────────────────────────────────── */
+
+function esc(value) {
+  return String(value === null || value === undefined ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function fmtDate(iso, withTime = true) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  const p = (n) => String(n).padStart(2, '0');
+  const date = `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())}`;
+  return withTime ? `${date} ${p(d.getHours())}:${p(d.getMinutes())}` : date;
+}
+
+function timeAgo(iso) {
+  if (!iso) return '';
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return '';
+  const diff = Date.now() - t;
+  const min = Math.round(diff / 60000);
+  if (min < 1) return '방금 전';
+  if (min < 60) return `${min}분 전`;
+  const hr = Math.round(min / 60);
+  if (hr < 24) return `${hr}시간 전`;
+  const day = Math.round(hr / 24);
+  if (day < 30) return `${day}일 전`;
+  return fmtDate(iso, false);
+}
+
+function bytes(n) {
+  if (!n && n !== 0) return '—';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+async function copyText(text) {
+  const body = String(text || '');
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(body);
+      return true;
+    }
+  } catch (err) {
+    /* fall through to legacy path */
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = body;
+    ta.setAttribute('readonly', 'readonly');
+    ta.style.position = 'fixed';
+    ta.style.top = '-1000px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, body.length);
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch (err) {
+    return false;
+  }
+}
+
+function toast(message, tone = 'ok') {
+  const root = document.getElementById('toast-root');
+  if (!root) return;
+  const node = document.createElement('div');
+  node.className = `toast ${tone}`;
+  node.setAttribute('role', 'status');
+  node.innerHTML = `<span class="t-icon">${tone === 'err' ? '⚠️' : tone === 'warn' ? '•' : '✓'}</span><span>${esc(message)}</span>`;
+  root.appendChild(node);
+  setTimeout(() => {
+    node.style.opacity = '0';
+    node.style.transition = 'opacity .25s ease';
+    setTimeout(() => node.remove(), 260);
+  }, 3200);
+}
+
+function roleName(memberId) {
+  const m = memberById(state, memberId);
+  return m ? m.name : memberId;
+}
+
+function memberAccent(memberId) {
+  const m = memberById(state, memberId);
+  return (m && m.accent) || 'var(--accent)';
+}
+
+function taskTone(status) {
+  switch (status) {
+    case TASK_STATUS.RUNNING:
+      return 'work';
+    case TASK_STATUS.PLANNED:
+      return 'ready';
+    case TASK_STATUS.BLOCKED:
+      return 'fail';
+    case TASK_STATUS.DONE:
+      return 'ok';
+    default:
+      return 'skip';
+  }
+}
+
+function stepTone(status) {
+  return W.statusTone(status);
+}
+
+function badgeStep(status) {
+  return `<span class="badge badge-${stepTone(status)}">${esc(status)}</span>`;
+}
+
+function badgeTask(status) {
+  return `<span class="badge badge-${taskTone(status)}">${esc(status)}</span>`;
+}
+
+function badgePriority(p) {
+  return `<span class="badge badge-${String(p || '').toLowerCase()}">${esc(p || '—')}</span>`;
+}
+
+function save() {
+  const ok = saveState(state);
+  if (!ok) toast('저장 공간이 부족합니다. 오래된 작업을 정리하거나 백업 후 초기화하세요.', 'err');
+}
+
+/* ── Theme & chrome ──────────────────────────────────────────────────────── */
+
+function applyTheme() {
+  const theme = state.ui.theme === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = theme;
+  const icon = document.querySelector('[data-theme-icon]');
+  if (icon) icon.textContent = theme === 'dark' ? '☀' : '☾';
+  const meta = document.querySelector('meta[name="color-scheme"]');
+  if (meta) meta.setAttribute('content', theme === 'dark' ? 'dark light' : 'light dark');
+}
+
+function updateChrome() {
+  const unread = (state.notifications || []).filter((n) => !n.read).length;
+  const bell = document.getElementById('bell-badge');
+  if (bell) bell.hidden = unread === 0;
+
+  const chip = document.getElementById('gh-conn-chip');
+  const ghMember = memberById(state, 'github');
+  if (chip && ghMember) {
+    const ok = ghMember.apiStatus === API_STATUS.CONNECTED;
+    const err = ghMember.apiStatus === API_STATUS.ERROR;
+    chip.classList.toggle('is-ok', ok);
+    chip.classList.toggle('is-err', err);
+    const txt = chip.querySelector('.conn-text');
+    if (txt) txt.textContent = ok ? 'GitHub 연결' : err ? 'GitHub 오류' : 'GitHub';
+    chip.title = ok
+      ? 'GitHub REST API 연결됨 (공개 읽기)'
+      : err
+        ? 'GitHub API 오류 — GitHub 탭에서 자세히 확인'
+        : 'GitHub 연결 확인 전';
+  }
+}
+
+/* ── Router ──────────────────────────────────────────────────────────────── */
+
+function currentRoute() {
+  const raw = (location.hash || '').replace(/^#\/?/, '');
+  return raw || 'dashboard';
+}
+
+function routeParts() {
+  return currentRoute().split('/').filter(Boolean);
+}
+
+function go(path) {
+  const next = `#/${String(path).replace(/^#?\/?/, '')}`;
+  if (location.hash === next) render();
+  else location.hash = next;
+}
+
+function updateNav() {
+  const head = routeParts()[0] || 'dashboard';
+  document.querySelectorAll('[data-route]').forEach((node) => {
+    node.classList.toggle('is-active', node.dataset.route === head);
+  });
+}
+
+/* ── Render ──────────────────────────────────────────────────────────────── */
+
+const TITLES = {
+  dashboard: '대시보드',
+  command: '커맨드 센터',
+  projects: '프로젝트',
+  tasks: '작업·파이프라인',
+  team: 'AI 팀·커넥터',
+  qa: 'QA 시스템',
+  github: 'GitHub·문서',
+  activity: '활동 로그',
+  notifications: '알림',
+  settings: '설정',
+};
+
+function render() {
+  applyTheme();
+  updateNav();
+  updateChrome();
+  const parts = routeParts();
+  const head = parts[0] || 'dashboard';
+  const view = document.getElementById('view');
+  if (!view) return;
+
+  let html = '';
+  try {
+    switch (head) {
+      case 'dashboard':
+        html = viewDashboard();
+        break;
+      case 'command':
+        html = viewCommand();
+        break;
+      case 'projects':
+        html = viewProjects();
+        break;
+      case 'tasks':
+        html = parts[1] ? viewTaskDetail(parts[1]) : viewTasks();
+        break;
+      case 'team':
+        html = viewTeam();
+        break;
+      case 'qa':
+        html = viewQA();
+        break;
+      case 'github':
+        html = viewGitHub();
+        break;
+      case 'activity':
+        html = viewActivity();
+        break;
+      case 'notifications':
+        html = viewNotifications();
+        break;
+      case 'settings':
+        html = viewSettings();
+        break;
+      default:
+        html = `<div class="card"><div class="card-body"><h1>페이지를 찾을 수 없습니다</h1><p class="muted">#/dashboard 로 돌아가세요.</p></div></div>`;
+    }
+  } catch (err) {
+    console.error('[AI OFFICE] render error', err);
+    html = `<div class="card"><div class="card-body"><h2>화면을 그리는 중 문제가 발생했습니다</h2><pre class="result-box">${esc(
+      err && err.message ? err.message : String(err),
+    )}</pre><button class="btn" data-action="go" data-path="dashboard">대시보드로</button></div></div>`;
+  }
+
+  view.innerHTML = html;
+  document.title = `${TITLES[head] || 'AI OFFICE'} · AI OFFICE`;
+  if (ui.drawerOpen) openDrawer(false);
+
+  // async side-effects for the GitHub view
+  if (head === 'github') {
+    const pid = ui.ghProjectId;
+    const cache = ui.gh[pid];
+    if (pid && (!cache || (!cache.loading && !cache.data && !cache.error))) {
+      loadRepo(pid);
+    }
+  }
+}
+
+/* ── Dashboard ───────────────────────────────────────────────────────────── */
+
+function viewDashboard() {
+  const tasks = state.tasks;
+  const active = tasks.filter((t) => t.status === TASK_STATUS.RUNNING || t.status === TASK_STATUS.PLANNED);
+  const done = tasks.filter((t) => t.status === TASK_STATUS.DONE);
+  const actionable = W.actionableSteps(state);
+  const issueCount = tasks.reduce((n, t) => n + ((t.qa && t.qa.issues) || []).length, 0);
+  const projects = state.projects;
+  const gh = memberById(state, 'github');
+  const runningTask = active.find((t) => t.status === TASK_STATUS.RUNNING) || active[0];
+
+  const kpis = [
+    { label: '프로젝트', value: projects.length, unit: '개', bar: 100, sub: 'GitHub 저장소 연결' },
+    { label: '진행 중 작업', value: active.length, unit: '건', bar: tasks.length ? (active.length / tasks.length) * 100 : 0, sub: 'RUNNING · PLANNED' },
+    { label: '대기 핸드오프', value: actionable.length, unit: '건', bar: Math.min(100, actionable.length * 25), sub: '복사/붙여넣기 필요' },
+    { label: '완료 작업', value: done.length, unit: '건', bar: tasks.length ? (done.length / tasks.length) * 100 : 0, sub: '모든 단계 종료' },
+    { label: 'QA 이슈', value: issueCount, unit: '건', bar: Math.min(100, issueCount * 20), sub: '열린 수정 항목' },
+  ];
+
+  const todo = actionable.slice(0, 6).map(({ task, step }) => {
+    const p = projectById(state, task.projectId);
+    return `
+      <div class="list-item">
+        <span class="avatar" style="background:${memberAccent(step.role)}">${esc(((memberById(state, step.role) || {}).initials) || roleName(step.role).slice(0, 2))}</span>
+        <div class="li-main">
+          <a class="li-title" href="#/tasks/${esc(task.id)}">${esc(task.title)}</a>
+          <div class="li-sub">
+            <span>${esc(p ? p.name : task.projectId || '프로젝트 미지정')}</span>
+            <span>·</span>
+            <span>${step.index}단계 ${esc(step.name)}</span>
+            <span>·</span>
+            <span>${esc(roleName(step.role))}</span>
+          </div>
+        </div>
+        <div class="li-side">
+          ${badgeStep(step.status)}
+          <button class="btn btn-sm" type="button" data-action="copy-prompt" data-task="${esc(task.id)}" data-step="${step.index}">카드 복사</button>
+          <button class="btn btn-sm btn-primary" type="button" data-action="open-paste" data-task="${esc(task.id)}" data-step="${step.index}">결과 붙여넣기</button>
+        </div>
+      </div>`;
+  });
+
+  const flow = runningTask
+    ? `<div class="flow">${runningTask.steps
+        .map((s, i) => {
+          const tone = W.statusTone(s.status);
+          const label = tone === 'ok' ? '✓' : tone === 'work' ? '●' : tone === 'ready' ? '▶' : tone === 'fail' ? '✕' : s.index;
+          const node = `<span class="flow-node ${tone}" title="${esc(s.name)} · ${esc(s.status)}">${label} ${esc(s.name)}</span>`;
+          return i === runningTask.steps.length - 1 ? node : `${node}<span class="flow-arrow">→</span>`;
+        })
+        .join('')}</div>`
+    : `<div class="empty"><span class="e-mark">◇</span>진행 중인 작업이 없습니다. 커맨드 센터에서 새 작업을 계획하세요.</div>`;
+
+  const teamChips = state.team
+    .map((m) => {
+      const tone = m.connectionType === 'MANUAL' ? 'manual' : m.apiStatus === API_STATUS.CONNECTED ? 'api' : 'low';
+      return `<span class="badge badge-${tone}" title="${esc(m.instructions)}">${esc(m.name)} · ${esc(m.connectionType)}</span>`;
+    })
+    .join(' ');
+
+  const recent = state.activity.slice(0, 6).map(activityItem).join('');
+
+  return `
+    <section class="hero">
+      <div class="hero-top">
+        <div>
+          <div class="eyebrow">AI OFFICE · v1.0 MVP</div>
+          <h1>여러 AI를 한 팀처럼 굴리는 작업실</h1>
+          <p>기획(ChatGPT) → 디자인(Muse) → 개발(Pickle 1) → QA(Pickle 2) → 모션(Kling) → 저장(GitHub).
+          각 단계의 결과가 다음 AI의 작업 카드에 자동으로 이어집니다.</p>
+        </div>
+        <div class="page-actions">
+          <a class="btn btn-primary" href="#/command">새 작업 계획</a>
+          <a class="btn" href="#/tasks">파이프라인 열기</a>
+        </div>
+      </div>
+      <div class="hero-stats">
+        <div class="stat"><span class="n">${projects.length}</span><span class="l">연결 프로젝트</span></div>
+        <div class="stat"><span class="n">${state.team.length}</span><span class="l">AI 팀 멤버</span></div>
+        <div class="stat"><span class="n">${tasks.length}</span><span class="l">전체 작업</span></div>
+        <div class="stat"><span class="n">${GITHUB_STAGES.length}</span><span class="l">GitHub 워크플로 단계</span></div>
+      </div>
+    </section>
+
+    <div class="grid grid-kpi" style="margin-bottom:14px">
+      ${kpis
+        .map(
+          (k) => `
+        <div class="kpi">
+          <div class="k-label"><span>${esc(k.label)}</span><span class="muted">${esc(k.sub)}</span></div>
+          <div class="k-value">${k.value}<small>${esc(k.unit)}</small></div>
+          <div class="k-bar"><i style="width:${Math.max(4, Math.min(100, k.bar))}%"></i></div>
+        </div>`,
+        )
+        .join('')}
+    </div>
+
+    <div class="split">
+      <div class="stack">
+        <div class="card">
+          <div class="card-head">
+            <h2>지금 할 일 <span class="count">${actionable.length}건</span></h2>
+            <a class="btn btn-sm btn-ghost" href="#/command">+ 계획</a>
+          </div>
+          <div class="card-body tight">
+            ${todo.length ? `<div class="list">${todo.join('')}</div>` : `<div class="empty"><span class="e-mark">✓</span>대기 중인 핸드오프가 없습니다.</div>`}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>진행 중 파이프라인</h2>
+            ${runningTask ? `<a class="btn btn-sm btn-ghost" href="#/tasks/${esc(runningTask.id)}">상세</a>` : ''}
+          </div>
+          <div class="card-body">
+            ${
+              runningTask
+                ? `<div class="list-item" style="padding:0 0 10px;border:none">
+                    <div class="li-main">
+                      <div class="li-title">${esc(runningTask.title)}</div>
+                      <div class="li-sub"><span>${esc((projectById(state, runningTask.projectId) || {}).name || runningTask.projectId || '')}</span><span>·</span><span>${W.progress(runningTask).pct}% 진행</span></div>
+                    </div>
+                    ${badgeTask(runningTask.status)}
+                  </div>
+                  ${flow}`
+                : flow
+            }
+          </div>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="card">
+          <div class="card-head"><h2>AI 팀 커넥터</h2><a class="btn btn-sm btn-ghost" href="#/team">관리</a></div>
+          <div class="card-body">
+            <div class="chip-row">${teamChips}</div>
+            <div class="divider"></div>
+            <p class="hint">MANUAL 멤버는 API로 호출하지 않습니다. AI OFFICE가 만든 작업 카드를 복사해 각 AI에 붙여 넣고, 결과를 다시 붙여넣으면 다음 단계로 이어집니다. GitHub만 REST API로 실제 데이터를 읽습니다.</p>
+            <div class="divider"></div>
+            <div class="kv">
+              <dt>GitHub 상태</dt><dd>${esc(gh ? gh.apiStatus : '—')}${gh && gh.endpoint ? ` · <span class="mono small">${esc(gh.endpoint)}</span>` : ''}</dd>
+              <dt>저장</dt><dd>localStorage <span class="code">ai_office_state_v1</span></dd>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>최근 활동</h2><a class="btn btn-sm btn-ghost" href="#/activity">전체</a></div>
+          <div class="card-body tight">
+            ${recent ? `<div class="timeline">${recent}</div>` : `<div class="empty">활동 기록이 없습니다.</div>`}
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function activityItem(a) {
+  const tone = a.level === 'success' ? 'ok' : a.level === 'error' ? 'err' : a.level === 'warn' ? 'warn' : '';
+  return `<div class="tl-item ${tone}">
+      <div class="tl-msg">${esc(a.message)}</div>
+      <div class="tl-meta">
+        <span>${esc(fmtDate(a.ts))}</span>
+        ${a.taskId ? `<a href="#/tasks/${esc(a.taskId)}">${esc(a.taskId)}</a>` : ''}
+        <span>${esc(a.type || '')}</span>
+      </div>
+    </div>`;
+}
+
+/* ── Command Center ──────────────────────────────────────────────────────── */
+
+function viewCommand() {
+  const plan = ui.plan;
+  return `
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">Command Center</div>
+        <h1>무엇을 만들거나 수정할까요?</h1>
+        <div class="sub">한국어로 편하게 적으면 프로젝트·범위·우선순위를 읽어 9단계 작업 계획으로 바꿉니다.</div>
+      </div>
+    </div>
+
+    <div class="card command-card" style="margin-bottom:14px">
+      <div class="card-body">
+        <textarea id="command-input" class="command-input" data-input="command" placeholder="예: 까비오피스 렌즈 비교 화면을 개선해줘 — 모바일에서 두 카드가 잘리지 않게, 다크 모드도 확인">${esc(ui.commandText)}</textarea>
+        <div class="command-bar">
+          <span class="hint">PLAN TASK는 계획만 만듭니다. 실제 AI 호출은 [START TASK] 이후 단계별 카드 복사로 진행됩니다.</span>
+          <div class="page-actions">
+            <button class="btn btn-ghost" type="button" data-action="clear-command">지우기</button>
+            <button class="btn btn-primary" type="button" data-action="plan-task">PLAN TASK</button>
+          </div>
+        </div>
+        <div class="sample-row">
+          ${PLAN_SAMPLES.map((s) => `<button class="sample" type="button" data-action="use-sample" data-sample="${esc(s)}">${esc(s)}</button>`).join('')}
+        </div>
+      </div>
+    </div>
+
+    ${plan ? planPreview(plan) : `<div class="card"><div class="card-body"><div class="empty"><span class="e-mark">⌘</span>아직 계획이 없습니다. 위에 요청을 적고 <strong>PLAN TASK</strong>를 누르세요.</div></div></div>`}
+  `;
+}
+
+function planPreview(plan) {
+  const project = projectById(state, plan.projectId);
+  const totalMinutes = plan.steps.reduce((n, s) => n + (s.minutes || 0), 0);
+  return `
+    <div class="card">
+      <div class="card-head">
+        <h2>생성된 작업 계획 <span class="count">${esc(plan.taskId)}</span></h2>
+        <div class="tag-row">
+          ${badgePriority(plan.priority)}
+          <span class="badge badge-ready">${esc(plan.type)}</span>
+          ${plan.needsMotion ? '<span class="badge badge-manual">모션 포함</span>' : '<span class="badge badge-skip">모션 생략</span>'}
+        </div>
+      </div>
+      <div class="card-body stack">
+        <div class="form-grid">
+          <div class="field span-2">
+            <label for="plan-title">작업 제목</label>
+            <input id="plan-title" class="input" data-input="plan-title" value="${esc(plan.title)}" />
+          </div>
+          <div class="field span-2">
+            <label for="plan-goal">목표</label>
+            <textarea id="plan-goal" class="textarea" data-input="plan-goal">${esc(plan.goal)}</textarea>
+          </div>
+          <div class="field">
+            <label for="plan-project">프로젝트</label>
+            <select id="plan-project" class="select" data-change="plan-project">
+              ${state.projects
+                .map(
+                  (p) =>
+                    `<option value="${esc(p.id)}" ${p.id === plan.projectId ? 'selected' : ''}>${esc(p.name)} · ${esc(p.repo)}</option>`,
+                )
+                .join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label for="plan-priority">우선순위</label>
+            <select id="plan-priority" class="select" data-change="plan-priority">
+              ${PRIORITY.map((p) => `<option value="${p}" ${p === plan.priority ? 'selected' : ''}>${p}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="notice">
+          <span class="n-icon">🧠</span>
+          <div>
+            <strong>분석 근거</strong><br />
+            ${esc(plan.analysis.projectReason)}<br />
+            ${esc(plan.analysis.intentReason)} ${esc(plan.analysis.priorityReason)}
+            ${
+              plan.analysis.matchedAspects.length
+                ? `<br />감지된 조건: ${plan.analysis.matchedAspects.map((a) => `<span class="tag">${esc(a)}</span>`).join(' ')}`
+                : ''
+            }
+          </div>
+        </div>
+
+        <div class="grid grid-2">
+          <div>
+            <div class="section-title">요구사항 <span class="count">${plan.requirements.length}</span></div>
+            <ol style="padding-left:16px;list-style:decimal;display:grid;gap:4px;font-size:12.5px;color:var(--text-2)">
+              ${plan.requirements.map((r) => `<li>${esc(r)}</li>`).join('')}
+            </ol>
+          </div>
+          <div>
+            <div class="section-title">하지 말 것</div>
+            <ul style="display:grid;gap:4px;font-size:12.5px;color:var(--text-2)">
+              ${plan.doNot.map((d) => `<li>· ${esc(d)}</li>`).join('')}
+            </ul>
+            <div class="section-title" style="margin-top:12px">예상 수정 파일</div>
+            <div class="tag-row">${plan.scopeFiles.map((f) => `<span class="tag mono">${esc(f)}</span>`).join('') || '<span class="muted small">미정</span>'}</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="section-title">9단계 워크플로 <span class="count">약 ${Math.round(totalMinutes / 60)}시간 ${totalMinutes % 60}분 · ${esc(project ? project.name : '')}</span></div>
+          <div class="data-list">
+            ${plan.steps
+              .map(
+                (s) => `
+              <div class="data-row">
+                <div class="dr-main">
+                  <div class="dr-title">${s.index}. ${esc(s.name)} ${s.optional ? '<span class="badge badge-skip">OPTIONAL</span>' : ''}</div>
+                  <div class="dr-sub"><span>${esc(roleName(s.role))}</span><span>·</span><span>${esc(s.deliverable)}</span></div>
+                </div>
+                <span class="badge ${s.role === 'github' ? 'badge-api' : 'badge-manual'}">${esc((memberById(state, s.role) || {}).connectionType || 'MANUAL')}</span>
+              </div>`,
+              )
+              .join('')}
+          </div>
+        </div>
+      </div>
+      <div class="card-foot">
+        <span class="hint">START TASK → 작업 생성, GitHub 추적 메타데이터 부착, 1단계 작업 카드 준비</span>
+        <div class="page-actions">
+          <button class="btn btn-ghost" type="button" data-action="discard-plan">계획 버리기</button>
+          <button class="btn btn-primary" type="button" data-action="start-task">START TASK</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+/* ── Projects ────────────────────────────────────────────────────────────── */
+
+function viewProjects() {
+  const cards = state.projects
+    .map((p) => {
+      const docs = (state.docs[p.id] && Object.keys(state.docs[p.id]).length) || 0;
+      const taskCount = state.tasks.filter((t) => t.projectId === p.id).length;
+      return `
+      <div class="card">
+        <div class="card-head">
+          <h2>${esc(p.name)}</h2>
+          <span class="badge badge-${p.docPaths && p.docPaths.length ? 'ok' : 'skip'}">${p.docPaths && p.docPaths.length ? `AI/*.md ${p.docPaths.length}` : '문서 없음'}</span>
+        </div>
+        <div class="card-body stack" style="gap:10px">
+          <p style="font-size:12.5px;color:var(--text-2)">${esc(p.description)}</p>
+          <div class="kv">
+            <dt>저장소</dt><dd><a href="https://github.com/${esc(p.owner)}/${esc(p.repo)}" target="_blank" rel="noopener">${esc(p.owner)}/${esc(p.repo)}</a></dd>
+            <dt>브랜치</dt><dd class="mono">${esc(p.branch)}</dd>
+            <dt>스택</dt><dd>${esc(p.stack)}</dd>
+            <dt>작업</dt><dd>${taskCount}건 · 로컬 문서 캐시 ${docs}개</dd>
+          </div>
+          <div class="result-box" style="max-height:78px">${esc(p.memory.purpose)}</div>
+          <div class="tag-row">
+            ${(p.memory.rules || []).length ? `<span class="tag">규칙 ${p.memory.rules.length}</span>` : ''}
+            ${(p.memory.doNot || []).length ? `<span class="tag">금지 ${p.memory.doNot.length}</span>` : ''}
+            ${(p.memory.keyPaths || []).length ? `<span class="tag">경로 ${p.memory.keyPaths.length}</span>` : ''}
+          </div>
+        </div>
+        <div class="card-foot">
+          <button class="btn btn-sm" type="button" data-action="open-memory" data-project="${esc(p.id)}">프로젝트 메모리</button>
+          <div class="page-actions">
+            <a class="btn btn-sm btn-ghost" href="https://github.com/${esc(p.owner)}/${esc(p.repo)}" target="_blank" rel="noopener">GitHub</a>
+            <button class="btn btn-sm btn-ghost" type="button" data-action="gh-open-project" data-project="${esc(p.id)}">문서 보기</button>
+          </div>
+        </div>
+      </div>`;
+    })
+    .join('');
+
+  return `
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">Projects</div>
+        <h1>프로젝트</h1>
+        <div class="sub">작업 카드에 주입되는 프로젝트 메모리(목적·규칙·금지사항)를 저장소 단위로 관리합니다.</div>
+      </div>
+      <div class="page-actions">
+        <button class="btn btn-primary" type="button" data-action="new-project">+ 새 프로젝트</button>
+      </div>
+    </div>
+    <div class="grid grid-2">${cards}</div>
+    <div class="notice" style="margin-top:14px">
+      <span class="n-icon">ℹ️</span>
+      <div>새 프로젝트는 이 브라우저에만 추가됩니다. 저장소는 GitHub에서 먼저 만들고, 여기에는 <span class="code">owner/repo</span>만 적으면 됩니다. AI/*.md 문서는 GitHub 탭에서 실제 파일을 읽어옵니다.</div>
+    </div>`;
+}
+
+function projectMemoryModal(projectId) {
+  const p = projectById(state, projectId);
+  if (!p) return;
+  const m = p.memory || {};
+  openModal({
+    title: `${p.name} · 프로젝트 메모리`,
+    wide: true,
+    body: `
+      <div class="notice"><span class="n-icon">🧠</span><div>이 내용은 모든 작업 카드의 <strong>PROJECT MEMORY</strong> 항목에 그대로 들어갑니다. 한 줄에 하나씩 적으세요.</div></div>
+      <div class="field"><label>목적</label><textarea class="textarea" data-mem="purpose">${esc(m.purpose)}</textarea></div>
+      <div class="field"><label>현재 상태</label><textarea class="textarea" data-mem="current">${esc(m.current)}</textarea></div>
+      <div class="grid grid-2">
+        <div class="field"><label>작업 규칙 (줄바꿈으로 구분)</label><textarea class="textarea textarea-lg" data-mem="rules">${esc((m.rules || []).join('\n'))}</textarea></div>
+        <div class="field"><label>하지 말 것</label><textarea class="textarea textarea-lg" data-mem="doNot">${esc((m.doNot || []).join('\n'))}</textarea></div>
+      </div>
+      <div class="field"><label>디자인 톤</label><textarea class="textarea" data-mem="design">${esc((m.design || []).join('\n'))}</textarea></div>
+      <div class="field"><label>핵심 경로 (읽기 전용 · 저장소 AI/MASTER.md 기준)</label>
+        <div class="data-list">${(m.keyPaths || [])
+          .map(
+            (k) => `<div class="data-row"><div class="dr-main"><div class="dr-title mono">${esc(k.path)}</div><div class="dr-sub">${esc(k.desc)}</div></div></div>`,
+          )
+          .join('')}</div>
+      </div>`,
+    footer: `
+      <button class="btn" type="button" data-action="close-modal">취소</button>
+      <button class="btn btn-primary" type="button" data-action="save-memory" data-project="${esc(p.id)}">메모리 저장</button>`,
+  });
+}
+
+/* ── Tasks list ──────────────────────────────────────────────────────────── */
+
+function viewTasks() {
+  const filters = ['ALL', TASK_STATUS.RUNNING, TASK_STATUS.PLANNED, TASK_STATUS.BLOCKED, TASK_STATUS.DONE];
+  const list = state.tasks.filter((t) => (ui.taskFilter === 'ALL' ? true : t.status === ui.taskFilter));
+
+  const rows = list
+    .map((t) => {
+      const p = projectById(state, t.projectId);
+      const step = W.currentStep(t);
+      const prog = W.progress(t);
+      return `
+      <a class="task-row" href="#/tasks/${esc(t.id)}">
+        <div class="tr-main">
+          <div class="tr-title">${esc(t.title)}</div>
+          <div class="tr-sub">
+            <span>${esc(t.id)}</span>
+            <span>·</span>
+            <span>${esc(p ? p.name : t.projectId || '—')}</span>
+            <span>·</span>
+            <span>${step ? `${step.index}단계 ${esc(step.name)}` : '단계 없음'}</span>
+          </div>
+        </div>
+        <div class="tr-progress-cell">
+          <div class="step-bar"><i style="width:${prog.pct}%"></i></div>
+          <div class="small muted" style="margin-top:4px">${prog.done}/${prog.total} · ${prog.pct}%</div>
+        </div>
+        <div class="tr-priority">${badgePriority(t.priority)}</div>
+        <div class="li-side">${badgeTask(t.status)}</div>
+      </a>`;
+    })
+    .join('');
+
+  return `
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">Tasks &amp; Pipeline</div>
+        <h1>작업·파이프라인</h1>
+        <div class="sub">9단계 핸드오프 상태를 추적합니다. 단계별 카드를 복사해 각 AI에 붙여 넣고 결과를 회수하세요.</div>
+      </div>
+      <div class="page-actions"><a class="btn btn-primary" href="#/command">+ 새 작업</a></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="chip-row">
+          ${filters
+            .map(
+              (f) =>
+                `<button class="chip ${ui.taskFilter === f ? 'is-on' : ''}" type="button" data-action="task-filter" data-filter="${esc(f)}">${
+                  f === 'ALL' ? '전체' : esc(f)
+                }</button>`,
+            )
+            .join('')}
+        </div>
+        <span class="count">${list.length}건</span>
+      </div>
+      <div class="row-head"><span>작업</span><span>진행</span><span>우선순위</span><span>상태</span></div>
+      ${rows || `<div class="empty"><span class="e-mark">◇</span>해당 상태의 작업이 없습니다.</div>`}
+    </div>`;
+}
+
+/* ── Task detail ─────────────────────────────────────────────────────────── */
+
+function viewTaskDetail(taskId) {
+  const task = taskById(state, taskId);
+  if (!task) {
+    return `<div class="card"><div class="card-body"><h1>작업을 찾을 수 없습니다</h1><p class="muted">${esc(taskId)}</p><a class="btn" href="#/tasks">목록으로</a></div></div>`;
+  }
+  const p = projectById(state, task.projectId);
+  const current = W.currentStep(task);
+  const selectedIndex = ui.stepIndex[task.id] || (current ? current.index : 1);
+  const step = task.steps.find((s) => s.index === selectedIndex) || task.steps[0];
+  const prog = W.progress(task);
+  const card = W.buildTaskCard(task, step, state);
+  const prev = W.previousCompletedStep(task, step);
+  const qa = task.qa || { verdict: null, issues: [], checklist: [] };
+  const qaT = W.qaTotals(task);
+
+  const stepChip = (s) => {
+    const tone = W.statusTone(s.status);
+    const cls = `step ${tone === 'ok' ? 'is-completed' : tone === 'work' ? 'is-working' : tone === 'ready' ? 'is-ready' : tone === 'fail' ? 'is-failed' : tone === 'skip' ? 'is-skipped' : ''} ${s.index === selectedIndex ? 'is-selected' : ''}`;
+    const pct = tone === 'ok' ? 100 : tone === 'work' ? 60 : tone === 'ready' ? 15 : tone === 'fail' ? 100 : 0;
+    return `
+      <button class="${cls}" type="button" data-action="select-step" data-task="${esc(task.id)}" data-step="${s.index}">
+        <div class="step-top">
+          <span class="step-num">STEP ${String(s.index).padStart(2, '0')}${s.optional ? ' · OPT' : ''}</span>
+          ${badgeStep(s.status)}
+        </div>
+        <div class="step-name">${esc(s.name)}</div>
+        <div class="step-role"><span class="dot" style="background:${memberAccent(s.role)}"></span>${esc(roleName(s.role))}</div>
+        <div class="step-bar"><i style="width:${pct}%"></i></div>
+      </button>`;
+  };
+
+  const ghTrack = `
+    <div class="data-list">
+      ${GITHUB_STAGES.map((st, i) => {
+        const cur = W.githubStageIndex(task.github.stage);
+        const done = i < cur;
+        const isCur = i === cur;
+        return `<div class="data-row">
+          <div class="dr-main"><div class="dr-title">${done ? '✓' : isCur ? '▶' : '○'} ${esc(st.name)}</div>
+          <div class="dr-sub">${isCur ? '현재 단계' : done ? '기록됨' : '대기'}${st.key === 'pr' && task.github.pr ? ` · PR #${task.github.pr}` : ''}${st.key === 'commit' && task.github.commit ? ` · ${esc(task.github.commit)}` : ''}${st.key === 'branch' && (task.github.branch || task.branchSuggestion) ? ` · ${esc(task.github.branch || task.branchSuggestion)}` : ''}</div></div>
+          <span class="badge badge-${done ? 'ok' : isCur ? 'work' : 'skip'}">${done ? 'DONE' : isCur ? 'NOW' : 'PENDING'}</span>
+        </div>`;
+      }).join('')}
+    </div>`;
+
+  return `
+    <div class="page-head">
+      <div style="min-width:0">
+        <div class="eyebrow"><a href="#/tasks">작업</a> / ${esc(task.id)}</div>
+        <h1>${esc(task.title)}</h1>
+        <div class="tag-row" style="margin-top:6px">
+          ${badgeTask(task.status)}
+          ${badgePriority(task.priority)}
+          <span class="badge badge-idle">${esc(task.type)}</span>
+          ${p ? `<a class="badge badge-ready" href="#/projects">${esc(p.name)}</a>` : ''}
+          ${task.parentTaskId ? `<a class="badge badge-fail" href="#/tasks/${esc(task.parentTaskId)}">원본 ${esc(task.parentTaskId)}</a>` : ''}
+        </div>
+      </div>
+      <div class="page-actions">
+        <button class="btn" type="button" data-action="copy-prompt" data-task="${esc(task.id)}" data-step="${step.index}">COPY PROMPT</button>
+        <button class="btn btn-primary" type="button" data-action="open-paste" data-task="${esc(task.id)}" data-step="${step.index}">PASTE RESULT</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px">
+      <div class="card-head">
+        <h2>파이프라인 <span class="count">${prog.done}/${prog.total} · ${prog.pct}%</span></h2>
+        <span class="hint">${esc(p ? `${p.owner}/${p.repo}` : '프로젝트 미지정')}</span>
+      </div>
+      <div class="card-body">
+        <div class="pipeline">${task.steps.map(stepChip).join('')}</div>
+      </div>
+    </div>
+
+    <div class="split">
+      <div class="stack">
+        <div class="card">
+          <div class="card-head">
+            <h2>STEP ${String(step.index).padStart(2, '0')} · ${esc(step.name)}</h2>
+            ${badgeStep(step.status)}
+          </div>
+          <div class="card-body stack">
+            <div class="tag-row">
+              <span class="tag">${esc(roleName(step.role))}</span>
+              <span class="tag">${esc((memberById(state, step.role) || {}).connectionType || 'MANUAL')}</span>
+              <span class="tag">${esc((WORKFLOW_STEPS.find((w) => w.key === step.key) || {}).deliverable || '')}</span>
+              ${step.optional ? '<span class="tag">선택 단계</span>' : ''}
+            </div>
+            <div class="hint">${esc(step.focus || '')}</div>
+
+            <div class="page-actions">
+              <button class="btn btn-primary" type="button" data-action="copy-prompt" data-task="${esc(task.id)}" data-step="${step.index}">COPY PROMPT</button>
+              <button class="btn" type="button" data-action="open-paste" data-task="${esc(task.id)}" data-step="${step.index}">PASTE RESULT</button>
+              ${
+                step.status === STEP_STATUS.SKIPPED
+                  ? `<button class="btn btn-ghost" type="button" data-action="revive-step" data-task="${esc(task.id)}" data-step="${step.index}">되살리기</button>`
+                  : `<button class="btn btn-ghost" type="button" data-action="skip-step" data-task="${esc(task.id)}" data-step="${step.index}">건너뛰기</button>`
+              }
+              <button class="btn btn-ghost" type="button" data-action="fail-step" data-task="${esc(task.id)}" data-step="${step.index}">실패 처리</button>
+            </div>
+            ${step.note ? `<div class="notice warn"><span class="n-icon">!</span><div>${esc(step.note)}</div></div>` : ''}
+            ${step.failedReason ? `<div class="notice err"><span class="n-icon">✕</span><div>${esc(step.failedReason)}</div></div>` : ''}
+
+            <div>
+              <div class="section-title">AI Task Card (복사해서 ${esc(roleName(step.role))}에 붙여넣기)</div>
+              <div class="prompt-box"><pre>${esc(card)}</pre></div>
+              <div class="page-actions" style="margin-top:8px">
+                <button class="btn btn-sm" type="button" data-action="copy-prompt" data-task="${esc(task.id)}" data-step="${step.index}">전체 복사</button>
+                <span class="hint">${card.length.toLocaleString()}자 · 이전 AI 결과 자동 주입 ${prev ? '됨' : '없음(첫 단계)'}</span>
+              </div>
+            </div>
+
+            ${
+              prev
+                ? `<div>
+                    <div class="section-title">이전 단계 결과 — ${prev.index}. ${esc(prev.name)} <span class="count">${esc(fmtDate(prev.completedAt))}</span></div>
+                    <div class="result-box">${esc(prev.result)}</div>
+                  </div>`
+                : ''
+            }
+            ${
+              step.result
+                ? `<div>
+                    <div class="section-title">이 단계 결과 <span class="count">${esc(fmtDate(step.completedAt))}</span></div>
+                    <div class="result-box" style="max-height:280px">${esc(step.result)}</div>
+                  </div>`
+                : ''
+            }
+          </div>
+          <div class="card-foot">
+            <span class="hint">${esc(task.source)} · 생성 ${esc(fmtDate(task.createdAt))}</span>
+            <button class="btn btn-sm btn-ghost" type="button" data-action="delete-task" data-task="${esc(task.id)}">작업 삭제</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="card">
+          <div class="card-head"><h2>작업 정보</h2></div>
+          <div class="card-body stack" style="gap:10px">
+            <dl class="kv">
+              <dt>작업 ID</dt><dd class="mono">${esc(task.id)}</dd>
+              <dt>프로젝트</dt><dd>${esc(p ? `${p.name} (${p.owner}/${p.repo})` : task.projectId || '—')}</dd>
+              <dt>생성</dt><dd>${esc(fmtDate(task.createdAt))}</dd>
+              <dt>시작</dt><dd>${esc(fmtDate(task.startedAt))}</dd>
+              <dt>완료</dt><dd>${esc(fmtDate(task.completedAt))}</dd>
+              <dt>브랜치</dt><dd class="mono">${esc(task.github.branch || task.branchSuggestion || '—')}</dd>
+            </dl>
+            <div class="divider"></div>
+            <div class="section-title">요구사항</div>
+            <ol style="padding-left:16px;list-style:decimal;display:grid;gap:4px;font-size:12px;color:var(--text-2)">
+              ${task.requirements.map((r) => `<li>${esc(r)}</li>`).join('')}
+            </ol>
+            <div class="section-title">수용 기준</div>
+            <ul style="display:grid;gap:3px;font-size:12px;color:var(--text-2)">
+              ${task.acceptance.map((a) => `<li>· ${esc(a)}</li>`).join('')}
+            </ul>
+            <div class="section-title">수정 범위</div>
+            <div class="tag-row">${(task.scopeFiles || []).map((f) => `<span class="tag mono">${esc(f)}</span>`).join('') || '<span class="muted small">미정</span>'}</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>GitHub 워크플로</h2><span class="badge badge-ready">${esc(task.github.stage)}</span></div>
+          <div class="card-body stack" style="gap:8px">
+            ${ghTrack}
+            <div class="page-actions">
+              <button class="btn btn-sm" type="button" data-action="gh-advance" data-task="${esc(task.id)}">다음 단계로</button>
+              <button class="btn btn-sm btn-ghost" type="button" data-action="gh-record" data-task="${esc(task.id)}">기록 추가</button>
+            </div>
+            <p class="hint">이 트래커는 기록용입니다. 실제 Issue·PR·머지는 GitHub에서 일어난 일을 적어 넣는 방식이고, AI OFFICE가 대신 만들어 주지 않습니다.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>QA</h2><a class="btn btn-sm btn-ghost" href="#/qa">QA 열기</a></div>
+          <div class="card-body stack" style="gap:8px">
+            <div class="verdict-bar">
+              <span class="verdict-pill" style="color:${qa.verdict === 'PASS' ? 'var(--ok)' : qa.verdict === 'FAIL' ? 'var(--err)' : qa.verdict === 'WARNING' ? 'var(--warn)' : 'var(--muted)'}">${esc(qa.verdict || '미판정')}</span>
+              <span class="small muted">PASS ${qaT.PASS} · FAIL ${qaT.FAIL} · WARN ${qaT.WARNING} · 미확인 ${qaT.PENDING}</span>
+            </div>
+            <div class="small muted">이슈 ${qa.issues.length}건 ${qa.issues.length ? `· ${qa.issues.map((i) => esc(i.problem || '(제목 없음)')).join(', ')}` : ''}</div>
+            <div class="page-actions">
+              <button class="btn btn-sm" type="button" data-action="qa-open-task" data-task="${esc(task.id)}">체크리스트 작성</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>이 작업의 활동</h2></div>
+          <div class="card-body tight">
+            ${
+              state.activity.filter((a) => a.taskId === task.id).length
+                ? `<div class="timeline">${state.activity
+                    .filter((a) => a.taskId === task.id)
+                    .slice(0, 10)
+                    .map(activityItem)
+                    .join('')}</div>`
+                : `<div class="empty small">기록 없음</div>`
+            }
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+/* ── Team ────────────────────────────────────────────────────────────────── */
+
+function viewTeam() {
+  const cards = state.team
+    .map((m) => {
+      const keySet = Boolean(sessionStorage.getItem(`ai_office_key_${m.id}`));
+      const statusTone =
+        m.apiStatus === API_STATUS.CONNECTED ? 'ok' : m.apiStatus === API_STATUS.ERROR ? 'fail' : 'skip';
+      return `
+      <div class="card">
+        <div class="card-head">
+          <h2><span class="avatar" style="background:${esc(m.accent)}">${esc(m.initials)}</span> ${esc(m.name)}</h2>
+          <div class="tag-row">
+            <span class="badge badge-${statusTone}">${esc(m.apiStatus)}</span>
+            <span class="badge badge-${m.connectionType === 'MANUAL' ? 'manual' : 'api'}">${esc(m.connectionType)}</span>
+          </div>
+        </div>
+        <div class="card-body stack" style="gap:10px">
+          <div class="tag-row">${m.roles.map((r) => `<span class="tag">${esc(r)}</span>`).join('')}</div>
+          <dl class="kv">
+            <dt>Provider</dt><dd>${esc(m.provider)}</dd>
+            <dt>Model</dt><dd>${esc(m.model || '—')}</dd>
+            <dt>Endpoint</dt><dd class="mono small">${esc(m.endpoint || '— (수동)')}</dd>
+            <dt>API Key</dt><dd>${
+              m.connectionType === 'MANUAL'
+                ? '<span class="muted small">사용하지 않음</span>'
+                : keySet
+                  ? '<span class="badge badge-ok">sessionStorage에 있음</span>'
+                  : '<span class="muted small">없음 (선택)</span>'
+            }</dd>
+            <dt>활성</dt><dd>${m.enabled ? '사용' : '중지'}</dd>
+          </dl>
+          <div class="result-box" style="max-height:96px">${esc(m.instructions)}</div>
+        </div>
+        <div class="card-foot">
+          <button class="btn btn-sm" type="button" data-action="edit-member" data-member="${esc(m.id)}">커넥터 설정</button>
+          <div class="page-actions">
+            ${
+              m.connectionType !== 'MANUAL'
+                ? `<button class="btn btn-sm btn-ghost" type="button" data-action="test-member" data-member="${esc(m.id)}">연결 확인</button>`
+                : `<span class="hint">COPY PROMPT / PASTE RESULT</span>`
+            }
+            <button class="btn btn-sm btn-ghost" type="button" data-action="toggle-member" data-member="${esc(m.id)}">${m.enabled ? '중지' : '사용'}</button>
+          </div>
+        </div>
+      </div>`;
+    })
+    .join('');
+
+  return `
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">AI Team &amp; Connectors</div>
+        <h1>AI 팀·커넥터</h1>
+        <div class="sub">6명의 기본 팀. MANUAL은 사람이 카드를 옮기고, API는 실제 엔드포인트로 확인합니다.</div>
+      </div>
+    </div>
+    <div class="grid grid-2">${cards}</div>
+    <div class="notice" style="margin-top:14px">
+      <span class="n-icon">🔒</span>
+      <div><strong>키 보관 원칙</strong> — 이 앱은 어떤 API 키도 코드에 넣지 않습니다. 연결에 키가 필요하면 Settings에서 넣고, 그 값은 <span class="code">sessionStorage</span>에만 저장되어 탭을 닫으면 사라집니다. GitHub PAT도 같습니다.</div>
+    </div>`;
+}
+
+function memberModal(memberId) {
+  const m = memberById(state, memberId);
+  if (!m) return;
+  openModal({
+    title: `${m.name} · 커넥터 설정`,
+    body: `
+      <div class="form-grid">
+        <div class="field"><label>이름</label><input class="input" data-mf="name" value="${esc(m.name)}" /></div>
+        <div class="field"><label>Provider</label><input class="input" data-mf="provider" value="${esc(m.provider)}" /></div>
+        <div class="field span-2"><label>역할 (쉼표로 구분)</label><input class="input" data-mf="roles" value="${esc(m.roles.join(', '))}" /></div>
+        <div class="field"><label>연결 방식</label>
+          <select class="select" data-mf="connectionType">
+            ${CONNECTION_TYPES.map((t) => `<option value="${t}" ${t === m.connectionType ? 'selected' : ''}>${t}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field"><label>모델</label><input class="input" data-mf="model" value="${esc(m.model || '')}" /></div>
+        <div class="field span-2"><label>Endpoint</label><input class="input mono" data-mf="endpoint" value="${esc(m.endpoint || '')}" placeholder="https://api.github.com" /></div>
+        <div class="field span-2"><label>지시문 (작업 카드에 함께 표시)</label><textarea class="textarea" data-mf="instructions">${esc(m.instructions)}</textarea></div>
+        <div class="field span-2">
+          <label class="check"><input type="checkbox" data-mf="enabled" ${m.enabled ? 'checked' : ''} /> 이 멤버를 파이프라인에서 사용</label>
+        </div>
+      </div>
+      ${
+        m.connectionType === 'MANUAL'
+          ? `<div class="notice"><span class="n-icon">✋</span><div>MANUAL 멤버는 API를 호출하지 않습니다. 작업 카드를 복사해 붙여넣는 방식으로만 동작합니다.</div></div>`
+          : `<div class="field">
+              <label>API Key (선택 · sessionStorage에만 저장)</label>
+              <input class="input" type="password" data-mf="apikey" placeholder="비워 두면 저장된 키를 지웁니다" autocomplete="off" />
+              <span class="hint">이 값은 localStorage·서버로 전송되지 않습니다. 탭을 닫으면 삭제됩니다.</span>
+            </div>`
+      }`,
+    footer: `
+      <button class="btn" type="button" data-action="close-modal">취소</button>
+      <button class="btn btn-primary" type="button" data-action="save-member" data-member="${esc(m.id)}">저장</button>`,
+  });
+}
+
+/* ── QA ──────────────────────────────────────────────────────────────────── */
+
+function viewQA() {
+  const task = taskById(state, ui.qaTaskId) || state.tasks[0];
+  if (!task) {
+    return `<div class="card"><div class="card-body"><h1>QA할 작업이 없습니다</h1><a class="btn" href="#/command">새 작업 계획</a></div></div>`;
+  }
+  ui.qaTaskId = task.id;
+  const qa = W.qaEnsure(task);
+  const totals = W.qaTotals(task);
+  const p = projectById(state, task.projectId);
+
+  const rows = QA_CHECKLIST.map((item, i) => {
+    const cur = qa.checklist.find((c) => c.key === item.key) || { status: 'PENDING', note: '' };
+    const cls = cur.status === 'PASS' ? 'pass' : cur.status === 'FAIL' ? 'fail' : cur.status === 'WARNING' ? 'warning' : cur.status === 'N/A' ? 'na' : '';
+    const seg = [
+      ['PASS', 'on-pass'],
+      ['FAIL', 'on-fail'],
+      ['WARNING', 'WARN'],
+      ['N/A', 'on-na'],
+    ]
+      .map(([val, clsOn]) => {
+        const on = cur.status === val ? (val === 'WARNING' ? 'on-warn' : clsOn) : '';
+        return `<button type="button" class="${on}" data-action="qa-set" data-task="${esc(task.id)}" data-key="${esc(item.key)}" data-status="${esc(val)}">${esc(val === 'WARNING' ? 'WARN' : val)}</button>`;
+      })
+      .join('');
+    return `
+      <div class="check-row ${cls}">
+        <div class="cr-label"><span class="cr-num">${String(i + 1).padStart(2, '0')}</span>${esc(item.label)}
+          <input class="input" style="padding:4px 8px;font-size:11.5px;flex:0 1 150px;width:auto;min-width:80px" data-input="qa-note" data-task="${esc(task.id)}" data-key="${esc(item.key)}" placeholder="메모" value="${esc(cur.note || '')}" />
+        </div>
+        <div class="seg">${seg}</div>
+      </div>`;
+  }).join('');
+
+  const issues = qa.issues
+    .map(
+      (i) => `
+      <div class="issue sev-${esc(i.severity)}">
+        <div class="i-head">
+          <label class="check" style="gap:6px">
+            <input type="checkbox" data-issue-check="${esc(i.id)}" ${i.selected ? 'checked' : ''} />
+            <span class="i-title">${esc(i.problem || '(제목 없음)')}</span>
+          </label>
+          <div class="tag-row">
+            <span class="badge badge-${i.severity === 'CRITICAL' || i.severity === 'HIGH' ? 'fail' : i.severity === 'MEDIUM' ? 'medium' : 'low'}">${esc(i.severity)}</span>
+            <button class="btn btn-sm btn-ghost" type="button" data-action="del-issue" data-task="${esc(task.id)}" data-issue="${esc(i.id)}">삭제</button>
+          </div>
+        </div>
+        <div class="i-meta">
+          <span>FILE ${esc(i.file || '미지정')}</span>
+          <span>${esc(fmtDate(i.createdAt))}</span>
+        </div>
+        <div class="small">${esc(i.description || '')}</div>
+        ${i.suggestedFix ? `<div class="small muted">제안: ${esc(i.suggestedFix)}</div>` : ''}
+      </div>`,
+    )
+    .join('');
+
+  return `
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">QA System · Pickle 2</div>
+        <h1>QA 시스템</h1>
+        <div class="sub">15항목 체크리스트 → PASS/FAIL/WARNING 판정 → 이슈 기록 → 수정 작업(ChatGPT 분석 → Pickle 1 수정) 생성.</div>
+      </div>
+      <div class="page-actions">
+        <select class="select" style="width:auto;min-width:220px" data-change="qa-task">
+          ${state.tasks.map((t) => `<option value="${esc(t.id)}" ${t.id === task.id ? 'selected' : ''}>${esc(t.id)} · ${esc(t.title)}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+
+    <div class="grid grid-kpi" style="margin-bottom:14px">
+      ${[
+        { l: 'PASS', v: totals.PASS, c: 'ok' },
+        { l: 'FAIL', v: totals.FAIL, c: 'fail' },
+        { l: 'WARNING', v: totals.WARNING, c: 'work' },
+        { l: '미확인', v: totals.PENDING, c: 'skip' },
+        { l: '판정', v: qa.verdict || '—', c: qa.verdict === 'PASS' ? 'ok' : qa.verdict === 'FAIL' ? 'fail' : 'skip' },
+      ]
+        .map(
+          (k) => `<div class="kpi"><div class="k-label"><span>${esc(k.l)}</span></div>
+          <div class="k-value" style="color:var(--${k.c === 'ok' ? 'ok' : k.c === 'fail' ? 'err' : k.c === 'work' ? 'warn' : 'muted'})">${esc(k.v)}</div></div>`,
+        )
+        .join('')}
+    </div>
+
+    <div class="split">
+      <div class="stack">
+        <div class="card">
+          <div class="card-head">
+            <h2>체크리스트 <span class="count">${esc(task.id)}</span></h2>
+            <span class="hint">${esc(p ? p.name : '')}</span>
+          </div>
+          <div class="card-body stack" style="gap:6px">${rows}</div>
+          <div class="card-foot">
+            <div class="verdict-bar" style="flex:1;border:none;padding:0;background:transparent">
+              <span class="label">판정</span>
+              <button class="btn btn-sm" type="button" data-action="qa-verdict" data-task="${esc(task.id)}" data-verdict="PASS">PASS</button>
+              <button class="btn btn-sm" type="button" data-action="qa-verdict" data-task="${esc(task.id)}" data-verdict="WARNING">WARNING</button>
+              <button class="btn btn-sm btn-danger" type="button" data-action="qa-verdict" data-task="${esc(task.id)}" data-verdict="FAIL">FAIL</button>
+            </div>
+            <span class="hint">${qa.checkedAt ? `최근 판정 ${esc(fmtDate(qa.checkedAt))}` : '아직 판정 없음'}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="card">
+          <div class="card-head"><h2>이슈 기록</h2><span class="count">${qa.issues.length}건</span></div>
+          <div class="card-body stack" style="gap:8px">
+            <div class="field"><label>Problem</label><input class="input" id="iss-problem" placeholder="예: 모바일에서 렌즈 카드가 잘림" /></div>
+            <div class="form-grid">
+              <div class="field"><label>Severity</label>
+                <select class="select" id="iss-severity">${ISSUE_SEVERITY.map((s) => `<option value="${s}" ${s === 'MEDIUM' ? 'selected' : ''}>${s}</option>`).join('')}</select>
+              </div>
+              <div class="field"><label>File</label><input class="input mono" id="iss-file" placeholder="fx/index.css" /></div>
+            </div>
+            <div class="field"><label>Description</label><textarea class="textarea" id="iss-desc" placeholder="증상·재현 조건" style="min-height:60px"></textarea></div>
+            <div class="field"><label>Suggested Fix</label><input class="input" id="iss-fix" placeholder="min-width:0 + overflow-wrap 적용" /></div>
+            <button class="btn btn-block" type="button" data-action="add-issue" data-task="${esc(task.id)}">이슈 추가</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>수정 작업 루프</h2></div>
+          <div class="card-body stack" style="gap:8px">
+            ${
+              issues
+                ? `<div class="stack" style="gap:8px">${issues}</div>`
+                : `<div class="empty small">기록된 이슈가 없습니다. FAIL 항목이 있으면 이슈로 남기세요.</div>`
+            }
+          </div>
+          <div class="card-foot">
+            <span class="hint">선택한 이슈로 ChatGPT 분석 → Pickle 1 수정 → QA 재검증 작업을 만듭니다.</span>
+            <button class="btn btn-sm btn-primary" type="button" data-action="create-fix" data-task="${esc(task.id)}">Create Fix Task</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>판정 메모</h2></div>
+          <div class="card-body">
+            <div class="field">
+              <textarea class="textarea" data-input="qa-verdict-note" data-task="${esc(task.id)}" placeholder="판정 근거 한두 줄">${esc(qa.verdictNote || '')}</textarea>
+              <span class="hint">판정 버튼을 누르면 이 메모가 함께 저장됩니다.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+/* ── GitHub ──────────────────────────────────────────────────────────────── */
+
+function viewGitHub() {
+  const p = projectById(state, ui.ghProjectId) || state.projects[0];
+  if (!p) {
+    return `<div class="card"><div class="card-body"><h1>프로젝트가 없습니다</h1><a class="btn" href="#/projects">프로젝트 추가</a></div></div>`;
+  }
+  ui.ghProjectId = p.id;
+  const cache = ui.gh[p.id] || {};
+  const d = cache.data;
+  const token = GH.hasToken();
+
+  const tabs = [
+    ['overview', '개요'],
+    ['branches', '브랜치'],
+    ['commits', '커밋'],
+    ['issues', '이슈·PR'],
+    ['releases', '릴리스'],
+    ['actions', 'Actions'],
+    ['docs', 'AI 문서'],
+  ];
+
+  let body = '';
+  if (cache.loading) {
+    body = `<div class="empty"><span class="e-mark">⟳</span>GitHub에서 실제 데이터를 불러오는 중…</div>`;
+  } else if (cache.error) {
+    body = `<div class="notice err"><span class="n-icon">✕</span><div><strong>${esc(cache.error)}</strong>${
+      cache.hint ? `<br />${esc(cache.hint)}` : ''
+    }</div></div>
+      <div class="page-actions" style="margin-top:10px">
+        <button class="btn" type="button" data-action="gh-load" data-project="${esc(p.id)}" data-force="1">다시 시도</button>
+      </div>`;
+  } else if (!d) {
+    body = `<div class="empty"><span class="e-mark">◇</span>불러오기 버튼을 누르면 공개 저장소 정보를 읽어옵니다.</div>`;
+  } else {
+    body = ghTabContent(p, d, ui.ghTab);
+  }
+
+  const info = d && d.info;
+  return `
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">GitHub &amp; Docs</div>
+        <h1>GitHub·문서</h1>
+        <div class="sub">공개 저장소는 토큰 없이 읽습니다. 실제 api.github.com 응답만 표시하고, 없는 것을 있는 것처럼 그리지 않습니다.</div>
+      </div>
+      <div class="page-actions">
+        <select class="select" style="width:auto;min-width:200px" data-change="gh-project">
+          ${state.projects.map((x) => `<option value="${esc(x.id)}" ${x.id === p.id ? 'selected' : ''}>${esc(x.name)} · ${esc(x.repo)}</option>`).join('')}
+        </select>
+        <button class="btn" type="button" data-action="gh-load" data-project="${esc(p.id)}" data-force="1">불러오기</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px">
+      <div class="card-head">
+        <h2>${esc(p.owner)}/${esc(p.repo)} <span class="count">${esc(p.branch)}</span></h2>
+        <div class="tag-row">
+          <span class="badge badge-${token ? 'ok' : 'skip'}">${token ? 'PAT 있음 (sessionStorage)' : '공개 읽기 (토큰 없음)'}</span>
+          ${d && d.rate ? `<span class="badge badge-idle">API 잔여 ${d.rate.remaining}/${d.rate.limit}</span>` : ''}
+        </div>
+      </div>
+      <div class="card-body">
+        ${
+          info
+            ? `<div class="grid grid-2" style="gap:12px">
+                <div>
+                  <p style="font-size:12.5px;color:var(--text-2)">${esc(info.description || '(설명 없음)')}</p>
+                  <div class="tag-row" style="margin-top:8px">
+                    <span class="tag">${esc(info.language || '—')}</span>
+                    <span class="tag">★ ${info.stars}</span>
+                    <span class="tag">forks ${info.forks}</span>
+                    <span class="tag">open issues ${info.openIssues}</span>
+                    ${info.private ? '<span class="tag">private</span>' : '<span class="tag">public</span>'}
+                  </div>
+                </div>
+                <dl class="kv">
+                  <dt>기본 브랜치</dt><dd class="mono">${esc(info.defaultBranch)}</dd>
+                  <dt>마지막 푸시</dt><dd>${esc(fmtDate(info.pushedAt))} · ${esc(timeAgo(info.pushedAt))}</dd>
+                  <dt>저장소</dt><dd><a href="${esc(info.htmlUrl)}" target="_blank" rel="noopener">${esc(info.fullName)}</a></dd>
+                </dl>
+              </div>`
+            : `<p class="muted small">저장소 정보를 아직 불러오지 않았습니다.</p>`
+        }
+        <div class="tabs" style="margin-top:12px">
+          ${tabs.map(([key, label]) => `<button type="button" class="${ui.ghTab === key ? 'is-on' : ''}" data-action="gh-tab" data-tab="${key}">${esc(label)}</button>`).join('')}
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-body stack">${body}</div>
+    </div>`;
+}
+
+function ghTabContent(p, d, tab) {
+  if (tab === 'branches') {
+    return d.branches.length
+      ? `<div class="data-list">${d.branches
+          .map(
+            (b) => `<div class="data-row"><div class="dr-main"><div class="dr-title mono">${esc(b.name)}</div><div class="dr-sub">${esc(b.sha)}</div></div>
+            <span class="badge badge-${b.name === p.branch ? 'ok' : 'idle'}">${b.name === p.branch ? 'default' : 'branch'}</span></div>`,
+          )
+          .join('')}</div>`
+      : `<div class="empty small">브랜치 정보를 불러오지 못했습니다.</div>`;
+  }
+  if (tab === 'commits') {
+    return d.commits.length
+      ? `<div class="data-list">${d.commits
+          .map(
+            (c) => `<div class="data-row"><div class="dr-main">
+              <div class="dr-title">${esc(c.message)}</div>
+              <div class="dr-sub"><span class="sha">${esc(c.short)}</span><span>${esc(c.author)}</span><span>${esc(fmtDate(c.date))}</span></div>
+            </div><a class="btn btn-sm btn-ghost" href="${esc(c.url)}" target="_blank" rel="noopener">열기</a></div>`,
+          )
+          .join('')}</div>`
+      : `<div class="empty small">커밋이 없거나 불러오지 못했습니다.</div>`;
+  }
+  if (tab === 'issues') {
+    return `
+      <div class="section-title">Pull Requests <span class="count">${d.pulls.length}</span></div>
+      ${
+        d.pulls.length
+          ? `<div class="data-list">${d.pulls
+              .map(
+                (x) => `<div class="data-row"><div class="dr-main">
+                  <div class="dr-title">#${x.number} ${esc(x.title)}</div>
+                  <div class="dr-sub"><span>${esc(x.user)}</span><span>·</span><span>${esc(x.head)} → ${esc(x.base)}</span><span>·</span><span>${esc(x.mergedAt ? `merged ${fmtDate(x.mergedAt)}` : x.state)}</span></div>
+                </div><a class="btn btn-sm btn-ghost" href="${esc(x.url)}" target="_blank" rel="noopener">열기</a></div>`,
+              )
+              .join('')}</div>`
+          : `<div class="empty small">PR이 없습니다.</div>`
+      }
+      <div class="section-title" style="margin-top:8px">Issues <span class="count">${d.issues.length}</span></div>
+      ${
+        d.issues.length
+          ? `<div class="data-list">${d.issues
+              .map(
+                (x) => `<div class="data-row"><div class="dr-main">
+                  <div class="dr-title">#${x.number} ${esc(x.title)}</div>
+                  <div class="dr-sub"><span>${esc(x.user)}</span><span>·</span><span>${esc(x.state)}</span><span>·</span><span>${esc(fmtDate(x.createdAt, false))}</span></div>
+                </div><a class="btn btn-sm btn-ghost" href="${esc(x.url)}" target="_blank" rel="noopener">열기</a></div>`,
+              )
+              .join('')}</div>`
+          : `<div class="empty small">이슈가 없습니다.</div>`
+      }`;
+  }
+  if (tab === 'releases') {
+    return d.releases.length
+      ? `<div class="data-list">${d.releases
+          .map(
+            (r) => `<div class="data-row"><div class="dr-main"><div class="dr-title">${esc(r.tag)} ${esc(r.name || '')}</div>
+            <div class="dr-sub"><span>${esc(fmtDate(r.publishedAt, false))}</span>${r.prerelease ? '<span>· prerelease</span>' : ''}</div></div>
+            <a class="btn btn-sm btn-ghost" href="${esc(r.url)}" target="_blank" rel="noopener">열기</a></div>`,
+          )
+          .join('')}</div>`
+      : `<div class="empty small">릴리스가 없습니다(또는 API 권한 없음).</div>`;
+  }
+  if (tab === 'actions') {
+    return d.runs.length
+      ? `<div class="data-list">${d.runs
+          .map((r) => {
+            const ok = r.conclusion === 'success';
+            const bad = ['failure', 'cancelled', 'timed_out'].includes(r.conclusion);
+            return `<div class="data-row"><div class="dr-main">
+              <div class="dr-title">${esc(r.name)} <span class="badge badge-${ok ? 'ok' : bad ? 'fail' : 'work'}">${esc(r.conclusion || r.status || '—')}</span></div>
+              <div class="dr-sub"><span>${esc(r.branch || '')}</span><span>·</span><span>${esc(r.event)}</span><span>·</span><span>${esc(fmtDate(r.createdAt))}</span></div>
+            </div><a class="btn btn-sm btn-ghost" href="${esc(r.url)}" target="_blank" rel="noopener">열기</a></div>`;
+          })
+          .join('')}</div>`
+      : `<div class="empty small">워크플로 실행 기록이 없거나 Actions 권한이 없습니다.</div>`;
+  }
+  if (tab === 'docs') return ghDocs(p, d);
+
+  // overview
+  return `
+    <div class="grid grid-2">
+      <div>
+        <div class="section-title">최근 커밋</div>
+        ${
+          d.commits.length
+            ? `<div class="data-list">${d.commits
+                .slice(0, 5)
+                .map(
+                  (c) => `<div class="data-row"><div class="dr-main"><div class="dr-title">${esc(c.message)}</div>
+                  <div class="dr-sub"><span class="sha">${esc(c.short)}</span><span>${esc(fmtDate(c.date))}</span></div></div></div>`,
+                )
+                .join('')}</div>`
+            : `<div class="empty small">커밋 없음</div>`
+        }
+      </div>
+      <div>
+        <div class="section-title">AI 문서</div>
+        ${
+          d.docs.length
+            ? `<div class="data-list">${d.docs
+                .map(
+                  (f) => `<div class="data-row"><div class="dr-main"><div class="dr-title mono">${esc(f.path)}</div>
+                  <div class="dr-sub">${bytes(f.size)}</div></div>
+                  <button class="btn btn-sm" type="button" data-action="gh-doc" data-project="${esc(p.id)}" data-path="${esc(f.path)}">열기</button></div>`,
+                )
+                .join('')}</div>`
+            : `<div class="empty small">AI/ 폴더에 문서가 없습니다.</div>`
+        }
+        <div class="notice" style="margin-top:10px"><span class="n-icon">📄</span><div>AI/MASTER.md · CURRENT_TASK.md · DESIGN.md · UX.md · TECHNICAL.md · CHANGELOG.md 를 읽고 편집할 수 있습니다.</div></div>
+      </div>
+    </div>`;
+}
+
+function ghDocs(p, d) {
+  const doc = ui.doc && ui.doc.projectId === p.id ? ui.doc : null;
+  const files = d.docs || [];
+  const list = files.length
+    ? `<div class="data-list">${files
+        .map(
+          (f) => `<button class="data-row" type="button" style="text-align:left;border:none;cursor:pointer" data-action="gh-doc" data-project="${esc(p.id)}" data-path="${esc(f.path)}">
+            <div class="dr-main"><div class="dr-title mono">${esc(f.path)}</div><div class="dr-sub">${bytes(f.size)}${doc && doc.path === f.path ? ' · 열림' : ''}</div></div>
+            <span class="badge badge-${doc && doc.path === f.path ? 'ok' : 'idle'}">${doc && doc.path === f.path ? 'VIEW' : 'OPEN'}</span>
+          </button>`,
+        )
+        .join('')}</div>`
+    : `<div class="empty small">이 저장소에는 AI/ 문서가 없습니다. 저장소에 AI/MASTER.md 등을 만들면 여기에서 바로 읽고 편집할 수 있습니다.</div>`;
+
+  let editor = '';
+  if (doc) {
+    if (doc.loading) {
+      editor = `<div class="empty"><span class="e-mark">⟳</span>${esc(doc.path)} 불러오는 중…</div>`;
+    } else if (doc.error) {
+      editor = `<div class="notice err"><span class="n-icon">✕</span><div>${esc(doc.error)}${doc.hint ? `<br />${esc(doc.hint)}` : ''}</div></div>`;
+    } else {
+      editor = `
+        <div class="stack" style="gap:8px">
+          <div class="tag-row">
+            <span class="tag mono">${esc(doc.path)}</span>
+            <span class="tag">${esc(bytes(doc.draft.length))}</span>
+            ${doc.sha ? `<span class="tag">sha ${esc(String(doc.sha).slice(0, 7))}</span>` : ''}
+            <span class="tag">${doc.fetchedAt ? esc(timeAgo(doc.fetchedAt)) : ''}</span>
+          </div>
+          <textarea class="textarea textarea-prompt" data-input="doc-draft" spellcheck="false">${esc(doc.draft)}</textarea>
+          <div class="page-actions">
+            <button class="btn btn-sm" type="button" data-action="doc-copy">클립보드 복사</button>
+            <button class="btn btn-sm" type="button" data-action="doc-save-local">로컬에 저장</button>
+            <button class="btn btn-sm btn-ghost" type="button" data-action="doc-download">.md 다운로드</button>
+            <button class="btn btn-sm btn-primary" type="button" data-action="doc-push" ${GH.hasToken() ? '' : 'disabled title="PAT 필요"'}>GitHub에 반영</button>
+          </div>
+          <p class="hint">로컬 저장은 이 브라우저의 localStorage에만 기록합니다. GitHub 반영은 Settings의 PAT(sessionStorage)가 있어야 하며, 실제 커밋이 만들어집니다.</p>
+        </div>`;
+    }
+  } else {
+    editor = `<div class="empty"><span class="e-mark">📄</span>왼쪽에서 문서를 선택하세요.</div>`;
+  }
+
+  return `<div class="grid" style="grid-template-columns:minmax(0,240px) minmax(0,1fr);gap:14px">
+      <div class="stack" style="gap:8px">${list}</div>
+      <div>${editor}</div>
+    </div>`;
+}
+
+/* ── Activity / Notifications ────────────────────────────────────────────── */
+
+function viewActivity() {
+  const filters = [
+    ['ALL', '전체'],
+    ['TASK', '작업'],
+    ['STEP', '단계'],
+    ['QA', 'QA'],
+    ['GITHUB', 'GitHub'],
+  ];
+  const items = state.activity.filter((a) => {
+    if (ui.activityFilter === 'ALL') return true;
+    return String(a.type || '').startsWith(ui.activityFilter);
+  });
+  return `
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">Activity Log</div>
+        <h1>활동 로그</h1>
+        <div class="sub">계획·카드 복사·결과 회수·QA·GitHub 단계가 시간순으로 기록됩니다.</div>
+      </div>
+      <div class="page-actions">
+        <button class="btn btn-sm btn-ghost" type="button" data-action="export-data">JSON 백업</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <div class="chip-row">
+          ${filters.map(([k, l]) => `<button class="chip ${ui.activityFilter === k ? 'is-on' : ''}" type="button" data-action="activity-filter" data-filter="${k}">${l}</button>`).join('')}
+        </div>
+        <span class="count">${items.length}건</span>
+      </div>
+      <div class="card-body">
+        ${items.length ? `<div class="timeline">${items.slice(0, 80).map(activityItem).join('')}</div>` : `<div class="empty small">기록이 없습니다.</div>`}
+      </div>
+    </div>`;
+}
+
+function viewNotifications() {
+  const items = state.notifications;
+  return `
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">Notifications</div>
+        <h1>알림</h1>
+        <div class="sub">다음 단계가 준비되거나 QA가 실패했을 때 쌓입니다.</div>
+      </div>
+      <div class="page-actions">
+        <button class="btn" type="button" data-action="mark-all-read">모두 읽음</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-body tight">
+        ${
+          items.length
+            ? `<div class="list">${items
+                .map(
+                  (n) => `<div class="list-item">
+                    <span class="dot ${n.level === 'success' ? 'ok' : n.level === 'error' ? 'err' : n.level === 'warn' ? 'warn' : 'idle'}"></span>
+                    <div class="li-main">
+                      <div class="li-title" style="${n.read ? 'font-weight:500;color:var(--text-2)' : ''}">${esc(n.message)}</div>
+                      <div class="li-sub"><span>${esc(fmtDate(n.ts))}</span>${n.taskId ? `<a href="#/tasks/${esc(n.taskId)}">${esc(n.taskId)}</a>` : ''}</div>
+                    </div>
+                    <div class="li-side">
+                      ${n.read ? '' : `<button class="btn btn-sm btn-ghost" type="button" data-action="mark-read" data-id="${esc(n.id)}">읽음</button>`}
+                    </div>
+                  </div>`,
+                )
+                .join('')}</div>`
+            : `<div class="empty">알림이 없습니다.</div>`
+        }
+      </div>
+    </div>`;
+}
+
+/* ── Settings ────────────────────────────────────────────────────────────── */
+
+function viewSettings() {
+  const token = GH.hasToken();
+  const ghM = memberById(state, 'github');
+  const size = (() => {
+    try {
+      return new Blob([localStorage.getItem('ai_office_state_v1') || '']).size;
+    } catch (err) {
+      return 0;
+    }
+  })();
+
+  return `
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">Settings</div>
+        <h1>설정</h1>
+        <div class="sub">키·토큰·데이터는 모두 이 브라우저 안에서만 다룹니다.</div>
+      </div>
+    </div>
+
+    <div class="split">
+      <div class="stack">
+        <div class="card">
+          <div class="card-head"><h2>화면</h2></div>
+          <div class="card-body stack" style="gap:10px">
+            <div class="field">
+              <label>테마</label>
+              <div class="chip-row">
+                <button class="chip ${state.ui.theme === 'dark' ? 'is-on' : ''}" type="button" data-action="set-theme" data-theme="dark">다크</button>
+                <button class="chip ${state.ui.theme === 'light' ? 'is-on' : ''}" type="button" data-action="set-theme" data-theme="light">라이트</button>
+              </div>
+              <span class="hint">상단 ◐ 버튼으로도 전환됩니다.</span>
+            </div>
+            <div class="field">
+              <label>기본 프로젝트</label>
+              <select class="select" data-change="default-project">
+                ${state.projects.map((p) => `<option value="${esc(p.id)}" ${p.id === state.settings.defaultProjectId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+              </select>
+              <span class="hint">프로젝트 키워드를 찾지 못한 요청이 이 프로젝트로 잡힙니다.</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>GitHub 연결</h2>
+            <span class="badge badge-${token ? 'ok' : 'skip'}">${token ? 'PAT 있음' : '토큰 없음'}</span>
+          </div>
+          <div class="card-body stack" style="gap:10px">
+            <div class="notice"><span class="n-icon">🔑</span><div>공개 저장소 읽기는 토큰 없이 동작합니다. 비공개 저장소·문서 쓰기·이슈 생성에는 PAT가 필요합니다. 넣은 값은 <strong>sessionStorage</strong>에만 저장되고 탭을 닫으면 사라집니다. localStorage·서버로는 전송되지 않습니다.</div></div>
+            <div class="field">
+              <label for="gh-token">Personal Access Token</label>
+              <input id="gh-token" class="input" type="password" autocomplete="off" placeholder="ghp_… (입력 후 저장)" />
+              <span class="hint">${token ? `현재: ${esc(GH.tokenPreview())}` : '아직 저장된 토큰이 없습니다.'}</span>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-primary" type="button" data-action="save-token">저장 (세션)</button>
+              <button class="btn btn-ghost" type="button" data-action="test-gh">연결 확인</button>
+              <button class="btn btn-ghost" type="button" data-action="clear-token">삭제</button>
+            </div>
+            <div class="kv">
+              <dt>API 상태</dt><dd>${esc(ghM ? ghM.apiStatus : '—')}</dd>
+              <dt>Endpoint</dt><dd class="mono small">${esc(GH_API_LABEL)}</dd>
+              <dt>잔여 한도</dt><dd>${state.meta.githubRateLimit ? `${state.meta.githubRateLimit.remaining}/${state.meta.githubRateLimit.limit}` : '확인 전'}</dd>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>멤버 API 키 (sessionStorage)</h2></div>
+          <div class="card-body stack" style="gap:10px">
+            ${state.team
+              .filter((m) => m.connectionType !== 'MANUAL')
+              .map(
+                (m) => `<div class="field">
+                  <label>${esc(m.name)} — ${esc(m.endpoint || '엔드포인트 미지정')}</label>
+                  <div class="page-actions">
+                    <input class="input" type="password" data-input="member-key" data-member="${esc(m.id)}" placeholder="${sessionStorage.getItem(`ai_office_key_${m.id}`) ? '저장됨 (변경하려면 입력)' : '키 없음 (선택)'}" autocomplete="off" style="flex:1;min-width:160px" />
+                    <button class="btn btn-sm" type="button" data-action="save-member-key" data-member="${esc(m.id)}">저장</button>
+                    <button class="btn btn-sm btn-ghost" type="button" data-action="clear-member-key" data-member="${esc(m.id)}">삭제</button>
+                  </div>
+                </div>`,
+              )
+              .join('')}
+            <span class="hint">MANUAL 멤버(ChatGPT·Muse·Pickle 1·Pickle 2·Kling)는 키를 쓰지 않습니다.</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="card">
+          <div class="card-head"><h2>데이터</h2><span class="count">${bytes(size)}</span></div>
+          <div class="card-body stack" style="gap:10px">
+            <dl class="kv">
+              <dt>저장 키</dt><dd class="mono small">ai_office_state_v1</dd>
+              <dt>프로젝트</dt><dd>${state.projects.length}</dd>
+              <dt>작업</dt><dd>${state.tasks.length}</dd>
+              <dt>활동</dt><dd>${state.activity.length}</dd>
+              <dt>최근 저장</dt><dd>${esc(fmtDate(state.meta.lastSavedAt))}</dd>
+            </dl>
+            <div class="page-actions">
+              <button class="btn" type="button" data-action="export-data">JSON 내보내기</button>
+              <button class="btn" type="button" data-action="import-data">JSON 가져오기</button>
+              <button class="btn btn-danger" type="button" data-action="reset-data">초기화</button>
+            </div>
+            <input type="file" id="import-file" accept="application/json,.json" hidden />
+            <p class="hint">내보낸 JSON에는 프로젝트·작업·활동·문서 캐시가 들어 있습니다. API 키·토큰은 포함되지 않습니다.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>이 앱에 대해</h2></div>
+          <div class="card-body stack" style="gap:10px">
+            <p class="small">AI OFFICE v1.0 MVP — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). GitHub Pages에 그대로 올릴 수 있습니다.</p>
+            <div class="kv">
+              <dt>파일</dt><dd class="mono small">index.html · styles.css · js/data.js · js/planner.js · js/workflow.js · js/github.js · js/app.js</dd>
+              <dt>워크플로</dt><dd>9단계 · 선택 단계 1개(모션)</dd>
+              <dt>QA</dt><dd>15항목 + PASS/FAIL/WARNING + 이슈 루프</dd>
+            </div>
+            <div class="notice"><span class="n-icon">ℹ️</span><div>MANUAL 멤버는 API로 호출하지 않습니다. 이 앱은 "AI를 대신 실행"하는 대신 "AI 사이의 핸드오프를 정확히 넘기는" 도구입니다.</div></div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+const GH_API_LABEL = 'https://api.github.com';
+
+/* ── Modal ───────────────────────────────────────────────────────────────── */
+
+function openModal({ title, body, footer = '', wide = false, onMount }) {
+  const root = document.getElementById('modal-root');
+  root.innerHTML = `
+    <div class="modal-backdrop" data-action="close-modal">
+      <div class="modal ${wide ? 'modal-wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+        <div class="modal-head">
+          <h3>${esc(title)}</h3>
+          <button class="icon-btn" type="button" data-action="close-modal" aria-label="닫기">✕</button>
+        </div>
+        <div class="modal-body">${body}</div>
+        ${footer ? `<div class="modal-foot">${footer}</div>` : ''}
+      </div>
+    </div>`;
+  if (typeof onMount === 'function') onMount(root);
+  const first = root.querySelector('input, textarea, select, button');
+  if (first) setTimeout(() => first.focus(), 30);
+}
+
+function closeModal() {
+  const root = document.getElementById('modal-root');
+  if (root) root.innerHTML = '';
+}
+
+function confirmModal({ title, message, confirmLabel = '확인', danger = false, action, dataset = {} }) {
+  const attrs = Object.entries(dataset)
+    .map(([k, v]) => `data-${k}="${esc(v)}"`)
+    .join(' ');
+  openModal({
+    title,
+    body: `<div class="notice ${danger ? 'err' : ''}"><span class="n-icon">${danger ? '⚠️' : 'ℹ️'}</span><div>${esc(message)}</div></div>`,
+    footer: `<button class="btn" type="button" data-action="close-modal">취소</button>
+      <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" type="button" data-action="${esc(action)}" ${attrs}>${esc(confirmLabel)}</button>`,
+  });
+}
+
+/* ── Actions ─────────────────────────────────────────────────────────────── */
+
+const actions = {
+  'toggle-theme'() {
+    state.ui.theme = state.ui.theme === 'dark' ? 'light' : 'dark';
+    save();
+    render();
+  },
+  'set-theme'(node) {
+    state.ui.theme = node.dataset.theme;
+    save();
+    render();
+  },
+  'toggle-drawer'() {
+    openDrawer(!ui.drawerOpen);
+  },
+  'close-drawer'() {
+    openDrawer(false);
+  },
+  'go'(node) {
+    go(node.dataset.path || 'dashboard');
+  },
+  'use-sample'(node) {
+    ui.commandText = node.dataset.sample || '';
+    const input = document.getElementById('command-input');
+    if (input) {
+      input.value = ui.commandText;
+      input.focus();
+    }
+  },
+  'clear-command'() {
+    ui.commandText = '';
+    const input = document.getElementById('command-input');
+    if (input) {
+      input.value = '';
+      input.focus();
+    }
+  },
+  'plan-task'() {
+    const input = document.getElementById('command-input');
+    const text = (input ? input.value : ui.commandText || '').trim();
+    ui.commandText = text;
+    if (!text) {
+      toast('요청 내용을 먼저 적어 주세요.', 'warn');
+      if (input) input.focus();
+      return;
+    }
+    try {
+      ui.plan = planTask(text, {
+        projects: state.projects,
+        team: state.team,
+        tasks: state.tasks,
+        defaultProjectId: state.settings.defaultProjectId,
+      });
+      state.plans.unshift({ ...ui.plan, tasks: undefined });
+      if (state.plans.length > 20) state.plans.length = 20;
+      save();
+      render();
+      toast('작업 계획을 만들었습니다. 내용을 확인하고 START TASK를 누르세요.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err) {
+      toast(err.message || '계획을 만들지 못했습니다.', 'err');
+    }
+  },
+  'discard-plan'() {
+    ui.plan = null;
+    render();
+  },
+  'start-task'() {
+    if (!ui.plan) return;
+    const plan = ui.plan;
+    const task = W.createTaskFromPlan(plan, state);
+    W.startTask(task, state);
+    task.branchSuggestion = `feat/${String(task.id).toLowerCase()}`;
+    task.github.branch = task.branchSuggestion;
+    task.github.history.push({ stage: 'branch', at: nowIso(), note: '제안 브랜치 (아직 생성 전)' });
+    ui.plan = null;
+    D_saveAndGo(task.id);
+  },
+  'task-filter'(node) {
+    ui.taskFilter = node.dataset.filter;
+    render();
+  },
+  'select-step'(node) {
+    ui.stepIndex[node.dataset.task] = Number(node.dataset.step);
+    render();
+  },
+  async 'copy-prompt'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    if (!task || !step) return;
+    const text = W.buildTaskCard(task, step, state);
+    const ok = await copyText(text);
+    if (!ok) {
+      toast('클립보드에 복사하지 못했습니다. 브라우저 권한을 확인하세요.', 'err');
+      return;
+    }
+    W.markCopied(task, step, state, text);
+    save();
+    render();
+    toast(`${step.name} 작업 카드를 복사했습니다 → ${roleName(step.role)}에 붙여넣으세요.`);
+  },
+  'open-paste'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    if (!task || !step) return;
+    openModal({
+      title: `${step.index}단계 ${step.name} · 결과 붙여넣기`,
+      wide: true,
+      body: `
+        <div class="notice"><span class="n-icon">📥</span><div><strong>${esc(roleName(step.role))}</strong>의 답변을 그대로 붙여넣으세요. 저장하면 이 단계가 <strong>COMPLETED</strong>가 되고, 결과가 다음 AI의 작업 카드에 자동 주입됩니다.</div></div>
+        <div class="field">
+          <label for="paste-input">결과 텍스트</label>
+          <textarea id="paste-input" class="textarea textarea-prompt" placeholder="AI가 답한 내용을 여기에 붙여넣기 (Ctrl+V)"></textarea>
+        </div>
+        <div class="hint">${esc(task.id)} · ${esc(task.title)}</div>`,
+      footer: `<button class="btn" type="button" data-action="close-modal">취소</button>
+        <button class="btn btn-primary" type="button" data-action="save-paste" data-task="${esc(task.id)}" data-step="${step.index}">결과 저장 → 다음 단계</button>`,
+    });
+  },
+  'save-paste'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    const input = document.getElementById('paste-input');
+    if (!task || !step || !input) return;
+    const text = input.value.trim();
+    if (!text) {
+      toast('붙여넣은 내용이 비어 있습니다.', 'warn');
+      return;
+    }
+    try {
+      const next = W.applyResult(task, step, text, state);
+      save();
+      closeModal();
+      render();
+      toast(next ? `${step.name} 완료 → ${next.index}단계 ${next.name} 준비됨` : '모든 단계가 끝났습니다. 작업 완료.');
+    } catch (err) {
+      toast(err.message || '저장 실패', 'err');
+    }
+  },
+  'skip-step'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    if (!task || !step) return;
+    confirmModal({
+      title: '단계 건너뛰기',
+      message: `${step.index}단계 ${step.name}을(를) SKIPPED로 넘기고 다음 단계로 갑니다. 이 결정은 활동 로그에 남습니다.`,
+      confirmLabel: '건너뛰기',
+      action: 'do-skip',
+      dataset: { task: task.id, step: step.index },
+    });
+  },
+  'do-skip'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    if (!task || !step) return;
+    W.skipStep(task, step, state);
+    save();
+    closeModal();
+    render();
+    toast(`${step.name} 단계를 건너뛰었습니다.`, 'warn');
+  },
+  'revive-step'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    if (!task || !step) return;
+    W.reviveStep(task, step, state);
+    save();
+    render();
+  },
+  'fail-step'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    if (!task || !step) return;
+    openModal({
+      title: `${step.name} · 실패 처리`,
+      body: `<div class="notice warn"><span class="n-icon">!</span><div>실패로 기록하면 작업이 BLOCKED가 됩니다. QA 이슈로 남기고 수정 작업을 만드는 흐름을 권장합니다.</div></div>
+        <div class="field"><label>사유</label><textarea class="textarea" id="fail-reason" placeholder="무엇이 막혔는지">${esc(step.failedReason || '')}</textarea></div>`,
+      footer: `<button class="btn" type="button" data-action="close-modal">취소</button>
+        <button class="btn btn-danger" type="button" data-action="do-fail" data-task="${esc(task.id)}" data-step="${step.index}">실패로 기록</button>`,
+    });
+  },
+  'do-fail'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    const ta = document.getElementById('fail-reason');
+    if (!task || !step) return;
+    W.failStep(task, step, state, ta ? ta.value.trim() : '');
+    save();
+    closeModal();
+    render();
+  },
+  'delete-task'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    confirmModal({
+      title: '작업 삭제',
+      message: `「${task.title}」(${task.id})을(를) 삭제합니다. 되돌릴 수 없으며, 먼저 JSON 백업을 권장합니다.`,
+      confirmLabel: '삭제',
+      danger: true,
+      action: 'do-delete-task',
+      dataset: { task: task.id },
+    });
+  },
+  'do-delete-task'(node) {
+    const id = node.dataset.task;
+    state.tasks = state.tasks.filter((t) => t.id !== id);
+    save();
+    closeModal();
+    go('tasks');
+    toast('작업을 삭제했습니다.', 'warn');
+  },
+  'new-project'() {
+    openModal({
+      title: '새 프로젝트',
+      body: `<div class="notice"><span class="n-icon">ℹ️</span><div>저장소는 GitHub에 먼저 만들어 두세요. 여기에는 owner/repo만 적으면 나중에 GitHub 탭에서 실제 데이터를 읽습니다.</div></div>
+        <div class="form-grid">
+          <div class="field"><label>이름</label><input class="input" id="np-name" placeholder="예: 새 프로젝트" /></div>
+          <div class="field"><label>스택</label><input class="input" id="np-stack" placeholder="예: HTML · CSS · Vanilla JS" /></div>
+          <div class="field"><label>owner</label><input class="input" id="np-owner" placeholder="narcionv-dev" /></div>
+          <div class="field"><label>repo</label><input class="input" id="np-repo" placeholder="my-repo" /></div>
+          <div class="field"><label>브랜치</label><input class="input" id="np-branch" value="main" /></div>
+          <div class="field span-2"><label>설명</label><textarea class="textarea" id="np-desc" style="min-height:60px"></textarea></div>
+          <div class="field span-2"><label>목적 (프로젝트 메모리)</label><textarea class="textarea" id="np-purpose" style="min-height:60px"></textarea></div>
+        </div>`,
+      footer: `<button class="btn" type="button" data-action="close-modal">취소</button>
+        <button class="btn btn-primary" type="button" data-action="save-project">프로젝트 추가</button>`,
+    });
+  },
+  'save-project'() {
+    const get = (id) => {
+      const el = document.getElementById(id);
+      return el ? el.value.trim() : '';
+    };
+    const name = get('np-name');
+    const repo = get('np-repo');
+    const owner = get('np-owner');
+    if (!name || !repo || !owner) {
+      toast('이름·owner·repo는 필수입니다.', 'warn');
+      return;
+    }
+    const id = `${repo}`.toLowerCase().replace(/[^a-z0-9-_]+/g, '-');
+    if (state.projects.some((p) => p.id === id)) {
+      toast('같은 id의 프로젝트가 이미 있습니다.', 'warn');
+      return;
+    }
+    state.projects.push({
+      id,
+      name,
+      owner,
+      repo,
+      branch: get('np-branch') || 'main',
+      stack: get('np-stack') || '미지정',
+      description: get('np-desc') || '',
+      pagesUrl: '',
+      memory: {
+        purpose: get('np-purpose') || '',
+        keyPaths: [],
+        rules: [],
+        doNot: [],
+        design: [],
+        current: '',
+      },
+      docPaths: [],
+      seed: false,
+      createdAt: nowIso(),
+    });
+    save();
+    closeModal();
+    render();
+    toast(`프로젝트 「${name}」을(를) 추가했습니다.`);
+  },
+  'open-memory'(node) {
+    projectMemoryModal(node.dataset.project);
+  },
+  'save-memory'(node) {
+    const p = projectById(state, node.dataset.project);
+    if (!p) return;
+    const read = (key) => {
+      const el = document.querySelector(`[data-mem="${key}"]`);
+      return el ? el.value : '';
+    };
+    const lines = (v) => v.split('\n').map((s) => s.trim()).filter(Boolean);
+    p.memory = {
+      ...p.memory,
+      purpose: read('purpose').trim(),
+      current: read('current').trim(),
+      rules: lines(read('rules')),
+      doNot: lines(read('doNot')),
+      design: lines(read('design')),
+    };
+    save();
+    closeModal();
+    render();
+    toast('프로젝트 메모리를 저장했습니다. 다음 작업 카드부터 반영됩니다.');
+  },
+  'gh-open-project'(node) {
+    ui.ghProjectId = node.dataset.project;
+    state.ui.ghProjectId = ui.ghProjectId;
+    save();
+    ui.ghTab = 'docs';
+    go('github');
+  },
+  'edit-member'(node) {
+    memberModal(node.dataset.member);
+  },
+  'save-member'(node) {
+    const m = memberById(state, node.dataset.member);
+    if (!m) return;
+    const val = (key) => {
+      const el = document.querySelector(`[data-mf="${key}"]`);
+      return el ? el.value : '';
+    };
+    m.name = val('name').trim() || m.name;
+    m.provider = val('provider').trim();
+    m.roles = val('roles')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    m.connectionType = val('connectionType');
+    m.model = val('model').trim();
+    m.endpoint = val('endpoint').trim();
+    m.instructions = val('instructions').trim();
+    const enabled = document.querySelector('[data-mf="enabled"]');
+    m.enabled = enabled ? enabled.checked : m.enabled;
+    m.initials = m.name.slice(0, 3).toUpperCase();
+    if (m.connectionType === 'MANUAL') {
+      m.apiStatus = API_STATUS.NOT_CONNECTED;
+      try {
+        sessionStorage.removeItem(`ai_office_key_${m.id}`);
+      } catch (err) {
+        /* ignore */
+      }
+    } else if (!m.endpoint) {
+      m.apiStatus = API_STATUS.UNKNOWN;
+    }
+    const keyInput = document.querySelector('[data-mf="apikey"]');
+    if (keyInput) {
+      const v = keyInput.value.trim();
+      try {
+        if (v) sessionStorage.setItem(`ai_office_key_${m.id}`, v);
+        else if (v === '') sessionStorage.removeItem(`ai_office_key_${m.id}`);
+      } catch (err) {
+        toast('sessionStorage에 저장하지 못했습니다.', 'err');
+      }
+    }
+    save();
+    closeModal();
+    render();
+    toast(`${m.name} 설정을 저장했습니다.`);
+  },
+  'toggle-member'(node) {
+    const m = memberById(state, node.dataset.member);
+    if (!m) return;
+    m.enabled = !m.enabled;
+    save();
+    render();
+    toast(`${m.name} ${m.enabled ? '사용' : '중지'}`);
+  },
+  async 'test-member'(node) {
+    const m = memberById(state, node.dataset.member);
+    if (!m) return;
+    if (m.id === 'github') {
+      await testGitHub(true);
+      return;
+    }
+    if (!m.endpoint) {
+      toast(`${m.name}은(는) 엔드포인트가 없습니다. 설정에서 주소를 먼저 넣으세요.`, 'warn');
+      return;
+    }
+    toast(`${m.name} 엔드포인트 확인은 아직 자동화되어 있지 않습니다.`, 'warn');
+  },
+  'qa-set'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    W.qaSetItem(task, node.dataset.key, node.dataset.status);
+    save();
+    render();
+  },
+  'qa-verdict'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    const noteEl = document.querySelector(`[data-input="qa-verdict-note"][data-task="${task.id}"]`);
+    W.qaSetVerdict(task, node.dataset.verdict, noteEl ? noteEl.value : '', state);
+    save();
+    render();
+    toast(`QA 판정 ${node.dataset.verdict}로 기록했습니다.`);
+  },
+  'add-issue'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    const val = (id) => {
+      const el = document.getElementById(id);
+      return el ? el.value.trim() : '';
+    };
+    const problem = val('iss-problem');
+    if (!problem) {
+      toast('Problem(제목)을 적어 주세요.', 'warn');
+      return;
+    }
+    W.addIssue(task, {
+      problem,
+      severity: val('iss-severity') || 'MEDIUM',
+      file: val('iss-file'),
+      description: val('iss-desc'),
+      suggestedFix: val('iss-fix'),
+    });
+    save();
+    render();
+    toast('이슈를 기록했습니다.');
+  },
+  'del-issue'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    W.removeIssue(task, node.dataset.issue);
+    save();
+    render();
+  },
+  'create-fix'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    const qa = W.qaEnsure(task);
+    const checked = Array.from(document.querySelectorAll('[data-issue-check]:checked')).map(
+      (n) => n.dataset.issueCheck,
+    );
+    if (!qa.issues.length) {
+      toast('먼저 이슈를 기록하세요.', 'warn');
+      return;
+    }
+    if (!checked.length) {
+      toast('수정할 이슈를 선택하세요.', 'warn');
+      return;
+    }
+    const fix = W.createFixTask(task, state, checked);
+    save();
+    go(`tasks/${fix.id}`);
+    toast(`수정 작업 ${fix.id}를 만들었습니다.`);
+  },
+  'qa-open-task'(node) {
+    ui.qaTaskId = node.dataset.task;
+    state.ui.qaTaskId = ui.qaTaskId;
+    save();
+    go('qa');
+  },
+  'gh-advance'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    const next = W.nextGithubStage(task);
+    if (!next) {
+      toast('마지막 단계(Release)입니다.', 'warn');
+      return;
+    }
+    W.setGithubStage(task, next.key, state);
+    save();
+    render();
+    toast(`GitHub 워크플로 → ${next.name}`);
+  },
+  'gh-record'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    openModal({
+      title: 'GitHub 기록 추가',
+      body: `<div class="notice"><span class="n-icon">📌</span><div>실제로 GitHub에서 만든 것을 기록합니다. 여기 적는 값은 추적용 메타데이터입니다.</div></div>
+        <div class="form-grid">
+          <div class="field"><label>단계</label><select class="select" id="ghr-stage">${GITHUB_STAGES.map((s) => `<option value="${esc(s.key)}" ${s.key === task.github.stage ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
+          <div class="field"><label>브랜치</label><input class="input mono" id="ghr-branch" value="${esc(task.github.branch || '')}" /></div>
+          <div class="field"><label>커밋 해시</label><input class="input mono" id="ghr-commit" value="${esc(task.github.commit || '')}" /></div>
+          <div class="field"><label>PR 번호</label><input class="input" id="ghr-pr" value="${esc(task.github.pr || '')}" /></div>
+        </div>`,
+      footer: `<button class="btn" type="button" data-action="close-modal">취소</button>
+        <button class="btn btn-primary" type="button" data-action="do-gh-record" data-task="${esc(task.id)}">기록</button>`,
+    });
+  },
+  'do-gh-record'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    const val = (id) => {
+      const el = document.getElementById(id);
+      return el ? el.value.trim() : '';
+    };
+    W.setGithubStage(task, val('ghr-stage'), state, {
+      branch: val('ghr-branch') || task.github.branch,
+      commit: val('ghr-commit') || task.github.commit,
+      pr: val('ghr-pr') ? Number(val('ghr-pr')) : task.github.pr,
+    });
+    save();
+    closeModal();
+    render();
+    toast('GitHub 단계를 기록했습니다.');
+  },
+  'gh-tab'(node) {
+    ui.ghTab = node.dataset.tab;
+    render();
+  },
+  'gh-load'(node) {
+    loadRepo(node.dataset.project, { force: true });
+  },
+  async 'gh-doc'(node) {
+    await openDoc(node.dataset.project, node.dataset.path);
+  },
+  async 'doc-copy'() {
+    if (!ui.doc) return;
+    const ok = await copyText(ui.doc.draft);
+    toast(ok ? '문서를 클립보드에 복사했습니다.' : '복사 실패', ok ? 'ok' : 'err');
+  },
+  'doc-save-local'() {
+    if (!ui.doc) return;
+    const { projectId, path, draft, sha } = ui.doc;
+    state.docs[projectId] = state.docs[projectId] || {};
+    state.docs[projectId][path] = { content: draft, sha: sha || (state.docs[projectId][path] || {}).sha || '', fetchedAt: nowIso() };
+    save();
+    render();
+    toast('브라우저에 저장했습니다 (GitHub에는 아직 반영 전).');
+  },
+  'doc-download'() {
+    if (!ui.doc) return;
+    const name = ui.doc.path.split('/').pop();
+    const blob = new Blob([ui.doc.draft], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    toast(`${name} 다운로드 시작`);
+  },
+  'doc-push'() {
+    if (!ui.doc) return;
+    if (!GH.hasToken()) {
+      toast('PAT가 필요합니다. 설정에서 넣어 주세요.', 'err');
+      return;
+    }
+    const { path, draft } = ui.doc;
+    confirmModal({
+      title: 'GitHub에 반영',
+      message: `${path} 파일을 실제 저장소에 커밋합니다. 커밋 메시지: "docs(${path}): update from AI OFFICE". 되돌리려면 GitHub에서 revert 해야 합니다.`,
+      confirmLabel: '커밋 만들기',
+      action: 'do-doc-push',
+      dataset: { path },
+    });
+  },
+  async 'do-doc-push'(node) {
+    const doc = ui.doc;
+    if (!doc) return;
+    const p = projectById(state, doc.projectId);
+    if (!p) return;
+    const sha = (state.docs[doc.projectId] && state.docs[doc.projectId][doc.path] && state.docs[doc.projectId][doc.path].sha) || doc.sha;
+    closeModal();
+    try {
+      const res = await GH.putFile(p.owner, p.repo, doc.path, doc.draft, `docs(${doc.path}): update from AI OFFICE`, sha);
+      state.docs[doc.projectId][doc.path] = { content: doc.draft, sha: res.sha, fetchedAt: nowIso() };
+      ui.doc = { ...doc, sha: res.sha };
+      save();
+      render();
+      toast(`커밋 생성됨 ${String(res.commit).slice(0, 7)} — ${doc.path}`);
+    } catch (err) {
+      toast(err.message || 'GitHub 반영 실패', 'err');
+    }
+  },
+  async 'save-token'() {
+    const input = document.getElementById('gh-token');
+    const v = input ? input.value.trim() : '';
+    if (!v) {
+      toast('토큰을 입력하세요.', 'warn');
+      return;
+    }
+    if (!/^(gh[pousr]_|github_pat_)/.test(v) && v.length < 20) {
+      toast('PAT 형식이 아닌 것 같습니다. 그래도 세션에만 저장합니다.', 'warn');
+    }
+    GH.setToken(v);
+    if (input) input.value = '';
+    await testGitHub(true);
+    render();
+    toast('토큰을 sessionStorage에 저장했습니다. 탭을 닫으면 삭제됩니다.');
+  },
+  async 'test-gh'() {
+    await testGitHub(true);
+    render();
+  },
+  'clear-token'() {
+    GH.setToken('');
+    toast('저장된 토큰을 지웠습니다.', 'warn');
+    render();
+  },
+  'save-member-key'(node) {
+    const id = node.dataset.member;
+    const input = document.querySelector(`[data-input="member-key"][data-member="${id}"]`);
+    const v = input ? input.value.trim() : '';
+    if (!v) {
+      toast('키를 입력하세요.', 'warn');
+      return;
+    }
+    try {
+      sessionStorage.setItem(`ai_office_key_${id}`, v);
+      if (input) input.value = '';
+      render();
+      toast('sessionStorage에 저장했습니다.');
+    } catch (err) {
+      toast('저장 실패', 'err');
+    }
+  },
+  'clear-member-key'(node) {
+    try {
+      sessionStorage.removeItem(`ai_office_key_${node.dataset.member}`);
+    } catch (err) {
+      /* ignore */
+    }
+    render();
+  },
+  'mark-read'(node) {
+    const n = state.notifications.find((x) => x.id === node.dataset.id);
+    if (n) n.read = true;
+    save();
+    render();
+  },
+  'mark-all-read'() {
+    state.notifications.forEach((n) => {
+      n.read = true;
+    });
+    save();
+    render();
+  },
+  'export-data'() {
+    const blob = new Blob([exportState(state)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ai-office-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    toast('JSON 백업 파일을 만들었습니다.');
+  },
+  'import-data'() {
+    const file = document.getElementById('import-file');
+    if (file) file.click();
+  },
+  'reset-data'() {
+    confirmModal({
+      title: '모든 데이터 초기화',
+      message: '프로젝트·작업·활동·문서 캐시가 모두 지워지고 기본 예시 상태로 돌아갑니다. 먼저 JSON으로 백업하는 것을 권장합니다.',
+      confirmLabel: '초기화',
+      danger: true,
+      action: 'do-reset',
+    });
+  },
+  'do-reset'() {
+    state = resetState();
+    ui.plan = null;
+    ui.gh = {};
+    ui.doc = null;
+    ui.stepIndex = {};
+    ui.taskFilter = 'ALL';
+    save();
+    closeModal();
+    go('dashboard');
+    render();
+    toast('초기 상태로 되돌렸습니다.', 'warn');
+  },
+  'close-modal'() {
+    closeModal();
+  },
+};
+
+function D_saveAndGo(taskId) {
+  save();
+  go(`tasks/${taskId}`);
+  toast('작업을 시작했습니다. 1단계 작업 카드를 복사하세요.');
+}
+
+/* ── Drawer ──────────────────────────────────────────────────────────────── */
+
+function openDrawer(open) {
+  ui.drawerOpen = open;
+  const drawer = document.getElementById('drawer');
+  if (drawer) drawer.hidden = !open;
+  const btn = document.querySelector('.menu-btn');
+  if (btn) btn.setAttribute('aria-expanded', String(open));
+}
+
+/* ── GitHub data loading ─────────────────────────────────────────────────── */
+
+async function loadRepo(projectId, { force = false } = {}) {
+  const p = projectById(state, projectId);
+  if (!p) return;
+  const prev = ui.gh[projectId] || {};
+  if (prev.loading) return;
+  if (prev.data && !force) return;
+  ui.gh[projectId] = { ...prev, loading: true, error: null, hint: '' };
+  if (routeParts()[0] === 'github' && ui.ghProjectId === projectId) render();
+
+  const data = { info: null, branches: [], commits: [], issues: [], pulls: [], releases: [], runs: [], docs: [], rate: null, errors: [] };
+  const step = async (label, fn, fallback) => {
+    try {
+      return await fn();
+    } catch (err) {
+      data.errors.push(`${label}: ${err.message}${err.hint ? ` (${err.hint})` : ''}`);
+      return fallback;
+    }
+  };
+
+  try {
+    data.info = await GH.repoInfo(p.owner, p.repo);
+  } catch (err) {
+    ui.gh[projectId] = { loading: false, error: err.message, hint: err.hint || '', data: null };
+    if (routeParts()[0] === 'github') render();
+    return;
+  }
+  data.rate = await step('rate_limit', () => GH.rateLimit(), null);
+  data.branches = await step('branches', () => GH.branches(p.owner, p.repo), []);
+  data.commits = await step('commits', () => GH.commits(p.owner, p.repo), []);
+  data.issues = await step('issues', () => GH.issues(p.owner, p.repo), []);
+  data.pulls = await step('pulls', () => GH.pulls(p.owner, p.repo), []);
+  data.releases = await step('releases', () => GH.releases(p.owner, p.repo), []);
+  data.runs = await step('actions', () => GH.actionsRuns(p.owner, p.repo), []);
+  data.docs = await step('docs', () => GH.listDir(p.owner, p.repo, 'AI', p.branch), []);
+
+  ui.gh[projectId] = { loading: false, error: null, data, at: Date.now() };
+
+  const ghMember = memberById(state, 'github');
+  if (ghMember && data.info) {
+    ghMember.apiStatus = API_STATUS.CONNECTED;
+    if (data.rate) state.meta.githubRateLimit = { remaining: data.rate.remaining, limit: data.rate.limit, at: Date.now() };
+    save();
+  }
+  if (routeParts()[0] === 'github') render();
+}
+
+async function openDoc(projectId, path) {
+  const p = projectById(state, projectId);
+  if (!p) return;
+  const cached = state.docs[projectId] && state.docs[projectId][path];
+  ui.doc = { projectId, path, draft: cached ? cached.content : '', sha: cached ? cached.sha : '', loading: !cached, fetchedAt: cached ? cached.fetchedAt : null };
+  render();
+  if (cached) return;
+  try {
+    const { content, sha } = await GH.readFile(p.owner, p.repo, path, p.branch);
+    state.docs[projectId] = state.docs[projectId] || {};
+    state.docs[projectId][path] = { content, sha, fetchedAt: nowIso() };
+    save();
+    ui.doc = { projectId, path, draft: content, sha, loading: false, fetchedAt: nowIso() };
+  } catch (err) {
+    ui.doc = { projectId, path, loading: false, error: err.message, hint: err.hint || '' };
+  }
+  if (routeParts()[0] === 'github') render();
+}
+
+async function testGitHub(notifyUser = false) {
+  const ghMember = memberById(state, 'github');
+  try {
+    const rl = await GH.rateLimit();
+    state.meta.githubRateLimit = { remaining: rl.remaining, limit: rl.limit, at: Date.now() };
+    if (ghMember) ghMember.apiStatus = API_STATUS.CONNECTED;
+    save();
+    updateChrome();
+    if (notifyUser) toast(`GitHub API 연결됨 · 잔여 ${rl.remaining}/${rl.limit}${GH.hasToken() ? ' (토큰 사용)' : ''}`);
+    return true;
+  } catch (err) {
+    if (ghMember) ghMember.apiStatus = API_STATUS.ERROR;
+    save();
+    updateChrome();
+    if (notifyUser) toast(`GitHub 연결 실패: ${err.message}`, 'err');
+    return false;
+  }
+}
+
+/* ── Event delegation ────────────────────────────────────────────────────── */
+
+document.addEventListener('click', (ev) => {
+  const target = ev.target.closest('[data-action]');
+  if (!target) return;
+
+  // clicking the backdrop itself closes the modal; clicks inside do nothing
+  if (target.dataset.action === 'close-modal' && target.classList.contains('modal-backdrop')) {
+    if (ev.target !== target) return;
+  }
+  if (target.dataset.action === 'close-drawer' && target.classList.contains('drawer-backdrop')) {
+    if (ev.target !== target) return;
+  }
+
+  const fn = actions[target.dataset.action];
+  if (!fn) return;
+  ev.preventDefault();
+  try {
+    const out = fn(target, ev);
+    if (out && typeof out.catch === 'function') {
+      out.catch((err) => {
+        console.error('[AI OFFICE] action error', target.dataset.action, err);
+        toast(err && err.message ? err.message : '작업 처리 중 오류가 발생했습니다.', 'err');
+      });
+    }
+  } catch (err) {
+    console.error('[AI OFFICE] action error', target.dataset.action, err);
+    toast(err && err.message ? err.message : '작업 처리 중 오류가 발생했습니다.', 'err');
+  }
+});
+
+document.addEventListener('input', (ev) => {
+  const t = ev.target;
+  if (!t || !t.dataset) return;
+  if (t.dataset.input === 'command') {
+    ui.commandText = t.value;
+    return;
+  }
+  if (t.dataset.input === 'plan-title' && ui.plan) {
+    ui.plan.title = t.value;
+    return;
+  }
+  if (t.dataset.input === 'plan-goal' && ui.plan) {
+    ui.plan.goal = t.value;
+    return;
+  }
+  if (t.dataset.input === 'qa-note') {
+    const task = taskById(state, t.dataset.task);
+    if (task) {
+      W.qaSetItem(task, t.dataset.key, (task.qa.checklist.find((c) => c.key === t.dataset.key) || {}).status || 'PENDING', t.value);
+      save();
+    }
+    const row = t.closest('.check-row');
+    if (row) row.dataset.note = t.value;
+    return;
+  }
+  if (t.dataset.input === 'doc-draft' && ui.doc) {
+    ui.doc.draft = t.value;
+    return;
+  }
+  if (t.dataset.input === 'qa-verdict-note') {
+    const task = taskById(state, t.dataset.task);
+    if (task) {
+      W.qaEnsure(task).verdictNote = t.value;
+      save();
+    }
+  }
+});
+
+document.addEventListener('change', (ev) => {
+  const t = ev.target;
+  if (!t || !t.dataset) return;
+  if (t.id === 'import-file' && t.files && t.files[0]) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const next = importState(String(reader.result));
+        state = next;
+        save();
+        ui.plan = null;
+        ui.gh = {};
+        ui.doc = null;
+        render();
+        toast('백업을 가져왔습니다.');
+      } catch (err) {
+        toast(err.message || '가져오기 실패', 'err');
+      }
+    };
+    reader.readAsText(t.files[0]);
+    return;
+  }
+  if (t.dataset.change === 'plan-project' && ui.plan) {
+    ui.plan.projectId = t.value;
+    const p = projectById(state, t.value);
+    ui.plan.projectName = p ? p.name : '';
+    render();
+    return;
+  }
+  if (t.dataset.change === 'plan-priority' && ui.plan) {
+    ui.plan.priority = t.value;
+    render();
+    return;
+  }
+  if (t.dataset.change === 'qa-task') {
+    ui.qaTaskId = t.value;
+    state.ui.qaTaskId = t.value;
+    save();
+    render();
+    return;
+  }
+  if (t.dataset.change === 'gh-project') {
+    ui.ghProjectId = t.value;
+    state.ui.ghProjectId = t.value;
+    ui.doc = null;
+    save();
+    render();
+    return;
+  }
+  if (t.dataset.change === 'default-project') {
+    state.settings.defaultProjectId = t.value;
+    save();
+    toast('기본 프로젝트를 변경했습니다.');
+  }
+});
+
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') {
+    closeModal();
+    if (ui.drawerOpen) openDrawer(false);
+  }
+  if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') {
+    const t = ev.target;
+    if (t && t.id === 'command-input') {
+      ev.preventDefault();
+      actions['plan-task']();
+    }
+  }
+});
+
+window.addEventListener('hashchange', () => {
+  ui.plan = ui.plan; // keep draft across navigation
+  render();
+});
+
+/* ── Boot ────────────────────────────────────────────────────────────────── */
+
+function boot() {
+  if (!location.hash) location.hash = '#/dashboard';
+  applyTheme();
+  render();
+  testGitHub(false);
+}
+
+boot();
+
+// expose a tiny debug surface for automated verification (read-only helpers)
+window.AIOffice = {
+  getState: () => state,
+  route: currentRoute,
+  card: (taskId, stepIndex) => {
+    const t = taskById(state, taskId);
+    const s = t && t.steps.find((x) => x.index === stepIndex);
+    return t && s ? W.buildTaskCard(t, s, state) : '';
+  },
+  plan: (text) => planTask(text, { projects: state.projects, team: state.team, tasks: state.tasks }),
+  version: '1.0.0',
+};

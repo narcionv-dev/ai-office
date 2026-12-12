@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <title>AI OFFICE — AI 프로젝트 오케스트레이션</title>
+    <meta
+      name="description"
+      content="AI OFFICE — 여러 AI(ChatGPT · Muse · Pickle · Kling · GitHub)를 역할별로 연결해 기획·디자인·개발·QA·배포를 한 흐름으로 관리하는 웹 기반 프로젝트 오케스트레이션 플랫폼."
+    />
+    <link rel="stylesheet" href="styles.css" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%234f46e5'/%3E%3Cpath d='M18 44 32 18l14 26H18z' fill='%23fff' opacity='.92'/%3E%3Crect x='18' y='48' width='28' height='4' rx='2' fill='%23fff' opacity='.7'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <a class="skip-link" href="#view">본문으로 건너뛰기</a>
+
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="topbar-inner">
+          <a class="brand" href="#/dashboard" aria-label="AI OFFICE 홈">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 32 32" width="26" height="26">
+                <rect x="1" y="1" width="30" height="30" rx="8" fill="currentColor" opacity="0.16" />
+                <path d="M9 23 16 8l7 15H9z" fill="currentColor" />
+                <rect x="9.5" y="25" width="13" height="2.2" rx="1.1" fill="currentColor" opacity="0.75" />
+              </svg>
+            </span>
+            <span class="brand-text">
+              <strong>AI OFFICE</strong>
+              <small>AI 프로젝트 오케스트레이션</small>
+            </span>
+          </a>
+
+          <div class="topbar-actions">
+            <span class="conn-chip" id="gh-conn-chip" title="GitHub 연결 상태">
+              <span class="dot"></span><span class="conn-text">GitHub</span>
+            </span>
+            <button class="icon-btn" type="button" data-action="toggle-theme" aria-label="테마 전환" title="라이트/다크 전환">
+              <span class="theme-icon" data-theme-icon>◐</span>
+            </button>
+            <a class="icon-btn bell" href="#/notifications" aria-label="알림" id="bell-btn">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                <path
+                  d="M12 3a5 5 0 0 0-5 5v3.2c0 .8-.3 1.6-.9 2.2L5 15h14l-1.1-1.6a3.4 3.4 0 0 1-.9-2.2V8a5 5 0 0 0-5-5Zm0 18a2.6 2.6 0 0 0 2.5-2h-5A2.6 2.6 0 0 0 12 21Z"
+                  fill="currentColor"
+                />
+              </svg>
+              <span class="badge-dot" id="bell-badge" hidden></span>
+            </a>
+            <button class="icon-btn menu-btn" type="button" data-action="toggle-drawer" aria-label="메뉴 열기" aria-expanded="false">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <nav class="nav" id="main-nav" aria-label="주 메뉴">
+          <a class="nav-item" href="#/dashboard" data-route="dashboard">대시보드</a>
+          <a class="nav-item" href="#/command" data-route="command">커맨드 센터</a>
+          <span class="nav-sep" aria-hidden="true"></span>
+          <a class="nav-item" href="#/projects" data-route="projects">프로젝트</a>
+          <a class="nav-item" href="#/tasks" data-route="tasks">작업·파이프라인</a>
+          <span class="nav-sep" aria-hidden="true"></span>
+          <a class="nav-item" href="#/team" data-route="team">AI 팀</a>
+          <a class="nav-item" href="#/qa" data-route="qa">QA</a>
+          <a class="nav-item" href="#/github" data-route="github">GitHub·문서</a>
+          <span class="nav-sep" aria-hidden="true"></span>
+          <a class="nav-item" href="#/activity" data-route="activity">활동 로그</a>
+          <a class="nav-item" href="#/notifications" data-route="notifications">알림</a>
+          <a class="nav-item" href="#/settings" data-route="settings">설정</a>
+        </nav>
+      </header>
+
+      <main id="view" class="view" tabindex="-1">
+        <div class="boot">
+          <div class="boot-mark">▰</div>
+          <p>AI OFFICE를 불러오는 중…</p>
+        </div>
+      </main>
+
+      <footer class="footer">
+        <div class="footer-inner">
+          <span>AI OFFICE · v1.0 MVP</span>
+          <span class="muted">무빌드 정적 웹앱 · 데이터는 이 브라우저(localStorage)에만 저장됩니다</span>
+          <span class="muted">API 키·토큰은 sessionStorage에만 · 탭을 닫으면 삭제</span>
+        </div>
+      </footer>
+    </div>
+
+    <div class="drawer" id="drawer" hidden>
+      <div class="drawer-backdrop" data-action="close-drawer"></div>
+      <aside class="drawer-panel" role="dialog" aria-label="메뉴" aria-modal="true">
+        <div class="drawer-head">
+          <strong>메뉴</strong>
+          <button class="icon-btn" type="button" data-action="close-drawer" aria-label="닫기">✕</button>
+        </div>
+        <nav class="drawer-nav" aria-label="모바일 메뉴">
+          <a class="drawer-item" href="#/dashboard" data-route="dashboard">대시보드 <span>Dashboard</span></a>
+          <a class="drawer-item" href="#/command" data-route="command">커맨드 센터 <span>Command Center</span></a>
+          <a class="drawer-item" href="#/projects" data-route="projects">프로젝트 <span>Projects</span></a>
+          <a class="drawer-item" href="#/tasks" data-route="tasks">작업·파이프라인 <span>Tasks</span></a>
+          <a class="drawer-item" href="#/team" data-route="team">AI 팀·커넥터 <span>AI Team</span></a>
+          <a class="drawer-item" href="#/qa" data-route="qa">QA 시스템 <span>QA</span></a>
+          <a class="drawer-item" href="#/github" data-route="github">GitHub·문서 <span>GitHub</span></a>
+          <a class="drawer-item" href="#/activity" data-route="activity">활동 로그 <span>Activity Log</span></a>
+          <a class="drawer-item" href="#/notifications" data-route="notifications">알림 <span>Notifications</span></a>
+          <a class="drawer-item" href="#/settings" data-route="settings">설정 <span>Settings</span></a>
+        </nav>
+      </aside>
+    </div>
+
+    <div id="modal-root"></div>
+    <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="true"></div>
+
+    <noscript>
+      <p style="padding: 24px; font-family: sans-serif">AI OFFICE는 JavaScript가 필요합니다.</p>
+    </noscript>
+
+    <script type="module" src="js/app.js"></script>
+  </body>
+</html>

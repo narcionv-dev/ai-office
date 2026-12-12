@@ -31,7 +31,7 @@ GitHub Pages에 올릴 때는 저장소 루트에 이 폴더 내용을 그대로
 | `#/command` | 커맨드 센터 | 자연어 요청 → 9단계 작업 계획 → START TASK |
 | `#/projects` | 프로젝트 | 4개 시드 프로젝트, 프로젝트 메모리(목적·규칙·금지·경로), 새 프로젝트 |
 | `#/tasks` | 작업·파이프라인 | 작업 목록·필터, 작업 상세(9단계 스텝퍼, AI Task Card, GitHub 트래커, QA 요약) |
-| `#/team` | AI 팀·커넥터 | 6명 커넥터 구조 편집(MANUAL/API/MCP/WEBHOOK, 상태, endpoint, model, 지시문) |
+| `#/team` | AI 팀·커넥터 | + AI 멤버 추가(프리셋·이름만 입력), 6명 기본 커넥터 구성 편집(MANUAL/API/MCP/WEBHOOK, 상태, endpoint, model, 지시문, 바로가기 링크) |
 | `#/qa` | QA 시스템 | 15항목 체크리스트, PASS/FAIL/WARNING 판정, 이슈 로거, Create Fix Task |
 | `#/github` | GitHub·문서 | 실제 저장소 개요·브랜치·커밋·PR·이슈·릴리스·Actions, `AI/*.md` 뷰어/에디터 |
 | `#/activity` | 활동 로그 | 유형별 필터 타임라인 |
@@ -68,7 +68,10 @@ work/ai-office/
   connectionType: 'MANUAL' | 'API' | 'MCP' | 'WEBHOOK',
   apiStatus: 'NOT_CONNECTED' | 'CONNECTED' | 'ERROR' | 'UNKNOWN',
   enabled, endpoint, model, instructions,
-  accent, initials
+  webUrl,          // 이 AI의 웹 앱 (https만 저장·렌더링) — [AI 열기 ↗]
+  accent, initials,
+  custom,          // 사용자가 추가한 멤버면 true (삭제 가능)
+  addedFrom: 'manual' | 'command',
 }
 ```
 
@@ -86,6 +89,24 @@ work/ai-office/
 **MANUAL 멤버는 API로 호출하지 않습니다.** AI OFFICE는 작업 카드를 만들어 복사하게 하고,
 사용자가 붙여넣은 결과를 회수해 다음 AI의 카드에 넣습니다. API 키 입력칸은
 `sessionStorage`에만 저장되며 MANUAL 멤버에게는 나타나지 않습니다.
+
+### 새 AI 멤버 추가 (프리셋 · 이름 감지)
+
+`+ AI 멤버 추가` 모달에서 바로 추가합니다.
+
+- **프리셋**: `Claude`(Anthropic, https://claude.ai) · `Gemini`(Google, https://gemini.google.com) ·
+  `Grok`(xAI, https://grok.com) · `Perplexity`(https://www.perplexity.ai) · `Cursor`(https://www.cursor.com) ·
+  `까바 피클`(Pickle, @kkaba1) · `직접 입력` — 누르면 이름·Provider·역할·모델·지시문·색·링크가 채워집니다.
+  프리셋은 모두 `MANUAL`로 추가되어 호출을 가장하지 않습니다.
+- **이름만 입력 + Enter**로도 즉시 추가됩니다(기본 역할 PLANNER).
+- **바로가기 링크(webUrl)** 는 `http://` / `https://`만 저장·렌더링하며 `javascript:` 같은 값은 버립니다.
+- 추가한 AI는 작업 상세의 **담당 AI**에서 바로 고를 수 있고, `커넥터 설정`에서 고치거나 `삭제`할 수 있습니다.
+  삭제 시 그 AI가 맡던 단계는 다른 사용 중 멤버에게 넘어가고, 작업 기록·붙여넣은 결과는 그대로 남습니다.
+- **커맨드 센터 이름 감지**: "Claude로 UX 검토하고 Gemini로 카피 다듬어줘"처럼 팀에 없는 AI 이름을 불러 지시하면
+  `[PLAN TASK]`가 이름과 단계를 감지해 계획 카드에 표시하고, `[START TASK]` 때 그 AI를 `MANUAL` 멤버로 자동 등록해
+  해당 단계 담당으로 배정합니다(이미 팀에 있으면 중복 추가 없이 배정만).
+- `[AI 열기 ↗]` — 담당 AI의 `webUrl`을 새 탭으로 엽니다(작업 카드·대시보드·AI 팀 카드).
+  `[복사 후 열기 ↗]` — 작업 카드를 클립보드에 넣고 같은 탭 동작으로 AI를 엽니다.
 
 ### 프로젝트
 
@@ -193,6 +214,8 @@ AI OFFICE가 대신 만들어 주지 않습니다.
 **구현됨 (MVP)**
 
 - 10개 화면(대시보드·커맨드 센터·프로젝트·작업·AI 팀·QA·GitHub·활동·알림·설정) + 작업 상세, 라우팅, 라이트/다크, 모바일 드로어
+- **AI 멤버 추가/편집/삭제**: 원클릭 프리셋, 이름만 입력, 이니셜·색 자동 제안, webUrl 검증, 담당 AI 변경
+- **커맨드 센터 AI 이름 감지**: 불린 AI를 찾아 MANUAL 멤버로 등록하고 단계에 배정
 - 자연어 계획 생성(프로젝트·의도·우선순위·요구사항·범위 파일·9단계)
 - 파이프라인 상태 머신, 카드 복사/결과 회수/이전 결과 주입/건너뛰기/실패 처리
 - QA 15항목 + 판정 + 이슈 + 수정 작업 루프
@@ -213,11 +236,12 @@ AI OFFICE가 대신 만들어 주지 않습니다.
 python3 tests/verify.py      # 로컬 서버 기동 → 1440×900 / 390×844 헤드리스 검증 → 서버 종료
 ```
 
-검증 항목(60개): JS 모듈 로드, 콘솔/페이지 오류 0건, 두 뷰포트 가로 넘침 0px,
+검증 항목(89개): JS 모듈 로드, 콘솔/페이지 오류 0건, 두 뷰포트 가로 넘침 0px,
 커맨드 센터 → PLAN → START → 카드 복사 → 결과 붙여넣기 → 다음 카드에 결과 주입,
 새로고침 후 상태 유지, QA 15항목·판정·이슈·수정 작업 생성, 프로젝트 추가/메모리 편집,
-커넥터 편집, 단계 건너뛰기/되살리기, 알림 모두 읽음, 실제 GitHub 데이터(AI/MASTER.md 포함),
-스크린샷 저장.
+커넥터 편집, **AI 멤버 추가(프리셋·이름만 Enter·이니셜 자동)·담당 AI 변경·카드 복사+열기·링크 XSS 거부·삭제 시 단계 재배정**,
+**커맨드 센터의 AI 이름 감지 → MANUAL 자동 등록 → 단계 배정**, 단계 건너뛰기/되살리기, 알림 모두 읽음,
+실제 GitHub 데이터(AI/MASTER.md 포함), 스크린샷 저장.
 
 > 이 샌드박스에는 Chromium의 공유 라이브러리(`libnss3` 등)와 root 권한이 없어
 > `tests/setup_browser_libs.py`가 Debian .deb을 `/workspace/.browserlibs/`에 풀어 두고

@@ -5,7 +5,7 @@
  * Deterministic, rule-based, no network. The plan is editable before START.
  */
 
-import { WORKFLOW_STEPS, PRIORITY, uid, nowIso, taskIdFor } from './data.js';
+import { WORKFLOW_STEPS, PRIORITY, uid, nowIso, uniqueTaskId, AI_PRESETS } from './data.js?v=1.1.0';
 
 /* ── Keyword tables ───────────────────────────────────────────────────────── */
 
@@ -90,12 +90,161 @@ const INTENTS = [
   },
 ];
 
+/* ── AI name detection (command center → team) ────────────────────────────── */
+
+/** Words that point a mentioned AI at a workflow step. Order matters only for ties. */
+const STEP_KEYWORDS = {
+  requirements: ['요구사항', '기획', '범위', '정리', '분석'],
+  ux: ['ux', '사용자', '흐름', '화면', '인터랙션'],
+  design: ['디자인', '시안', '레이아웃', '색', '폰트', '타이포', 'ui', '카피', '문구'],
+  build: ['개발', '구현', '코드', '버그', '수정', '빌드', '고쳐', '만들'],
+  qa: ['qa', '품질', '체크리스트', '검증'],
+  motion: ['모션', '영상', '애니메이션', '클립'],
+  store: ['저장', '커밋', 'pr', '푸시', '브랜치', '깃허브', 'github'],
+  test: ['테스트', '실측', '넘침', '오류 0'],
+  review: ['최종', '검수', '릴리스', '리뷰', '검토', '확인', '확인해'],
+};
+
+const ROLE_TO_STEP = {
+  'PROJECT MANAGER': 'requirements',
+  PLANNER: 'requirements',
+  DESIGNER: 'design',
+  BUILDER: 'build',
+  QA: 'qa',
+  'CODE REVIEWER': 'qa',
+  MOTION: 'motion',
+  VIDEO: 'motion',
+  REVIEWER: 'review',
+  'SOURCE CONTROL': 'store',
+  'PROJECT STORAGE': 'store',
+};
+
+/** Split a request into clauses so "Claude로 UX 검토하고 Gemini로 ..." lands on two steps. */
+function splitClauses(text) {
+  return tidy(text)
+    .split(/(?:[,，。!?\n]|그리고|하고\s|한\s*뒤|다음\s*으로)/)
+    .map(tidy)
+    .filter(Boolean);
+}
+
+/** Pick the workflow step a clause points at (keyword, then the AI's own role). */
+function pickStep(clause, candidate) {
+  const p = clause.toLowerCase();
+  let best = null;
+  WORKFLOW_STEPS.forEach((def, i) => {
+    let score = 0;
+    let pos = -1;
+    (STEP_KEYWORDS[def.key] || []).forEach((k) => {
+      const at = p.indexOf(k.toLowerCase());
+      if (at !== -1) {
+        score += 1;
+        if (pos === -1 || at < pos) pos = at;
+      }
+    });
+    if (p.includes(def.name.toLowerCase())) score += 2;
+    if (score > 0) {
+      const cand = { index: i + 1, name: def.name, score, pos };
+      if (!best || cand.score > best.score || (cand.score === best.score && cand.pos < best.pos)) best = cand;
+    }
+  });
+  if (best) return best;
+  const roleKey = (candidate.roles && candidate.roles[0]) || 'CUSTOM';
+  const key = ROLE_TO_STEP[roleKey];
+  const idx = WORKFLOW_STEPS.findIndex((w) => w.key === key);
+  const def = WORKFLOW_STEPS[idx === -1 ? 0 : idx];
+  const index = idx === -1 ? 1 : idx + 1;
+  return { index, name: def.name, score: 0, pos: -1, fallback: true };
+}
+
+/**
+ * Find AI names the user called by name. Team members are matched too, so an
+ * existing AI is re-assigned rather than duplicated.
+ *
+ * @returns {Array} [{key,name,provider,roles,model,instructions,accent,webUrl,existingId,stepIndex,stepName,clause}]
+ */
+export function detectAiMentions(input, team = []) {
+  const raw = tidy(input);
+  if (!raw) return [];
+  const candidates = [];
+  (team || []).forEach((m) => {
+    if (!m || !m.name) return;
+    candidates.push({
+      key: m.id,
+      name: m.name,
+      provider: m.provider || '',
+      roles: m.roles || [],
+      model: m.model || '',
+      instructions: m.instructions || '',
+      accent: m.accent || '',
+      webUrl: m.webUrl || '',
+      existingId: m.id,
+      aliases: m.id === 'chatgpt' ? ['chatgpt', 'gpt'] : [],
+    });
+  });
+  AI_PRESETS.forEach((p) => {
+    if (candidates.some((c) => c.name.toLowerCase() === p.name.toLowerCase())) return;
+    candidates.push({ ...p, existingId: null });
+  });
+
+  const found = [];
+  splitClauses(raw).forEach((clause) => {
+    const lower = clause.toLowerCase();
+    candidates
+      .slice()
+      .sort((a, b) => b.name.length - a.name.length)
+      .forEach((c) => {
+        if (found.some((f) => f.key === c.key)) return;
+        const aliases = [c.name, ...(c.aliases || [])].filter(Boolean).map((a) => a.toLowerCase());
+        const alias = aliases.find((a) => a && lower.includes(a));
+        if (!alias) return;
+        const target = pickStep(clause, c);
+        found.push({
+          key: c.key,
+          name: c.name,
+          provider: c.provider || '',
+          roles: c.roles || [],
+          model: c.model || '',
+          instructions: c.instructions || '',
+          accent: c.accent || '',
+          webUrl: c.webUrl || '',
+          existingId: c.existingId || null,
+          stepIndex: target.index,
+          stepName: target.name,
+          clause,
+        });
+      });
+  });
+
+  // Two AIs pointed at the same step → move the later one to its role's default step.
+  const used = new Set();
+  found.forEach((f) => {
+    if (!used.has(f.stepIndex)) {
+      used.add(f.stepIndex);
+      return;
+    }
+    const roleKey = (f.roles && f.roles[0]) || 'CUSTOM';
+    const key = ROLE_TO_STEP[roleKey];
+    const idx = WORKFLOW_STEPS.findIndex((w) => w.key === key);
+    if (idx !== -1 && !used.has(idx + 1)) {
+      f.stepIndex = idx + 1;
+      f.stepName = WORKFLOW_STEPS[idx].name;
+      used.add(f.stepIndex);
+    }
+  });
+
+  return found.slice(0, 6);
+}
+
 /* ── Text helpers ─────────────────────────────────────────────────────────── */
 
 const POLITE = /(해\s*줘|해\s*주세요|해주세요|해\s*주라|해라|해|줘|주세요|주라|하자|하면 좋겠어|부탁해)[\s.!?]*$/;
 
 function tidy(text) {
   return String(text || '').replace(/\s+/g, ' ').trim();
+}
+
+function escapeRe(text) {
+  return String(text || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function stripPoliteness(text) {
@@ -149,6 +298,10 @@ export function planTask(input, ctx = {}) {
     throw new Error('요청 내용이 비어 있습니다.');
   }
 
+  // AI names the user called by name (Claude, Gemini, 까바 피클 …) — used for the
+  // title and for assigning steps before the task starts.
+  const aiMentions = detectAiMentions(raw, ctx.team || []);
+
   /* 1. Which project? */
   const scored = projects.map((p) => {
     const hints = PROJECT_HINTS[p.id] || [p.name, p.repo];
@@ -198,8 +351,18 @@ export function planTask(input, ctx = {}) {
     priorityReason = '급하지 않다는 표현이 있어 LOW로 두었습니다.';
   }
 
-  /* 4. Title */
-  const cleaned = endParticleFix(stripPoliteness(stripProjectName(raw, project)));
+  /* 4. Title — drop the AI names so "Claude로 UX 검토" becomes "UX 검토" */
+  let titleBase = endParticleFix(stripPoliteness(stripProjectName(raw, project)));
+  aiMentions.forEach((d) => {
+    const preset = AI_PRESETS.find((p) => p.key === d.key);
+    const names = [d.name, ...((preset && preset.aliases) || [])].filter(Boolean);
+    names.forEach((n) => {
+      const re = new RegExp(`\\s*${escapeRe(n)}\\s*(?:로|으로|에게|한테|가|는|이|께|한테서)?\\s*`, 'gi');
+      titleBase = titleBase.replace(re, ' ');
+    });
+  });
+  titleBase = tidy(titleBase);
+  const cleaned = titleBase || endParticleFix(stripPoliteness(stripProjectName(raw, project)));
   let title = cut(cleaned || `${project ? project.name : ''} ${intent.label}`.trim(), 52);
   if (!title) title = '새 작업';
 
@@ -273,9 +436,11 @@ export function planTask(input, ctx = {}) {
     matchedAspects: aspects.map((a) => a.tag),
   };
 
+  /* 11. AI names are already detected above (plan.aiMentions) */
+
   return {
     id: uid('plan'),
-    taskId: taskIdFor(new Date(), (tasks.filter((t) => String(t.createdAt || '').startsWith(todayKey())).length || 0) + 1),
+    taskId: uniqueTaskId({ tasks }, new Date()),
     createdAt: nowIso(),
     input: raw,
     title,
@@ -292,12 +457,8 @@ export function planTask(input, ctx = {}) {
     scopeFiles,
     steps,
     analysis,
+    aiMentions,
   };
-}
-
-function todayKey() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 function stepFocus(def, { title, intent, aspects, scopeFiles, needsMotion, project }) {

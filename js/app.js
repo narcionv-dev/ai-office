@@ -23,11 +23,17 @@ import {
   ISSUE_SEVERITY,
   API_STATUS,
   CONNECTION_TYPES,
+  ROLE_OPTIONS,
+  MEMBER_ACCENTS,
+  AI_PRESETS,
+  suggestInitials,
+  normalizeInitials,
+  uniqueMemberId,
   nowIso,
-} from './data.js';
-import { planTask, PLAN_SAMPLES } from './planner.js';
-import * as W from './workflow.js';
-import * as GH from './github.js';
+} from './data.js?v=1.1.0';
+import { planTask, PLAN_SAMPLES } from './planner.js?v=1.1.0';
+import * as W from './workflow.js?v=1.1.0';
+import * as GH from './github.js?v=1.1.0';
 
 /* ── State ───────────────────────────────────────────────────────────────── */
 
@@ -141,6 +147,25 @@ function roleName(memberId) {
 function memberAccent(memberId) {
   const m = memberById(state, memberId);
   return (m && m.accent) || 'var(--accent)';
+}
+
+/** Only http(s) links are ever rendered or stored — blocks javascript:/data: URLs. */
+function safeWebUrl(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+    return u.href;
+  } catch (err) {
+    return '';
+  }
+}
+
+/** The AI assigned to a step, with its opening link resolved safely. */
+function stepAi(step) {
+  const m = step ? memberById(state, step.role) : null;
+  return { member: m, url: m ? safeWebUrl(m.webUrl) : '' };
 }
 
 function taskTone(status) {
@@ -339,6 +364,7 @@ function viewDashboard() {
 
   const todo = actionable.slice(0, 6).map(({ task, step }) => {
     const p = projectById(state, task.projectId);
+    const ai = stepAi(step);
     return `
       <div class="list-item">
         <span class="avatar" style="background:${memberAccent(step.role)}">${esc(((memberById(state, step.role) || {}).initials) || roleName(step.role).slice(0, 2))}</span>
@@ -354,6 +380,7 @@ function viewDashboard() {
         </div>
         <div class="li-side">
           ${badgeStep(step.status)}
+          ${ai.url ? `<a class="btn btn-sm btn-ghost" data-ai-open="dashboard" href="${esc(ai.url)}" target="_blank" rel="noopener noreferrer">AI 열기 ↗</a>` : ''}
           <button class="btn btn-sm" type="button" data-action="copy-prompt" data-task="${esc(task.id)}" data-step="${step.index}">카드 복사</button>
           <button class="btn btn-sm btn-primary" type="button" data-action="open-paste" data-task="${esc(task.id)}" data-step="${step.index}">결과 붙여넣기</button>
         </div>
@@ -384,7 +411,7 @@ function viewDashboard() {
     <section class="hero">
       <div class="hero-top">
         <div>
-          <div class="eyebrow">AI OFFICE · v1.0 MVP</div>
+          <div class="eyebrow">AI OFFICE · v1.1 MVP</div>
           <h1>여러 AI를 한 팀처럼 굴리는 작업실</h1>
           <p>기획(ChatGPT) → 디자인(Muse) → 개발(Pickle 1) → QA(Pickle 2) → 모션(Kling) → 저장(GitHub).
           각 단계의 결과가 다음 AI의 작업 카드에 자동으로 이어집니다.</p>
@@ -522,6 +549,13 @@ function viewCommand() {
 function planPreview(plan) {
   const project = projectById(state, plan.projectId);
   const totalMinutes = plan.steps.reduce((n, s) => n + (s.minutes || 0), 0);
+  const mentions = plan.aiMentions || [];
+  const mentionAt = (index) => mentions.find((d) => d.stepIndex === index) || null;
+  const stepMember = (s) => {
+    const d = mentionAt(s.index);
+    if (d) return memberById(state, d.existingId || '') || { name: d.name, connectionType: 'MANUAL' };
+    return memberById(state, s.role);
+  };
   return `
     <div class="card">
       <div class="card-head">
@@ -575,6 +609,28 @@ function planPreview(plan) {
           </div>
         </div>
 
+        ${
+          mentions.length
+            ? `<div class="notice ai-detected">
+                <span class="n-icon">🤖</span>
+                <div>
+                  <strong>감지된 AI ${mentions.length}명</strong> — 이름으로 부른 AI를 해당 단계 담당으로 배정합니다.
+                  <div class="tag-row" style="margin-top:6px">${mentions
+                    .map(
+                      (d) =>
+                        `<span class="tag">${esc(d.name)} → ${d.stepIndex}단계 ${esc(d.stepName)}${d.existingId ? ' · 기존 팀' : ' · MANUAL로 추가'}</span>`,
+                    )
+                    .join('')}</div>
+                  ${
+                    mentions.some((d) => !d.existingId)
+                      ? '<div class="hint">팀에 없는 AI는 START TASK 때 MANUAL 멤버로 팀에 자동 등록됩니다.</div>'
+                      : ''
+                  }
+                </div>
+              </div>`
+            : ''
+        }
+
         <div class="grid grid-2">
           <div>
             <div class="section-title">요구사항 <span class="count">${plan.requirements.length}</span></div>
@@ -601,9 +657,9 @@ function planPreview(plan) {
               <div class="data-row">
                 <div class="dr-main">
                   <div class="dr-title">${s.index}. ${esc(s.name)} ${s.optional ? '<span class="badge badge-skip">OPTIONAL</span>' : ''}</div>
-                  <div class="dr-sub"><span>${esc(roleName(s.role))}</span><span>·</span><span>${esc(s.deliverable)}</span></div>
+                  <div class="dr-sub"><span>${esc((stepMember(s) || {}).name || roleName(s.role))}</span><span>·</span><span>${esc(s.deliverable)}</span></div>
                 </div>
-                <span class="badge ${s.role === 'github' ? 'badge-api' : 'badge-manual'}">${esc((memberById(state, s.role) || {}).connectionType || 'MANUAL')}</span>
+                <span class="badge ${(stepMember(s) || {}).connectionType === 'MANUAL' || !(stepMember(s) || {}).connectionType ? 'badge-manual' : 'badge-api'}">${esc((stepMember(s) || {}).connectionType || 'MANUAL')}</span>
               </div>`,
               )
               .join('')}
@@ -782,6 +838,7 @@ function viewTaskDetail(taskId) {
   const prog = W.progress(task);
   const card = W.buildTaskCard(task, step, state);
   const prev = W.previousCompletedStep(task, step);
+  const ai = stepAi(step);
   const qa = task.qa || { verdict: null, issues: [], checklist: [] };
   const qaT = W.qaTotals(task);
 
@@ -860,9 +917,35 @@ function viewTaskDetail(taskId) {
             </div>
             <div class="hint">${esc(step.focus || '')}</div>
 
+            <div class="assignee-row">
+              <div class="field">
+                <label for="step-assignee-${esc(task.id)}-${step.index}">담당 AI</label>
+                <select class="select" id="step-assignee-${esc(task.id)}-${step.index}" data-change="step-assignee" data-task="${esc(task.id)}" data-step="${step.index}">
+                  ${state.team
+                    .map(
+                      (m) =>
+                        `<option value="${esc(m.id)}" ${m.id === step.role ? 'selected' : ''} ${!m.enabled && m.id !== step.role ? 'disabled' : ''}>${esc(m.name)} · ${esc(m.roles[0] || 'CUSTOM')} · ${esc(m.connectionType)}</option>`,
+                    )
+                    .join('')}
+                  ${memberById(state, step.role) ? '' : `<option value="${esc(step.role)}" selected>${esc(step.role)} (팀에 없음)</option>`}
+                </select>
+              </div>
+              <div class="assignee-note">
+                <span class="hint">이 단계의 작업 카드·복사·붙여넣기 대상이 바뀝니다. 새 AI는 <a href="#/team">AI 팀</a>에서 추가할 수 있습니다.</span>
+                <span class="hint">${esc((memberById(state, step.role) || {}).model || '모델 미지정')} · 지시문은 카드의 AI INSTRUCTIONS에 포함됩니다.</span>
+                <span class="hint">${ai.url ? `링크: ${esc(ai.url)}` : '링크 없음 — 커넥터 설정에서 바로가기 URL을 넣으면 한 번에 열 수 있습니다.'}</span>
+              </div>
+            </div>
+
             <div class="page-actions">
               <button class="btn btn-primary" type="button" data-action="copy-prompt" data-task="${esc(task.id)}" data-step="${step.index}">COPY PROMPT</button>
               <button class="btn" type="button" data-action="open-paste" data-task="${esc(task.id)}" data-step="${step.index}">PASTE RESULT</button>
+              ${
+                ai.url
+                  ? `<a class="btn btn-ghost" data-ai-open="task" href="${esc(ai.url)}" target="_blank" rel="noopener noreferrer">AI 열기 ↗</a>
+                     <button class="btn btn-ghost" type="button" data-action="copy-and-open" data-task="${esc(task.id)}" data-step="${step.index}">복사 후 열기 ↗</button>`
+                  : ''
+              }
               ${
                 step.status === STEP_STATUS.SKIPPED
                   ? `<button class="btn btn-ghost" type="button" data-action="revive-step" data-task="${esc(task.id)}" data-step="${step.index}">되살리기</button>`
@@ -982,6 +1065,7 @@ function viewTeam() {
   const cards = state.team
     .map((m) => {
       const keySet = Boolean(sessionStorage.getItem(`ai_office_key_${m.id}`));
+      const web = safeWebUrl(m.webUrl);
       const statusTone =
         m.apiStatus === API_STATUS.CONNECTED ? 'ok' : m.apiStatus === API_STATUS.ERROR ? 'fail' : 'skip';
       return `
@@ -991,6 +1075,7 @@ function viewTeam() {
           <div class="tag-row">
             <span class="badge badge-${statusTone}">${esc(m.apiStatus)}</span>
             <span class="badge badge-${m.connectionType === 'MANUAL' ? 'manual' : 'api'}">${esc(m.connectionType)}</span>
+            ${m.custom ? '<span class="badge badge-ready">직접 추가</span>' : ''}
           </div>
         </div>
         <div class="card-body stack" style="gap:10px">
@@ -999,6 +1084,11 @@ function viewTeam() {
             <dt>Provider</dt><dd>${esc(m.provider)}</dd>
             <dt>Model</dt><dd>${esc(m.model || '—')}</dd>
             <dt>Endpoint</dt><dd class="mono small">${esc(m.endpoint || '— (수동)')}</dd>
+            <dt>링크</dt><dd class="mono small">${
+              web
+                ? `<a href="${esc(web)}" target="_blank" rel="noopener noreferrer">${esc(web)}</a>`
+                : '<span class="muted">—</span>'
+            }</dd>
             <dt>API Key</dt><dd>${
               m.connectionType === 'MANUAL'
                 ? '<span class="muted small">사용하지 않음</span>'
@@ -1011,6 +1101,7 @@ function viewTeam() {
           <div class="result-box" style="max-height:96px">${esc(m.instructions)}</div>
         </div>
         <div class="card-foot">
+          ${web ? `<a class="btn btn-sm btn-ghost" data-ai-open="team" data-member="${esc(m.id)}" href="${esc(web)}" target="_blank" rel="noopener noreferrer">AI 열기 ↗</a>` : ''}
           <button class="btn btn-sm" type="button" data-action="edit-member" data-member="${esc(m.id)}">커넥터 설정</button>
           <div class="page-actions">
             ${
@@ -1019,18 +1110,27 @@ function viewTeam() {
                 : `<span class="hint">COPY PROMPT / PASTE RESULT</span>`
             }
             <button class="btn btn-sm btn-ghost" type="button" data-action="toggle-member" data-member="${esc(m.id)}">${m.enabled ? '중지' : '사용'}</button>
+            ${
+              m.custom
+                ? `<button class="btn btn-sm btn-danger" type="button" data-action="delete-member" data-member="${esc(m.id)}">삭제</button>`
+                : ''
+            }
           </div>
         </div>
       </div>`;
     })
     .join('');
 
+  const enabledCount = state.team.filter((m) => m.enabled).length;
   return `
     <div class="page-head">
       <div>
         <div class="eyebrow">AI Team &amp; Connectors</div>
         <h1>AI 팀·커넥터</h1>
-        <div class="sub">6명의 기본 팀. MANUAL은 사람이 카드를 옮기고, API는 실제 엔드포인트로 확인합니다.</div>
+        <div class="sub">${state.team.length}명의 AI 팀(사용 ${enabledCount}명). MANUAL은 사람이 카드를 옮기고, API는 실제 엔드포인트로 확인합니다.</div>
+      </div>
+      <div class="page-actions">
+        <button class="btn btn-primary" type="button" data-action="new-member">+ AI 멤버 추가</button>
       </div>
     </div>
     <div class="grid grid-2">${cards}</div>
@@ -1057,7 +1157,15 @@ function memberModal(memberId) {
         </div>
         <div class="field"><label>모델</label><input class="input" data-mf="model" value="${esc(m.model || '')}" /></div>
         <div class="field span-2"><label>Endpoint</label><input class="input mono" data-mf="endpoint" value="${esc(m.endpoint || '')}" placeholder="https://api.github.com" /></div>
+        <div class="field span-2"><label>바로가기 링크 (URL)</label><input class="input mono" data-mf="webUrl" value="${esc(m.webUrl || '')}" placeholder="https://claude.ai" /><span class="hint">작업 카드·대시보드·AI 팀 카드의 [AI 열기 ↗]가 이 링크를 엽니다. http/https만 저장됩니다.</span></div>
         <div class="field span-2"><label>지시문 (작업 카드에 함께 표시)</label><textarea class="textarea" data-mf="instructions">${esc(m.instructions)}</textarea></div>
+        <div class="field"><label>이니셜 (2–3자)</label><input class="input mono" data-mf="initials" maxlength="3" value="${esc(m.initials)}" /></div>
+        <div class="field"><label>강조 색</label>
+          <div class="accent-field">
+            <input class="accent-color" type="color" data-mf="accent" value="${esc(m.accent)}" />
+            <div class="swatch-row">${MEMBER_ACCENTS.map((c) => `<button class="swatch" type="button" data-action="pick-edit-accent" data-accent="${esc(c)}" style="background:${esc(c)}" aria-label="${esc(c)}"></button>`).join('')}</div>
+          </div>
+        </div>
         <div class="field span-2">
           <label class="check"><input type="checkbox" data-mf="enabled" ${m.enabled ? 'checked' : ''} /> 이 멤버를 파이프라인에서 사용</label>
         </div>
@@ -1074,6 +1182,112 @@ function memberModal(memberId) {
     footer: `
       <button class="btn" type="button" data-action="close-modal">취소</button>
       <button class="btn btn-primary" type="button" data-action="save-member" data-member="${esc(m.id)}">저장</button>`,
+  });
+}
+
+/** Create-a-member modal: live preview, role chips, auto initials and accent palette. */
+function newMemberModal() {
+  openModal({
+    title: 'AI 멤버 추가',
+    wide: true,
+    body: `
+      <div class="preset-block">
+        <span class="hint">자주 부르는 AI — 누르면 이름·Provider·역할·모델·지시문·링크가 채워집니다.</span>
+        <div class="chip-row" data-nm="presets">
+          ${AI_PRESETS.map((p) => `<button class="chip preset" type="button" data-action="member-preset" data-preset="${esc(p.key)}">${esc(p.name)}</button>`).join('')}
+          <button class="chip preset" type="button" data-action="member-preset" data-preset="custom">직접 입력</button>
+        </div>
+      </div>
+      <div class="member-preview">
+        <span class="avatar avatar-lg" data-nm-preview="avatar" style="background:${esc(MEMBER_ACCENTS[0])}">AI</span>
+        <div class="member-preview-text">
+          <strong data-nm-preview="name">새 AI 멤버</strong>
+          <span class="hint" data-nm-preview="meta">PLANNER · MANUAL · 모델 미지정</span>
+        </div>
+      </div>
+      <div class="form-grid">
+        <div class="field"><label for="nm-name">이름 *</label><input class="input" id="nm-name" data-nm="name" placeholder="예: Claude, Gemini, 까바 피클" autocomplete="off" /></div>
+        <div class="field"><label for="nm-provider">Provider</label><input class="input" id="nm-provider" data-nm="provider" placeholder="예: Anthropic, Google, Pickle" autocomplete="off" /></div>
+        <div class="field span-2"><label>역할</label>
+          <div class="role-chips" data-nm="roles">
+            ${ROLE_OPTIONS.map((r) => `<label class="chip"><input type="checkbox" value="${esc(r)}" ${r === 'PLANNER' ? 'checked' : ''} />${esc(r)}</label>`).join('')}
+          </div>
+          <span class="hint">여러 개를 고를 수 있습니다. 목록에 없는 역할은 아래에 직접 적으세요.</span>
+        </div>
+        <div class="field span-2"><label for="nm-custom-role">추가 역할 (쉼표로 구분, 선택)</label><input class="input" id="nm-custom-role" data-nm="customRole" placeholder="예: DATA ANALYST, DOC WRITER" autocomplete="off" /></div>
+        <div class="field"><label for="nm-connection">연결 방식</label><select class="select" id="nm-connection" data-nm="connectionType">${CONNECTION_TYPES.map((t) => `<option value="${t}">${t}</option>`).join('')}</select></div>
+        <div class="field"><label for="nm-model">모델</label><input class="input" id="nm-model" data-nm="model" placeholder="예: Claude Sonnet 4, Gemini 2.5 Pro" autocomplete="off" /></div>
+        <div class="field span-2"><label for="nm-web">바로가기 링크 (URL, 선택)</label><input class="input mono" id="nm-web" data-nm="webUrl" placeholder="https://claude.ai" autocomplete="off" /><span class="hint">http:// 또는 https:// 주소만 저장됩니다. 작업 카드의 [AI 열기 ↗]가 이 링크를 엽니다.</span></div>
+        <div class="field span-2" data-nm="endpointField" hidden><label for="nm-endpoint">Endpoint (선택)</label><input class="input mono" id="nm-endpoint" data-nm="endpoint" placeholder="https://…" autocomplete="off" /><span class="hint">API · MCP · WEBHOOK일 때만 사용합니다. 키는 설정에서 넣고 sessionStorage에만 저장됩니다.</span></div>
+        <div class="field span-2"><label for="nm-instructions">지시문 (이 AI의 역할 프롬프트)</label><textarea class="textarea" id="nm-instructions" data-nm="instructions" placeholder="이 AI가 작업 카드에서 지켜야 할 것 — 말투, 검증 방식, 하지 말아야 할 것"></textarea></div>
+        <div class="field"><label for="nm-initials">이니셜 (2–3자)</label><input class="input mono" id="nm-initials" data-nm="initials" maxlength="3" value="AI" autocomplete="off" /></div>
+        <div class="field"><label for="nm-accent">강조 색</label>
+          <div class="accent-field">
+            <input class="accent-color" type="color" id="nm-accent" data-nm="accent" value="${esc(MEMBER_ACCENTS[0])}" />
+            <div class="swatch-row">${MEMBER_ACCENTS.map((c) => `<button class="swatch" type="button" data-action="pick-accent" data-accent="${esc(c)}" style="background:${esc(c)}" aria-label="${esc(c)}"></button>`).join('')}</div>
+          </div>
+        </div>
+        <div class="field span-2"><label class="check"><input type="checkbox" data-nm="enabled" checked /> 저장 후 바로 파이프라인에서 사용</label></div>
+      </div>
+      <div class="notice"><span class="n-icon">➕</span><div>추가한 AI는 작업 상세의 <strong>담당 AI</strong>에서 바로 고를 수 있고, COPY PROMPT에 이 AI의 이름·역할·지시문과 링크가 함께 실립니다. 이름만 적고 Enter를 눌러도 추가됩니다. MANUAL은 API를 호출하지 않습니다.</div></div>`,
+    footer: `<button class="btn" type="button" data-action="close-modal">취소</button>
+      <button class="btn btn-primary" type="button" data-action="create-member">AI 멤버 추가</button>`,
+    onMount(root) {
+      const q = (key) => root.querySelector(`[data-nm="${key}"]`);
+      const nameEl = q('name');
+      const providerEl = q('provider');
+      const initialsEl = q('initials');
+      const accentEl = q('accent');
+      const connEl = q('connectionType');
+      const modelEl = q('model');
+      const customRoleEl = q('customRole');
+      const endpointField = q('endpointField');
+      const avatarEl = root.querySelector('[data-nm-preview="avatar"]');
+      const namePreview = root.querySelector('[data-nm-preview="name"]');
+      const metaPreview = root.querySelector('[data-nm-preview="meta"]');
+      let initialsTouched = false;
+
+      const refresh = () => {
+        const roles = Array.from(root.querySelectorAll('[data-nm="roles"] input:checked'))
+          .map((n) => n.value)
+          .filter((r) => r !== 'CUSTOM');
+        const extra = String(customRoleEl.value || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const all = roles.concat(extra.filter((r) => !roles.includes(r)));
+        const conn = connEl.value;
+        const model = modelEl.value.trim();
+        avatarEl.textContent = normalizeInitials(initialsEl.value, nameEl.value);
+        avatarEl.style.background = /^#[0-9a-f]{6}$/i.test(accentEl.value) ? accentEl.value : MEMBER_ACCENTS[0];
+        namePreview.textContent = nameEl.value.trim() || '새 AI 멤버';
+        metaPreview.textContent = `${all.length ? all.join(' / ') : 'CUSTOM'} · ${conn}${model ? ` · ${model}` : ' · 모델 미지정'}`;
+        endpointField.hidden = conn === 'MANUAL';
+      };
+
+      nameEl.addEventListener('input', () => {
+        if (!initialsTouched) initialsEl.value = suggestInitials(nameEl.value);
+        refresh();
+      });
+      nameEl.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' && !ev.shiftKey) {
+          ev.preventDefault();
+          actions['create-member']();
+        }
+      });
+      initialsEl.addEventListener('input', () => {
+        initialsTouched = true;
+        refresh();
+      });
+      // Listen on the modal itself: openModal() replaces its innerHTML, so
+      // listeners die with the modal instead of piling up on #modal-root.
+      const modalEl = root.querySelector('.modal');
+      if (modalEl) {
+        modalEl.addEventListener('input', refresh);
+        modalEl.addEventListener('change', refresh);
+      }
+      refresh();
+    },
   });
 }
 
@@ -1678,7 +1892,7 @@ function viewSettings() {
         <div class="card">
           <div class="card-head"><h2>이 앱에 대해</h2></div>
           <div class="card-body stack" style="gap:10px">
-            <p class="small">AI OFFICE v1.0 MVP — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). GitHub Pages에 그대로 올릴 수 있습니다.</p>
+            <p class="small">AI OFFICE v1.1 MVP — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). GitHub Pages에 그대로 올릴 수 있습니다.</p>
             <div class="kv">
               <dt>파일</dt><dd class="mono small">index.html · styles.css · js/data.js · js/planner.js · js/workflow.js · js/github.js · js/app.js</dd>
               <dt>워크플로</dt><dd>9단계 · 선택 단계 1개(모션)</dd>
@@ -1728,6 +1942,45 @@ function confirmModal({ title, message, confirmLabel = '확인', danger = false,
     footer: `<button class="btn" type="button" data-action="close-modal">취소</button>
       <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" type="button" data-action="${esc(action)}" ${attrs}>${esc(confirmLabel)}</button>`,
   });
+}
+
+/* ── Plan → team (AI names called in the command center) ─────────────────── */
+
+function ensurePlanMembers(plan) {
+  const added = [];
+  (plan.aiMentions || []).forEach((d) => {
+    let m = (d.existingId && memberById(state, d.existingId)) || state.team.find((x) => x.name === d.name);
+    if (!m) {
+      m = {
+        id: uniqueMemberId(state, d.name),
+        name: d.name,
+        provider: d.provider || '미지정',
+        roles: d.roles && d.roles.length ? d.roles : ['CUSTOM'],
+        connectionType: 'MANUAL',
+        apiStatus: API_STATUS.NOT_CONNECTED,
+        enabled: true,
+        endpoint: '',
+        model: d.model || '',
+        instructions: d.instructions || '',
+        accent: /^#[0-9a-f]{6}$/i.test(d.accent || '') ? d.accent : MEMBER_ACCENTS[0],
+        initials: normalizeInitials('', d.name),
+        webUrl: safeWebUrl(d.webUrl),
+        custom: true,
+        addedFrom: 'command',
+        createdAt: nowIso(),
+      };
+      state.team.push(m);
+      added.push(m.name);
+      W.activityPush(state, {
+        type: 'MEMBER_ADDED',
+        level: 'success',
+        actor: m.id,
+        message: `커맨드 센터에서 「${m.name}」을(를) MANUAL AI 멤버로 자동 등록했습니다.`,
+      });
+    }
+    d.memberId = m.id;
+  });
+  return added;
 }
 
 /* ── Actions ─────────────────────────────────────────────────────────────── */
@@ -1802,12 +2055,28 @@ const actions = {
     if (!ui.plan) return;
     const plan = ui.plan;
     const task = W.createTaskFromPlan(plan, state);
+    const addedAi = ensurePlanMembers(plan);
+    (plan.aiMentions || []).forEach((d) => {
+      const st = task.steps.find((s) => s.index === d.stepIndex);
+      if (!st || !d.memberId) return;
+      st.role = d.memberId;
+      W.activityPush(state, {
+        type: 'STEP_ASSIGNED',
+        level: 'info',
+        actor: d.memberId,
+        taskId: task.id,
+        message: `${st.index}단계 ${st.name} 담당 AI를 「${d.name}」로 배정했습니다 (커맨드 센터 이름 감지).`,
+      });
+    });
     W.startTask(task, state);
     task.branchSuggestion = `feat/${String(task.id).toLowerCase()}`;
     task.github.branch = task.branchSuggestion;
     task.github.history.push({ stage: 'branch', at: nowIso(), note: '제안 브랜치 (아직 생성 전)' });
     ui.plan = null;
     D_saveAndGo(task.id);
+    if (addedAi.length) {
+      toast(`${addedAi.join(', ')}을(를) MANUAL AI 멤버로 추가하고 해당 단계에 배정했습니다.`);
+    }
   },
   'task-filter'(node) {
     ui.taskFilter = node.dataset.filter;
@@ -1831,6 +2100,32 @@ const actions = {
     save();
     render();
     toast(`${step.name} 작업 카드를 복사했습니다 → ${roleName(step.role)}에 붙여넣으세요.`);
+  },
+  async 'copy-and-open'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    if (!task || !step) return;
+    const m = memberById(state, step.role);
+    const url = safeWebUrl(m && m.webUrl);
+    if (!url) {
+      toast('이 AI에는 바로가기 링크가 없습니다. AI 팀의 커넥터 설정에서 넣어 주세요.', 'warn');
+      return;
+    }
+    const text = W.buildTaskCard(task, step, state);
+    const ok = await copyText(text);
+    // Open inside the click gesture so popup blockers let it through.
+    window.open(url, '_blank', 'noopener,noreferrer');
+    if (ok) {
+      W.markCopied(task, step, state, text);
+      save();
+      render();
+    }
+    toast(
+      ok
+        ? `카드를 복사하고 ${m.name}을(를) 새 탭에서 열었습니다. 붙여넣고 결과를 [PASTE RESULT]로 가져오세요.`
+        : '카드 복사는 실패했지만 AI 링크를 열었습니다. COPY PROMPT를 다시 눌러 주세요.',
+      ok ? 'ok' : 'warn',
+    );
   },
   'open-paste'(node) {
     const task = taskById(state, node.dataset.task);
@@ -2033,6 +2328,197 @@ const actions = {
     ui.ghTab = 'docs';
     go('github');
   },
+  'new-member'() {
+    newMemberModal();
+  },
+  'member-preset'(node) {
+    const key = node.dataset.preset;
+    const preset = AI_PRESETS.find((p) => p.key === key) || null;
+    const q = (k) => document.querySelector(`[data-nm="${k}"]`);
+    const setVal = (k, v) => {
+      const el = q(k);
+      if (!el) return;
+      el.value = v;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    if (!preset) {
+      ['name', 'provider', 'model', 'instructions', 'customRole', 'webUrl', 'endpoint'].forEach((k) => setVal(k, ''));
+      setVal('initials', 'AI');
+      setVal('accent', MEMBER_ACCENTS[0]);
+      const conn = q('connectionType');
+      if (conn) {
+        conn.value = 'MANUAL';
+        conn.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      document.querySelectorAll('[data-nm="roles"] input').forEach((i) => {
+        i.checked = i.value === 'PLANNER';
+      });
+    } else {
+      setVal('name', preset.name);
+      setVal('provider', preset.provider);
+      setVal('model', preset.model);
+      setVal('instructions', preset.instructions);
+      setVal('webUrl', preset.webUrl);
+      setVal('initials', suggestInitials(preset.name));
+      setVal('accent', preset.accent);
+      setVal('endpoint', '');
+      const conn = q('connectionType');
+      if (conn) {
+        conn.value = 'MANUAL';
+        conn.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      document.querySelectorAll('[data-nm="roles"] input').forEach((i) => {
+        i.checked = preset.roles.includes(i.value);
+      });
+    }
+    document.querySelectorAll('[data-action="member-preset"]').forEach((b) => {
+      b.classList.toggle('is-on', b === node);
+    });
+    const nameEl = q('name');
+    if (nameEl) nameEl.focus();
+    toast(
+      preset
+        ? `${preset.name} 프리셋을 채웠습니다. 그대로 추가하거나 이름·지시문을 바꾸세요.`
+        : '직접 입력 — 이름만 적고 Enter를 눌러도 추가됩니다.',
+    );
+  },
+  'pick-accent'(node) {
+    const el = document.querySelector('[data-nm="accent"]');
+    if (el) {
+      el.value = node.dataset.accent;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  },
+  'pick-edit-accent'(node) {
+    const el = document.querySelector('[data-mf="accent"]');
+    if (el) {
+      el.value = node.dataset.accent;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  },
+  'create-member'() {
+    const read = (key) => {
+      const el = document.querySelector(`[data-nm="${key}"]`);
+      return el ? el.value : '';
+    };
+    const name = read('name').trim();
+    if (!name) {
+      toast('AI 이름을 먼저 적어 주세요.', 'warn');
+      const el = document.querySelector('[data-nm="name"]');
+      if (el) el.focus();
+      return;
+    }
+    if (name.length > 40) {
+      toast('이름은 40자 이내로 적어 주세요.', 'warn');
+      return;
+    }
+    const checkedRoles = Array.from(document.querySelectorAll('[data-nm="roles"] input:checked'))
+      .map((n) => n.value)
+      .filter((r) => r !== 'CUSTOM');
+    const extraRoles = read('customRole')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const roles = checkedRoles.concat(extraRoles.filter((r) => !checkedRoles.includes(r)));
+    const connectionType = read('connectionType') || 'MANUAL';
+    const endpoint = read('endpoint').trim();
+    const webRaw = read('webUrl').trim();
+    const webUrl = safeWebUrl(webRaw);
+    const accentVal = read('accent');
+    const enabledEl = document.querySelector('[data-nm="enabled"]');
+    const member = {
+      id: uniqueMemberId(state, name),
+      name,
+      provider: read('provider').trim() || '미지정',
+      roles: roles.length ? roles : ['CUSTOM'],
+      connectionType,
+      apiStatus:
+        connectionType === 'MANUAL' || !endpoint ? API_STATUS.NOT_CONNECTED : API_STATUS.UNKNOWN,
+      enabled: enabledEl ? enabledEl.checked : true,
+      endpoint: connectionType === 'MANUAL' ? '' : endpoint,
+      model: read('model').trim(),
+      instructions: read('instructions').trim(),
+      accent: /^#[0-9a-f]{6}$/i.test(accentVal) ? accentVal : MEMBER_ACCENTS[0],
+      initials: normalizeInitials(read('initials'), name),
+      webUrl,
+      custom: true,
+      addedFrom: 'manual',
+      createdAt: nowIso(),
+    };
+    state.team.push(member);
+    W.activityPush(state, {
+      type: 'MEMBER_ADDED',
+      level: 'success',
+      actor: member.id,
+      message: `AI 멤버 「${member.name}」(${member.roles.join(' / ')})를 추가했습니다.`,
+    });
+    save();
+    closeModal();
+    render();
+    toast(
+      webRaw && !webUrl
+        ? `${member.name}을(를) 추가했습니다. 링크는 http/https 주소가 아니라 저장하지 않았습니다.`
+        : `${member.name}을(를) AI 팀에 추가했습니다. 작업 상세의 담당 AI에서 바로 고를 수 있습니다.`,
+      webRaw && !webUrl ? 'warn' : 'ok',
+    );
+  },
+  'delete-member'(node) {
+    const m = memberById(state, node.dataset.member);
+    if (!m) return;
+    if (!m.custom) {
+      toast('기본 팀 멤버는 삭제할 수 없습니다. 필요 없으면 중지로 숨기세요.', 'warn');
+      return;
+    }
+    const assigned = state.tasks.reduce(
+      (n, t) => n + t.steps.filter((s) => s.role === m.id).length,
+      0,
+    );
+    const fallback = state.team.find((x) => x.id !== m.id && x.enabled) || state.team.find((x) => x.id !== m.id);
+    confirmModal({
+      title: 'AI 멤버 삭제',
+      message: `「${m.name}」을(를) AI 팀에서 삭제합니다.${
+        assigned
+          ? ` 이 AI가 담당한 ${assigned}개 단계는 「${fallback ? fallback.name : '담당 없음'}」에게 넘어가고, 작업 기록과 붙여넣은 결과는 그대로 남습니다.`
+          : ' 아직 담당한 단계는 없습니다. 작업 기록은 그대로 남습니다.'
+      }`,
+      confirmLabel: '삭제',
+      danger: true,
+      action: 'do-delete-member',
+      dataset: { member: m.id, fallback: fallback ? fallback.id : '' },
+    });
+  },
+  'do-delete-member'(node) {
+    const id = node.dataset.member;
+    const m = memberById(state, id);
+    if (!m) return;
+    const fallbackId = node.dataset.fallback;
+    let moved = 0;
+    state.tasks.forEach((t) =>
+      t.steps.forEach((s) => {
+        if (s.role === id) {
+          s.role = fallbackId;
+          moved += 1;
+        }
+      }),
+    );
+    state.team = state.team.filter((x) => x.id !== id);
+    try {
+      sessionStorage.removeItem(`ai_office_key_${id}`);
+    } catch (err) {
+      /* ignore */
+    }
+    W.activityPush(state, {
+      type: 'MEMBER_REMOVED',
+      level: 'warn',
+      message: `AI 멤버 「${m.name}」을(를) 삭제했습니다.${
+        moved ? ` ${moved}개 단계의 담당을 「${roleName(fallbackId)}」로 넘겼습니다.` : ''
+      }`,
+    });
+    save();
+    closeModal();
+    render();
+    toast(`${m.name}을(를) 삭제했습니다.${moved ? ` ${moved}개 단계는 ${roleName(fallbackId)}에게 넘겼습니다.` : ''}`, 'warn');
+  },
   'edit-member'(node) {
     memberModal(node.dataset.member);
   },
@@ -2049,13 +2535,18 @@ const actions = {
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
+    if (!m.roles.length) m.roles = ['CUSTOM'];
     m.connectionType = val('connectionType');
     m.model = val('model').trim();
     m.endpoint = val('endpoint').trim();
     m.instructions = val('instructions').trim();
     const enabled = document.querySelector('[data-mf="enabled"]');
     m.enabled = enabled ? enabled.checked : m.enabled;
-    m.initials = m.name.slice(0, 3).toUpperCase();
+    m.initials = normalizeInitials(val('initials'), m.name);
+    const accentVal = val('accent');
+    if (/^#[0-9a-f]{6}$/i.test(accentVal)) m.accent = accentVal;
+    const webRaw = val('webUrl').trim();
+    m.webUrl = safeWebUrl(webRaw);
     if (m.connectionType === 'MANUAL') {
       m.apiStatus = API_STATUS.NOT_CONNECTED;
       try {
@@ -2079,7 +2570,12 @@ const actions = {
     save();
     closeModal();
     render();
-    toast(`${m.name} 설정을 저장했습니다.`);
+    toast(
+      webRaw && !m.webUrl
+        ? `${m.name} 설정을 저장했습니다. 링크는 http/https 주소가 아니라서 비워 두었습니다.`
+        : `${m.name} 설정을 저장했습니다.`,
+      webRaw && !m.webUrl ? 'warn' : 'ok',
+    );
   },
   'toggle-member'(node) {
     const m = memberById(state, node.dataset.member);
@@ -2602,6 +3098,25 @@ document.addEventListener('change', (ev) => {
     render();
     return;
   }
+  if (t.dataset.change === 'step-assignee') {
+    const task = taskById(state, t.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(t.dataset.step));
+    const m = memberById(state, t.value);
+    if (!task || !step || !m) return;
+    const prevName = roleName(step.role);
+    step.role = m.id;
+    W.activityPush(state, {
+      type: 'STEP_ASSIGNED',
+      level: 'info',
+      actor: m.id,
+      taskId: task.id,
+      message: `${step.index}단계 ${step.name} 담당 AI를 「${prevName}」 → 「${m.name}」로 바꿨습니다.`,
+    });
+    save();
+    render();
+    toast(`${step.index}단계 담당 AI → ${m.name}`);
+    return;
+  }
   if (t.dataset.change === 'qa-task') {
     ui.qaTaskId = t.value;
     state.ui.qaTaskId = t.value;
@@ -2652,17 +3167,23 @@ function boot() {
   testGitHub(false);
 }
 
-boot();
+// Importing app.js twice (e.g. a module check with a different URL) must not boot twice.
+if (!window.__AIOFFICE_BOOTED__) {
+  window.__AIOFFICE_BOOTED__ = true;
+  boot();
 
-// expose a tiny debug surface for automated verification (read-only helpers)
-window.AIOffice = {
-  getState: () => state,
-  route: currentRoute,
-  card: (taskId, stepIndex) => {
-    const t = taskById(state, taskId);
-    const s = t && t.steps.find((x) => x.index === stepIndex);
-    return t && s ? W.buildTaskCard(t, s, state) : '';
-  },
-  plan: (text) => planTask(text, { projects: state.projects, team: state.team, tasks: state.tasks }),
-  version: '1.0.0',
-};
+  // expose a tiny debug surface for automated verification (read-only helpers)
+  window.AIOffice = {
+    getState: () => state,
+    route: currentRoute,
+    card: (taskId, stepIndex) => {
+      const t = taskById(state, taskId);
+      const s = t && t.steps.find((x) => x.index === stepIndex);
+      return t && s ? W.buildTaskCard(t, s, state) : '';
+    },
+    plan: (text) =>
+      planTask(text, { projects: state.projects, team: state.team, tasks: state.tasks }),
+    safeWebUrl,
+    version: '1.1.0',
+  };
+}

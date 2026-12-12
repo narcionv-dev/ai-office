@@ -1,11 +1,11 @@
 {
-  "at": "2026-12-12T23:15:31",
+  "at": "2026-12-13T00:12:09",
   "ok": true,
   "results": [
     {
       "name": "app boots and modules load",
       "ok": true,
-      "detail": "window.AIOffice.version=1.0.0"
+      "detail": "window.AIOffice.version=1.1.0"
     },
     {
       "name": "all 5 ES modules import cleanly",
@@ -95,7 +95,7 @@
     {
       "name": "START TASK opens Task Detail",
       "ok": true,
-      "detail": "TASK-20261212-002"
+      "detail": "TASK-20261213-001"
     },
     {
       "name": "Task Detail shows 9 pipeline steps",
@@ -110,12 +110,12 @@
     {
       "name": "GitHub workflow metadata attached",
       "ok": true,
-      "detail": "{\"stage\": \"task\", \"branch\": \"feat/task-20261212-002\"}"
+      "detail": "{\"stage\": \"task\", \"branch\": \"feat/task-20261213-001\"}"
     },
     {
       "name": "COPY PROMPT puts the full structured card on the clipboard",
       "ok": true,
-      "detail": "2763 chars, starts: '# AI OFFICE · TASK CARD (v1.0)\\n> 단계 1/9 — 요구사항 분'"
+      "detail": "2990 chars, starts: '# AI OFFICE · TASK CARD (v1.0)\\n> 단계 1/9 — 요구사항 분'"
     },
     {
       "name": "copying moves the step to WORKING",
@@ -130,22 +130,22 @@
     {
       "name": "step 2 (ChatGPT UX) card carries step 1's result",
       "ok": true,
-      "detail": "2979 chars"
+      "detail": "3206 chars"
     },
     {
       "name": "Task Detail renders the injected card in the UI",
       "ok": true,
-      "detail": "2979 chars"
+      "detail": "3206 chars"
     },
     {
       "name": "Muse card (step 3) includes both previous results",
       "ok": true,
-      "detail": "3070 chars"
+      "detail": "3222 chars"
     },
     {
       "name": "step 4 (Pickle 1) card receives Muse's result",
       "ok": true,
-      "detail": "3171 chars"
+      "detail": "3315 chars"
     },
     {
       "name": "activity log + notifications recorded the handoffs",
@@ -175,7 +175,7 @@
     {
       "name": "Create Fix Task builds the fix loop (ChatGPT → Pickle 1 → QA)",
       "ok": true,
-      "detail": "{\"id\": \"TASK-20261212-005\", \"parent\": \"TASK-20261212-002\", \"steps\": 4, \"type\": \"FIX\"}"
+      "detail": "{\"id\": \"TASK-20261213-002\", \"parent\": \"TASK-20261213-001\", \"steps\": 4, \"type\": \"FIX\"}"
     },
     {
       "name": "new project can be added",
@@ -193,9 +193,134 @@
       "detail": "Muse Web v2"
     },
     {
+      "name": "new-member form auto-suggests initials from the name",
+      "ok": true,
+      "detail": "까피"
+    },
+    {
+      "name": "add-member modal fits @1440 (0px horizontal overflow)",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "custom AI member is saved in state.team (roles · connection · endpoint · instructions)",
+      "ok": true,
+      "detail": "{\"id\": \"ai-member\", \"roles\": [\"PLANNER\", \"BUILDER\"], \"initials\": \"까피\", \"accent\": \"#10a37f\", \"connectionType\": \"MCP\", \"endpoint\": \"https://example.invalid/mcp\", \"model\": \"Pickle Agent\", \"instructions\": \"CUSTOM-AI-INSTRUCTION — 확인한 것만 PASS로 적는다.\", \"enabled\": true, \"custom\": true, \"assigned\": 0}"
+    },
+    {
+      "name": "endpoint field appears for non-MANUAL connection types",
+      "ok": true,
+      "detail": "visible=True"
+    },
+    {
+      "name": "seed members have no delete button (only custom ones can be removed)",
+      "ok": true,
+      "detail": "chatgpt delete button absent"
+    },
+    {
+      "name": "custom AI member persists across reload (localStorage)",
+      "ok": true,
+      "detail": "{\"id\": \"ai-member\", \"model\": \"Pickle Agent\"}"
+    },
+    {
+      "name": "담당 AI selector offers every team member and reassigns the step",
+      "ok": true,
+      "detail": "options=7, step4 role=ai-member"
+    },
+    {
+      "name": "COPY PROMPT carries the reassigned AI's name, roles, model and instructions",
+      "ok": true,
+      "detail": "3271 chars"
+    },
+    {
+      "name": "PASTE RESULT from the custom AI completes the step and readies the next one",
+      "ok": true,
+      "detail": "{\"status\": \"COMPLETED\", \"has\": true, \"next\": \"READY\"}"
+    },
+    {
+      "name": "step assignment persists across reload",
+      "ok": true,
+      "detail": "{\"role\": \"ai-member\", \"has\": true}"
+    },
+    {
+      "name": "custom AI member can be edited (커넥터 설정 · initials kept)",
+      "ok": true,
+      "detail": "{\"model\": \"Pickle Agent v2\", \"initials\": \"까피\", \"roles\": [\"PLANNER\", \"BUILDER\"]}"
+    },
+    {
+      "name": "deleting a custom AI asks first, reassigns its steps and keeps task history",
+      "ok": true,
+      "detail": "{\"team\": 6, \"exists\": false, \"teamIds\": [\"chatgpt\", \"muse\", \"pickle1\", \"pickle2\", \"kling\", \"github\"], \"role\": \"chatgpt\", \"has\": true}"
+    },
+    {
+      "name": "Claude preset fills name · provider · roles · model · webUrl",
+      "ok": true,
+      "detail": "{\"name\": \"Claude\", \"provider\": \"Anthropic\", \"model\": \"Claude Sonnet 4\", \"web\": \"https://claude.ai\", \"initials\": \"CLA\", \"roles\": [\"PLANNER\", \"REVIEWER\"]}"
+    },
+    {
+      "name": "preset AI is added as a MANUAL member with its web link",
+      "ok": true,
+      "detail": "{\"id\": \"ai-claude\", \"type\": \"MANUAL\", \"web\": \"https://claude.ai/\", \"custom\": true}"
+    },
+    {
+      "name": "AI team card shows [AI 열기 ↗] with target/rel set",
+      "ok": true,
+      "detail": "https://claude.ai/"
+    },
+    {
+      "name": "typing only a name + Enter adds the AI immediately",
+      "ok": true,
+      "detail": "{\"id\": \"ai-grok\", \"roles\": [\"PLANNER\"], \"type\": \"MANUAL\"}"
+    },
+    {
+      "name": "javascript: link is rejected and never rendered",
+      "ok": true,
+      "detail": "{\"id\": \"ai-badlink-ai\", \"web\": \"\"}"
+    },
+    {
+      "name": "PLAN TASK detects called AI names and maps them to steps",
+      "ok": true,
+      "detail": "{\"title\": \"렌즈 비교 화면에서 UX 검토하고 카피 다듬어\", \"mentions\": [{\"name\": \"Claude\", \"step\": 2, \"existing\": true}, {\"name\": \"Gemini\", \"step\": 3, \"existing\": false}]}"
+    },
+    {
+      "name": "AI names are removed from the plan title",
+      "ok": true,
+      "detail": "렌즈 비교 화면에서 UX 검토하고 카피 다듬어"
+    },
+    {
+      "name": "START TASK hires the unknown AI as a MANUAL member (no duplicate Claude)",
+      "ok": true,
+      "detail": "{\"gemini\": {\"type\": \"MANUAL\", \"web\": \"https://gemini.google.com/\", \"custom\": true, \"addedFrom\": \"command\"}, \"claudeCount\": 1, \"roles\": [\"Claude\", \"Gemini\"]}"
+    },
+    {
+      "name": "detected AIs are assigned to their steps",
+      "ok": true,
+      "detail": "[\"Claude\", \"Gemini\"]"
+    },
+    {
+      "name": "step card offers [AI 열기 ↗] with the AI's link",
+      "ok": true,
+      "detail": "https://claude.ai/"
+    },
+    {
+      "name": "[복사 후 열기 ↗] copies the Claude card and opens its link",
+      "ok": true,
+      "detail": "opened=['https://claude.ai/'], step=WORKING, 2979 chars"
+    },
+    {
+      "name": "step whose AI has no link shows no open button",
+      "ok": true,
+      "detail": "{\"step\": 3, \"ai\": \"Muse\", \"web\": \"\"}"
+    },
+    {
+      "name": "dashboard hand-off rows offer [AI 열기 ↗]",
+      "ok": true,
+      "detail": "links=3"
+    },
+    {
       "name": "step can be skipped (optional step auto-skips too)",
       "ok": true,
-      "detail": "[\"COMPLETED\", \"COMPLETED\", \"COMPLETED\", \"READY\", \"SKIPPED\", \"SKIPPED\", \"READY\", \"WAITING\", \"WAITING\"]"
+      "detail": "[\"COMPLETED\", \"COMPLETED\", \"COMPLETED\", \"COMPLETED\", \"SKIPPED\", \"SKIPPED\", \"READY\", \"WAITING\", \"WAITING\"]"
     },
     {
       "name": "skipped step can be revived",
@@ -208,14 +333,24 @@
       "detail": "unread=0, badgeHidden=True"
     },
     {
-      "name": "GitHub 403/한도 초과 시 앱이 가짜 데이터 대신 원인과 안내를 표시",
+      "name": "GitHub tab loads real narcionv-dev/kkabi-office data",
       "ok": true,
-      "detail": "GITHUB & DOCS GitHub·문서 공개 저장소는 토큰 없이 읽습니다. 실제 api.github.com 응답만 표시하고, 없는 것을 있는 것처럼 그리지 않습니다. 까비오피스 · kkabi-office 만화뷰어 · comic-viewer-android 밈 키보드 · k-meme-a"
+      "detail": "GITHUB & DOCS GitHub·문서 공개 저장소는 토큰 없이 읽습니다. 실제 api.github.com 응답만 표시하고, 없는 것을 있는"
     },
     {
-      "name": "실데이터 없음이 화면에 명시됨(모른 채 성공처럼 그리지 않음)",
+      "name": "no GitHub error notice",
       "ok": true,
       "detail": ""
+    },
+    {
+      "name": "AI/ docs listed from the repo",
+      "ok": true,
+      "detail": "docs=6"
+    },
+    {
+      "name": "AI/MASTER.md content is the real file",
+      "ok": true,
+      "detail": "3009 chars"
     },
     {
       "name": "overflow @390 · dashboard",
@@ -268,6 +403,16 @@
       "detail": "overflow=0px"
     },
     {
+      "name": "overflow @390 · add-member modal",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "overflow @390 · task detail with 담당 AI selector",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
       "name": "mobile drawer opens and closes",
       "ok": true,
       "detail": "open=True, closed=True"
@@ -280,7 +425,7 @@
     {
       "name": "localStorage holds no token-like secret",
       "ok": true,
-      "detail": "46543 chars"
+      "detail": "71556 chars"
     },
     {
       "name": "sessionStorage only holds optional key slots (empty here)",

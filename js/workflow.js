@@ -17,10 +17,10 @@ import {
   makeGitHubTrack,
   uid,
   nowIso,
-  taskIdFor,
+  uniqueTaskId,
   memberById,
   projectById,
-} from './data.js';
+} from './data.js?v=1.1.0';
 
 export { STEP_STATUS, TASK_STATUS, QA_VERDICT };
 
@@ -121,7 +121,10 @@ export function actionableSteps(state) {
 
 export function createTaskFromPlan(plan, state, opts = {}) {
   const task = {
-    id: plan.taskId || taskIdFor(new Date(), state.tasks.length + 1),
+    id:
+      plan.taskId && !state.tasks.some((t) => t.id === plan.taskId)
+        ? plan.taskId
+        : uniqueTaskId(state),
     title: plan.title,
     goal: plan.goal,
     priority: plan.priority || 'MEDIUM',
@@ -225,6 +228,13 @@ export function buildTaskCard(task, step, state) {
 
   sections.push(['GOAL', task.goal || task.title]);
 
+  if (member) {
+    sections.push([
+      `AI INSTRUCTIONS — ${member.roles.join(' / ')}`,
+      member.instructions || '- (등록된 지시문 없음)',
+    ]);
+  }
+
   const mem = [];
   if (memory.purpose) mem.push(`- 목적: ${memory.purpose}`);
   if (memory.current) mem.push(`- 현재 상태: ${memory.current}`);
@@ -300,6 +310,8 @@ export function buildTaskCard(task, step, state) {
   lines.push(`> 단계 ${step.index}/${total} — ${step.name}`);
   lines.push('');
   lines.push(`ROLE: ${roleLine(member)}`);
+  if (member && member.model) lines.push(`MODEL: ${member.model}`);
+  if (member && /^https?:\/\//i.test(String(member.webUrl || '').trim())) lines.push(`WEB: ${String(member.webUrl).trim()}`);
   lines.push(`TASK ID: ${task.id}`);
   lines.push(
     `PROJECT: ${project ? `${project.name} (${project.owner}/${project.repo})` : task.projectId || '(미지정)'}${
@@ -637,7 +649,7 @@ export function createFixTask(sourceTask, state, issueIds) {
     .join('\n');
 
   const task = {
-    id: taskIdFor(new Date(), state.tasks.length + 1),
+    id: uniqueTaskId(state),
     title: `[수정] ${sourceTask.title}`,
     goal: `${sourceTask.id} QA에서 나온 ${issues.length}건의 이슈를 수정하고 재검증한다.`,
     priority: issues.some((i) => i.severity === 'CRITICAL') ? 'URGENT' : 'HIGH',

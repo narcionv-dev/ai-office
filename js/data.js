@@ -18,6 +18,116 @@ export const memberKeyName = (memberId) => `ai_office_key_${memberId}`;
 
 export const CONNECTION_TYPES = ['MANUAL', 'API', 'MCP', 'WEBHOOK'];
 
+/** Roles offered when a new AI member is added (free text is also allowed). */
+export const ROLE_OPTIONS = [
+  'PROJECT MANAGER',
+  'PLANNER',
+  'DESIGNER',
+  'BUILDER',
+  'QA',
+  'CODE REVIEWER',
+  'MOTION',
+  'REVIEWER',
+  'SOURCE CONTROL',
+  'PROJECT STORAGE',
+  'CUSTOM',
+];
+
+/** Accent palette for member avatars (first one is the default for new AIs). */
+export const MEMBER_ACCENTS = [
+  '#10a37f',
+  '#8b5cf6',
+  '#22c55e',
+  '#f59e0b',
+  '#ec4899',
+  '#3b82f6',
+  '#06b6d4',
+  '#ef4444',
+  '#a855f7',
+  '#14b8a6',
+];
+
+/**
+ * One-click presets for "+ AI 멤버 추가".
+ * Every preset is added as MANUAL — AI OFFICE never pretends to call an API.
+ * `webUrl` is the AI's own web app, used by [AI 열기 ↗].
+ * `aliases` feed command-center name detection (planner.js).
+ */
+export const AI_PRESETS = [
+  {
+    key: 'claude',
+    name: 'Claude',
+    provider: 'Anthropic',
+    model: 'Claude Sonnet 4',
+    roles: ['REVIEWER', 'PLANNER'],
+    accent: '#d97757',
+    webUrl: 'https://claude.ai',
+    aliases: ['claude', '클로드'],
+    instructions:
+      '긴 문서·코드 리뷰와 기획 검토를 맡는다. 작업 카드의 요구사항·수용 기준과 결과를 한 줄씩 대조하고, 확인하지 못한 것은 PASS로 적지 않는다.',
+  },
+  {
+    key: 'gemini',
+    name: 'Gemini',
+    provider: 'Google',
+    model: 'Gemini 2.5 Pro',
+    roles: ['PLANNER', 'REVIEWER'],
+    accent: '#4285f4',
+    webUrl: 'https://gemini.google.com',
+    aliases: ['gemini', '제미나이'],
+    instructions:
+      '리서치·자료 정리·대안 비교를 맡는다. 출처가 확인된 내용만 쓰고, 추측은 추측이라고 표시한다.',
+  },
+  {
+    key: 'grok',
+    name: 'Grok',
+    provider: 'xAI',
+    model: 'Grok 4',
+    roles: ['REVIEWER', 'CUSTOM'],
+    accent: '#64748b',
+    webUrl: 'https://grok.com',
+    aliases: ['grok', '그록'],
+    instructions: '실시간 이슈·X 반응·최신 동향 확인을 맡는다. 확인된 게시물과 시점을 함께 적는다.',
+  },
+  {
+    key: 'perplexity',
+    name: 'Perplexity',
+    provider: 'Perplexity',
+    model: 'Perplexity Sonar',
+    roles: ['REVIEWER', 'CUSTOM'],
+    accent: '#20b8cd',
+    webUrl: 'https://www.perplexity.ai',
+    aliases: ['perplexity', '퍼플렉시티'],
+    instructions: '출처가 붙은 조사·사실 확인을 맡는다. 각 주장에 링크를 붙이고, 출처가 없으면 확인 불가로 적는다.',
+  },
+  {
+    key: 'cursor',
+    name: 'Cursor',
+    provider: 'Cursor',
+    model: 'Cursor Agent',
+    roles: ['BUILDER'],
+    accent: '#7c3aed',
+    webUrl: 'https://www.cursor.com',
+    aliases: ['cursor', '커서'],
+    instructions: '코드 구현·수정을 맡는다. 바꾼 파일·이유·검증 방법을 결과에 남기고, 범위 밖 리팩터링은 하지 않는다.',
+  },
+  {
+    key: 'kkaba',
+    name: '까바 피클',
+    provider: 'Pickle',
+    model: 'Pickle Agent (@kkaba1)',
+    roles: ['PROJECT MANAGER', 'REVIEWER'],
+    accent: '#8b5cf6',
+    webUrl: '',
+    aliases: ['까바 피클', '까바피클', '까바', 'kkaba'],
+    instructions:
+      '사용자가 @kkaba1로 부르는 Pickle 비서. 계획 검토와 최종 확인을 맡고, 결정이 필요한 것은 사용자에게 한 번에 묻는다.',
+  },
+];
+
+/** Preset lookup by key (used by the add-member modal and the planner). */
+export const presetByKey = (key) => AI_PRESETS.find((p) => p.key === key) || null;
+
 export const API_STATUS = {
   NOT_CONNECTED: 'NOT_CONNECTED',
   CONNECTED: 'CONNECTED',
@@ -191,6 +301,69 @@ export function taskIdFor(date = new Date(), seq = 1) {
   return `TASK-${y}${m}${d}-${String(seq).padStart(3, '0')}`;
 }
 
+/** Local calendar day of an ISO timestamp (createdAt is stored in UTC). */
+function localDayKey(value) {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Next TASK id for the local day, guaranteed not to collide with an existing task. */
+export function uniqueTaskId(state, date = new Date()) {
+  const tasks = (state && state.tasks) || [];
+  const today = localDayKey(date);
+  let seq = tasks.filter((t) => t.createdAt && localDayKey(t.createdAt) === today).length + 1;
+  let id = taskIdFor(date, seq);
+  const ids = new Set(tasks.map((t) => t.id));
+  while (ids.has(id)) {
+    seq += 1;
+    id = taskIdFor(date, seq);
+  }
+  return id;
+}
+
+/** Suggest 2–3 avatar initials from a member name (e.g. "까바 피클" → "까피", "Claude" → "CLA"). */
+export function suggestInitials(name) {
+  const cleaned = String(name || '').trim();
+  if (!cleaned) return 'AI';
+  const words = cleaned.split(/[\s._-]+/).filter(Boolean);
+  if (words.length > 1) {
+    return words
+      .map((w) => w[0])
+      .join('')
+      .toUpperCase()
+      .slice(0, 3);
+  }
+  const word = words[0];
+  if (/^[A-Za-z0-9]+$/.test(word)) return word.slice(0, 3).toUpperCase();
+  return word.slice(0, 2);
+}
+
+/** Keep initials 2–3 characters, uppercase; fall back to the name suggestion. */
+export function normalizeInitials(value, fallbackName = '') {
+  const raw = String(value || '').trim() || suggestInitials(fallbackName);
+  const cleaned = raw.replace(/\s+/g, '').toUpperCase().slice(0, 3);
+  return cleaned || 'AI';
+}
+
+/** Build an id that is unique inside state.team (ASCII slug, never the empty string). */
+export function uniqueMemberId(state, name) {
+  const base = String(name || '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 24);
+  const root = base ? `ai-${base}` : 'ai-member';
+  let id = root;
+  let n = 2;
+  while ((state.team || []).some((m) => m.id === id)) {
+    id = `${root}-${n}`;
+    n += 1;
+  }
+  return id;
+}
+
 /* ── Workflow / QA builders ───────────────────────────────────────────────── */
 
 export function makeSteps() {
@@ -249,6 +422,7 @@ export const SEED_TEAM = [
       '기획·요구사항 정리·UX 분석·최종 검수를 맡는다. AI OFFICE가 만든 작업 카드를 ChatGPT에 붙여 넣고, 답변을 [PASTE RESULT]로 회수한다. API 연동 전까지는 자동 호출하지 않는다.',
     accent: '#10a37f',
     initials: 'GPT',
+    webUrl: 'https://chatgpt.com',
   },
   {
     id: 'muse',
@@ -264,6 +438,7 @@ export const SEED_TEAM = [
       'UI/UX 시안, 레이아웃, 색·타이포, 컴포넌트 상태를 설계한다. 기존 프로젝트의 디자인 톤(AI/DESIGN.md, AI/UX.md)을 먼저 읽고 바뀌는 부분만 제안한다.',
     accent: '#8b5cf6',
     initials: 'MS',
+    webUrl: '',
   },
   {
     id: 'pickle1',
@@ -279,6 +454,7 @@ export const SEED_TEAM = [
       '실제 코드를 구현한다. 디자인 결과와 프로젝트 규칙(캐시 버전, 무빌드 정적 구조 등)을 지키고, 바꾼 파일·이유·검증 방법을 결과에 남긴다.',
     accent: '#22c55e',
     initials: 'P1',
+    webUrl: '',
   },
   {
     id: 'pickle2',
@@ -294,6 +470,7 @@ export const SEED_TEAM = [
       '15항목 QA 체크리스트로 판정하고, 문제를 Problem / Severity / File / Description / Suggested Fix 형식으로 기록한다. 확인하지 못한 항목은 PASS로 적지 않는다.',
     accent: '#f59e0b',
     initials: 'P2',
+    webUrl: '',
   },
   {
     id: 'kling',
@@ -309,6 +486,7 @@ export const SEED_TEAM = [
       '모션·영상·시각 자산이 필요한 작업에서만 호출한다(6단계, 선택). 필요 없는 작업은 단계를 SKIPPED로 넘긴다.',
     accent: '#ec4899',
     initials: 'KL',
+    webUrl: 'https://app.klingai.com',
   },
   {
     id: 'github',
@@ -324,6 +502,7 @@ export const SEED_TEAM = [
       '공개 저장소는 토큰 없이 읽는다. 쓰기(이슈·PR·커밋·파일 반영)는 사용자가 Settings에서 넣은 PAT가 sessionStorage에 있을 때만 가능하며, 탭을 닫으면 사라진다.',
     accent: '#3b82f6',
     initials: 'GH',
+    webUrl: 'https://github.com',
   },
 ];
 
@@ -765,6 +944,8 @@ function migrate(state) {
   merged.settings = { ...base.settings, ...(state.settings || {}) };
   merged.meta = { ...base.meta, ...(state.meta || {}) };
   if (!Array.isArray(merged.team) || !merged.team.length) merged.team = base.team;
+  // Older saved states have no webUrl/custom — fill honest defaults (no invented links).
+  merged.team = merged.team.map((m) => ({ webUrl: '', custom: false, ...m }));
   if (!Array.isArray(merged.projects) || !merged.projects.length) merged.projects = base.projects;
   if (!Array.isArray(merged.tasks)) merged.tasks = base.tasks;
   if (!Array.isArray(merged.activity)) merged.activity = [];

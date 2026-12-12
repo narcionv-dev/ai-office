@@ -2456,3 +2456,303 @@ pre,
     transition-duration: 0.001ms !important;
   }
 }
+
+/* ── GitHub: 파일 확인 → 수정안 → diff → 커밋·PR ─────────────────────────── */
+
+.wf-stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.wf-stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 5px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  min-width: 0;
+}
+
+.wf-stage b {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--surface-3);
+  color: var(--muted);
+  font-size: 10px;
+  flex: 0 0 auto;
+}
+
+.wf-stage.done {
+  border-color: var(--ok-line);
+  background: var(--ok-soft);
+  color: var(--text-2);
+}
+
+.wf-stage.done b {
+  background: var(--ok);
+  color: #fff;
+}
+
+.wf-stage.current {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  color: var(--text);
+}
+
+.wf-stage.current b {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.wf-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 280px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.wf-branch-select {
+  width: auto;
+  max-width: 170px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  font-size: 12px;
+}
+
+.wf-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1px;
+  font-size: 11.5px;
+  min-width: 0;
+}
+
+.wf-crumb {
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+  padding: 2px 5px;
+  border-radius: var(--radius-xs);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.wf-crumb:hover {
+  background: var(--surface-3);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.wf-sep {
+  color: var(--muted);
+}
+
+.wf-files {
+  display: grid;
+  gap: 1px;
+  max-height: 460px;
+  overflow: auto;
+  min-width: 0;
+}
+
+.wf-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wf-file:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.wf-file.on {
+  border-color: var(--border-strong);
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.wf-file.is-dir .wf-name {
+  font-weight: 700;
+}
+
+.wf-file .wf-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wf-file .wf-meta {
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.wf-filebar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wf-textarea {
+  min-height: 300px;
+}
+
+.wf-diff-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 2px 8px;
+}
+
+.wf-stat {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.wf-stat.add {
+  color: var(--ok);
+  background: var(--ok-soft);
+}
+
+.wf-stat.del {
+  color: var(--err);
+  background: var(--err-soft);
+}
+
+.wf-diff {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  overflow: auto;
+  max-height: 420px;
+  max-width: 100%;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.wf-line {
+  display: flex;
+  gap: 6px;
+  padding: 0 8px;
+  white-space: pre;
+  min-width: max-content;
+}
+
+.wf-line .wf-ln {
+  width: 30px;
+  flex: 0 0 auto;
+  text-align: right;
+  color: var(--muted);
+  user-select: none;
+}
+
+.wf-line .wf-sign {
+  width: 8px;
+  flex: 0 0 auto;
+}
+
+.wf-line code {
+  font: inherit;
+  color: inherit;
+}
+
+.wf-line.add {
+  background: var(--ok-soft);
+}
+
+.wf-line.add .wf-sign,
+.wf-line.add .wf-ln {
+  color: var(--ok);
+}
+
+.wf-line.del {
+  background: var(--err-soft);
+}
+
+.wf-line.del .wf-sign,
+.wf-line.del .wf-ln {
+  color: var(--err);
+}
+
+.wf-static {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  overflow-wrap: anywhere;
+}
+
+.wf-warn {
+  color: var(--warn);
+}
+
+.wf-result {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  min-width: 0;
+}
+
+@media (max-width: 960px) {
+  .wf-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wf-files {
+    max-height: 300px;
+  }
+}
+
+@media (max-width: 480px) {
+  .wf-branch-select {
+    max-width: 150px;
+  }
+
+  .wf-textarea {
+    min-height: 220px;
+  }
+
+  .wf-diff {
+    max-height: 320px;
+  }
+}
+
+.wf-branch-tag {
+  margin-left: auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

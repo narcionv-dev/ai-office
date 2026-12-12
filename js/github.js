@@ -7,7 +7,7 @@
  * No token is hardcoded anywhere. No fake endpoints.
  */
 
-import { GH_API_BASE, GH_TOKEN_KEY } from './data.js?v=1.1.0b';
+import { GH_API_BASE, GH_TOKEN_KEY } from './data.js?v=1.3.1';
 
 export class GitHubError extends Error {
   constructor(message, { status = 0, url = '', hint = '' } = {}) {
@@ -49,6 +49,41 @@ export function tokenPreview() {
   if (!t) return '';
   return `${t.slice(0, 4)}…${t.slice(-4)} (sessionStorage)`;
 }
+
+/* ── Secret / token scan (shared safety net for every write) ─────────────── */
+
+const SECRET_PATTERNS = [
+  { label: 'ghp_ (GitHub PAT)', re: /ghp_[A-Za-z0-9]{20,}/g },
+  { label: 'gho_/ghu_/ghs_/ghr_ (GitHub token)', re: /gh[ousr]_[A-Za-z0-9]{20,}/g },
+  { label: 'github_pat_ (GitHub fine-grained PAT)', re: /github_pat_[A-Za-z0-9_]{20,}/g },
+  { label: 'sk- (OpenAI·Anthropic 키)', re: /\bsk-[A-Za-z0-9_-]{16,}/g },
+  { label: 'AIza (Google API 키)', re: /\bAIza[0-9A-Za-z_-]{20,}/g },
+  { label: 'xai- (xAI 키)', re: /\bxai-[A-Za-z0-9]{16,}/g },
+  { label: 'gsk_ (Groq 키)', re: /\bgsk_[A-Za-z0-9]{20,}/g },
+];
+
+/** Count token-like values in a text. Returns [{ label, count }]. */
+export function scanSecrets(text) {
+  const body = String(text === null || text === undefined ? '' : text);
+  const out = [];
+  SECRET_PATTERNS.forEach((p) => {
+    const m = body.match(p.re);
+    if (m && m.length) out.push({ label: p.label, count: m.length });
+  });
+  return out;
+}
+
+/** Labels whose count grew between the original and the edited text. */
+export function newSecrets(before, after) {
+  const old = {};
+  scanSecrets(before).forEach((s) => {
+    old[s.label] = s.count;
+  });
+  return scanSecrets(after)
+    .filter((s) => s.count > (old[s.label] || 0))
+    .map((s) => s.label);
+}
+
 
 /* ── Core fetch ──────────────────────────────────────────────────────────── */
 
@@ -223,13 +258,44 @@ export async function actionsRuns(owner, repo, perPage = 8) {
   }
 }
 
-/** List files in a repository directory (default AI/). */
-export async function listDir(owner, repo, dir = 'AI', ref = '') {
+function encodePath(path) {
+  return String(path || '')
+    .replace(/^\/+|\/+$/g, '')
+    .split('/')
+    .filter(Boolean)
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+}
+
+/** Encode a branch name for a URL path, keeping the slashes between segments. */
+function encodeRef(ref) {
+  return String(ref || '')
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+}
+
+/** Plain collation: directories first, then files, natural name order. */
+function byDirThenName(a, b) {
+  const da = a.type === 'dir' ? 0 : 1;
+  const db = b.type === 'dir' ? 0 : 1;
+  if (da !== db) return da - db;
+  return a.name.localeCompare(b.name, 'en', { numeric: true, sensitivity: 'base' });
+}
+
+/**
+ * List a repository directory. `dir` may be "" (repository root) or any path.
+ * Directories come first, then files, both in name order.
+ */
+export async function listDir(owner, repo, dir = '', ref = '') {
+  const clean = String(dir || '').replace(/^\/+|\/+$/g, '');
   const q = ref ? `?ref=${encodeURIComponent(ref)}` : '';
   try {
-    const d = await ghFetch(`/repos/${owner}/${repo}/contents/${dir}${q}`);
+    const d = await ghFetch(`/repos/${owner}/${repo}/contents${clean ? `/${encodePath(clean)}` : ''}${q}`);
     if (!Array.isArray(d)) return [];
-    return d.map((f) => ({ name: f.name, path: f.path, size: f.size, type: f.type, sha: f.sha }));
+    return d
+      .map((f) => ({ name: f.name, path: f.path, size: f.size, type: f.type, sha: f.sha }))
+      .sort(byDirThenName);
   } catch (err) {
     if (err instanceof GitHubError && err.status === 404) return [];
     throw err;
@@ -239,10 +305,10 @@ export async function listDir(owner, repo, dir = 'AI', ref = '') {
 /** Read one file as text (contents API raw media type, works for public + token). */
 export async function readFile(owner, repo, path, ref = '') {
   const q = ref ? `?ref=${encodeURIComponent(ref)}` : '';
-  const content = await ghFetch(`/repos/${owner}/${repo}/contents/${path}${q}`, { raw: true });
+  const content = await ghFetch(`/repos/${owner}/${repo}/contents/${encodePath(path)}${q}`, { raw: true });
   let sha = '';
   try {
-    const meta = await ghFetch(`/repos/${owner}/${repo}/contents/${path}${q}`, { method: 'GET' });
+    const meta = await ghFetch(`/repos/${owner}/${repo}/contents/${encodePath(path)}${q}`, { method: 'GET' });
     sha = meta && meta.sha ? meta.sha : '';
   } catch (err) {
     /* sha is optional */
@@ -269,20 +335,82 @@ function toBase64Utf8(text) {
   return btoa(bin);
 }
 
-/** Create or update a file (docs sync). Requires PAT with contents:write. */
-export async function putFile(owner, repo, path, content, message, sha) {
+function assertNoSecrets(text, where) {
+  const hit = scanSecrets(text);
+  if (hit.length) {
+    throw new GitHubError(`시크릿 의심 패턴이 있어 ${where}을(를) 중단했습니다: ${hit.map((h) => h.label).join(', ')}`, {
+      hint: '토큰·API 키로 보이는 값을 지우거나 환경변수/시크릿 저장소로 옮긴 뒤 다시 시도하세요.',
+    });
+  }
+}
+
+/**
+ * Create or update a file. Requires PAT with contents:write.
+ * `sha` is the blob sha of the file on the target branch (omit it for a new file).
+ * `branch` is optional; when given, the commit lands on that branch instead of the default.
+ * Token / API-key looking content is refused before any request is sent.
+ */
+export async function putFile(owner, repo, path, content, message, sha, branch = '') {
   assertToken();
+  assertNoSecrets(content, `커밋(${path})`);
+  assertNoSecrets(message, '커밋 메시지');
   const body = {
     message: message || `docs: update ${path}`,
     content: toBase64Utf8(content),
   };
   if (sha) body.sha = sha;
-  const d = await ghFetch(`/repos/${owner}/${repo}/contents/${path}`, { method: 'PUT', body });
+  if (branch) body.branch = branch;
+  const d = await ghFetch(`/repos/${owner}/${repo}/contents/${encodePath(path)}`, { method: 'PUT', body });
   return {
     path: d.content ? d.content.path : path,
     sha: d.content ? d.content.sha : '',
     commit: d.commit ? d.commit.sha : '',
     url: d.commit ? d.commit.html_url : '',
+    branch: branch || '',
+  };
+}
+
+/** Head commit sha of a branch. Throws GitHubError(404) when the branch does not exist. */
+export async function getBranchSha(owner, repo, branch) {
+  const d = await ghFetch(`/repos/${owner}/${repo}/git/ref/heads/${encodeRef(branch)}`);
+  return d && d.object && d.object.sha ? d.object.sha : '';
+}
+
+/** Create a branch from another branch. Requires PAT with contents:write. */
+export async function createBranch(owner, repo, newBranch, fromBranch) {
+  assertToken();
+  const baseSha = await getBranchSha(owner, repo, fromBranch);
+  if (!baseSha) {
+    throw new GitHubError(`브랜치 ${fromBranch}의 커밋을 찾지 못했습니다.`, {
+      hint: '기준 브랜치 이름을 확인해 주세요.',
+    });
+  }
+  const d = await ghFetch(`/repos/${owner}/${repo}/git/refs`, {
+    method: 'POST',
+    body: { ref: `refs/heads/${newBranch}`, sha: baseSha },
+  });
+  return {
+    ref: d && d.ref ? d.ref : `refs/heads/${newBranch}`,
+    branch: newBranch,
+    sha: d && d.object ? d.object.sha : baseSha,
+  };
+}
+
+/** Open a pull request. Requires PAT with pull_requests:write. Never merges. */
+export async function createPullRequest(owner, repo, { title, body, head, base, draft = false }) {
+  assertToken();
+  assertNoSecrets(`${title || ''}\n${body || ''}`, 'PR 생성');
+  const d = await ghFetch(`/repos/${owner}/${repo}/pulls`, {
+    method: 'POST',
+    body: { title, body, head, base, draft: Boolean(draft) },
+  });
+  return {
+    number: d.number,
+    url: d.html_url,
+    state: d.state,
+    title: d.title,
+    head: d.head ? d.head.ref : head,
+    base: d.base ? d.base.ref : base,
   };
 }
 

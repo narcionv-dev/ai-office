@@ -451,6 +451,34 @@ def run(headed=False):
             muse_model = page.evaluate("() => window.AIOffice.getState().team.find(m => m.id === 'muse').model")
             check("connector settings are editable", muse_model == "Muse Web v2", muse_model)
 
+            # ── 8b-2. an old (v1.0) saved state gets the seed web links back ──
+            page.evaluate(
+                """() => {
+                    const raw = localStorage.getItem('ai_office_state_v1') || JSON.stringify(window.AIOffice.getState());
+                    const s = JSON.parse(raw);
+                    s.team = s.team.map((m) => {
+                      const copy = { ...m };
+                      delete copy.webUrl;
+                      delete copy.custom;
+                      return copy;
+                    });
+                    localStorage.setItem('ai_office_state_v1', JSON.stringify(s));
+                }"""
+            )
+            page.reload(wait_until="load")
+            page.wait_for_selector('[data-action="new-member"]', timeout=8000)
+            migrated = page.evaluate(
+                "() => Object.fromEntries(window.AIOffice.getState().team.map((m) => [m.id, m.webUrl]))"
+            )
+            check(
+                "a v1.0 saved state gains the seed web links on load (never-set only)",
+                migrated.get("chatgpt") == "https://chatgpt.com"
+                and migrated.get("kling") == "https://app.klingai.com"
+                and migrated.get("github") == "https://github.com"
+                and migrated.get("muse") == "",
+                json.dumps(migrated, ensure_ascii=False),
+            )
+
             # ── 8c. custom AI member: add → assign a step → copy/paste → edit → delete ──
             page.goto(f"{base}/#/team")
             page.wait_for_selector('[data-action="new-member"]', timeout=8000)

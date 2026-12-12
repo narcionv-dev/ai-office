@@ -1218,7 +1218,7 @@ function newMemberModal() {
         <div class="field"><label for="nm-connection">연결 방식</label><select class="select" id="nm-connection" data-nm="connectionType">${CONNECTION_TYPES.map((t) => `<option value="${t}">${t}</option>`).join('')}</select></div>
         <div class="field"><label for="nm-model">모델</label><input class="input" id="nm-model" data-nm="model" placeholder="예: Claude Sonnet 4, Gemini 2.5 Pro" autocomplete="off" /></div>
         <div class="field span-2"><label for="nm-web">바로가기 링크 (URL, 선택)</label><input class="input mono" id="nm-web" data-nm="webUrl" placeholder="https://claude.ai" autocomplete="off" /><span class="hint">http:// 또는 https:// 주소만 저장됩니다. 작업 카드의 [AI 열기 ↗]가 이 링크를 엽니다.</span></div>
-        <div class="field span-2" data-nm="endpointField" hidden><label for="nm-endpoint">Endpoint (선택)</label><input class="input mono" id="nm-endpoint" data-nm="endpoint" placeholder="https://…" autocomplete="off" /><span class="hint">API · MCP · WEBHOOK일 때만 사용합니다. 키는 설정에서 넣고 sessionStorage에만 저장됩니다.</span></div>
+        <div class="field span-2" data-nm="endpointField" style="display:none"><label for="nm-endpoint">Endpoint (선택)</label><input class="input mono" id="nm-endpoint" data-nm="endpoint" placeholder="https://…" autocomplete="off" /><span class="hint">API · MCP · WEBHOOK일 때만 사용합니다. 키는 설정에서 넣고 sessionStorage에만 저장됩니다.</span></div>
         <div class="field span-2"><label for="nm-instructions">지시문 (이 AI의 역할 프롬프트)</label><textarea class="textarea" id="nm-instructions" data-nm="instructions" placeholder="이 AI가 작업 카드에서 지켜야 할 것 — 말투, 검증 방식, 하지 말아야 할 것"></textarea></div>
         <div class="field"><label for="nm-initials">이니셜 (2–3자)</label><input class="input mono" id="nm-initials" data-nm="initials" maxlength="3" value="AI" autocomplete="off" /></div>
         <div class="field"><label for="nm-accent">강조 색</label>
@@ -1262,7 +1262,7 @@ function newMemberModal() {
         avatarEl.style.background = /^#[0-9a-f]{6}$/i.test(accentEl.value) ? accentEl.value : MEMBER_ACCENTS[0];
         namePreview.textContent = nameEl.value.trim() || '새 AI 멤버';
         metaPreview.textContent = `${all.length ? all.join(' / ') : 'CUSTOM'} · ${conn}${model ? ` · ${model}` : ' · 모델 미지정'}`;
-        endpointField.hidden = conn === 'MANUAL';
+        endpointField.style.display = conn === 'MANUAL' ? 'none' : '';
       };
 
       nameEl.addEventListener('input', () => {

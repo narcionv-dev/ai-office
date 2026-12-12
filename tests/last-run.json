@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-13T00:14:28",
+  "at": "2026-12-13T00:19:03",
   "ok": true,
   "results": [
     {
@@ -196,6 +196,11 @@
       "name": "connector settings are editable",
       "ok": true,
       "detail": "Muse Web v2"
+    },
+    {
+      "name": "a v1.0 saved state gains the seed web links on load (never-set only)",
+      "ok": true,
+      "detail": "{\"chatgpt\": \"https://chatgpt.com\", \"muse\": \"\", \"pickle1\": \"\", \"pickle2\": \"\", \"kling\": \"https://app.klingai.com\", \"github\": \"https://github.com\"}"
     },
     {
       "name": "new-member form auto-suggests initials from the name",

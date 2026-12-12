@@ -944,8 +944,16 @@ function migrate(state) {
   merged.settings = { ...base.settings, ...(state.settings || {}) };
   merged.meta = { ...base.meta, ...(state.meta || {}) };
   if (!Array.isArray(merged.team) || !merged.team.length) merged.team = base.team;
-  // Older saved states have no webUrl/custom — fill honest defaults (no invented links).
-  merged.team = merged.team.map((m) => ({ webUrl: '', custom: false, ...m }));
+  // Older saved states have no webUrl/custom. Fill honest defaults: seed links are
+  // restored only when the field was never set, and no link is invented.
+  merged.team = merged.team.map((m) => {
+    const seed = base.team.find((x) => x.id === m.id);
+    return {
+      ...m,
+      custom: m.custom === undefined ? false : m.custom,
+      webUrl: m.webUrl === undefined ? (seed ? seed.webUrl : '') : m.webUrl,
+    };
+  });
   if (!Array.isArray(merged.projects) || !merged.projects.length) merged.projects = base.projects;
   if (!Array.isArray(merged.tasks)) merged.tasks = base.tasks;
   if (!Array.isArray(merged.activity)) merged.activity = [];

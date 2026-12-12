@@ -30,10 +30,10 @@ import {
   normalizeInitials,
   uniqueMemberId,
   nowIso,
-} from './data.js?v=1.1.0';
-import { planTask, PLAN_SAMPLES } from './planner.js?v=1.1.0';
-import * as W from './workflow.js?v=1.1.0';
-import * as GH from './github.js?v=1.1.0';
+} from './data.js?v=1.1.0b';
+import { planTask, PLAN_SAMPLES } from './planner.js?v=1.1.0b';
+import * as W from './workflow.js?v=1.1.0b';
+import * as GH from './github.js?v=1.1.0b';
 
 /* ── State ───────────────────────────────────────────────────────────────── */
 

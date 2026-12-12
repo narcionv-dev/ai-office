@@ -5,7 +5,7 @@
  * Deterministic, rule-based, no network. The plan is editable before START.
  */
 
-import { WORKFLOW_STEPS, PRIORITY, uid, nowIso, uniqueTaskId, AI_PRESETS } from './data.js?v=1.1.0';
+import { WORKFLOW_STEPS, PRIORITY, uid, nowIso, uniqueTaskId, AI_PRESETS } from './data.js?v=1.1.0b';
 
 /* ── Keyword tables ───────────────────────────────────────────────────────── */
 

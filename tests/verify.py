@@ -167,6 +167,9 @@ def run(headed=False):
             page.wait_for_selector(".hero h1", timeout=15000)
             version = page.evaluate("() => window.AIOffice && window.AIOffice.version")
             check("app boots and modules load", version == "1.1.0", f"window.AIOffice.version={version}")
+            asset_v = page.evaluate(
+                "() => { const s = document.querySelector('script[type=module]'); return s ? (s.getAttribute('src') || '').split('v=')[1] || '1' : '1'; }"
+            )
 
             modules = page.evaluate(
                 """async () => {
@@ -176,7 +179,7 @@ def run(headed=False):
                       catch (e) { out.push([m, String(e && e.message || e)]); }
                     }
                     return out;
-                }""".replace("__V__", str(version))
+                }""".replace("__V__", str(asset_v))
             )
             bad = [m for m, s in modules if s != "ok"]
             check("all 5 ES modules import cleanly", not bad, json.dumps(modules, ensure_ascii=False) if bad else "data/planner/workflow/github/app")
@@ -200,6 +203,14 @@ def run(headed=False):
             )
             manual_bad = [m["name"] for m in state0["team"] if m["connectionType"] == "MANUAL" and m["endpoint"]]
             check("MANUAL members have no endpoint (not pretended connected)", not manual_bad, str(manual_bad) if manual_bad else "ok")
+            web_seed = {m["id"]: m.get("webUrl") for m in state0["team"]}
+            check(
+                "seed members carry their official web links (ChatGPT·Kling·GitHub)",
+                web_seed.get("chatgpt") == "https://chatgpt.com"
+                and web_seed.get("kling") == "https://app.klingai.com"
+                and web_seed.get("github") == "https://github.com",
+                json.dumps(web_seed, ensure_ascii=False),
+            )
 
             # ── 2. overflow per route @1440 ────────────────────────────────
             for route, name in ROUTES:

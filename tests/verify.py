@@ -282,7 +282,7 @@ def run(headed=False):
             page.goto(f"{base}/#/dashboard", wait_until="load")
             page.wait_for_selector(".hero h1", timeout=15000)
             version = page.evaluate("() => window.AIOffice && window.AIOffice.version")
-            check("app boots and modules load", version == "1.3.1", f"window.AIOffice.version={version}")
+            check("app boots and modules load", version == "1.3.2", f"window.AIOffice.version={version}")
             asset_v = page.evaluate(
                 "() => { const s = document.querySelector('script[type=module]'); return s ? (s.getAttribute('src') || '').split('v=')[1] || '1' : '1'; }"
             )
@@ -308,9 +308,13 @@ def run(headed=False):
                 ", ".join(m["name"] + ":" + m["connectionType"] for m in state0["team"]),
             )
             check(
-                "seed: 4 real projects",
-                len(state0["projects"]) == 4,
-                ", ".join(p["repo"] for p in state0["projects"]),
+                "seed: 6 real projects (4 with AI/*.md)",
+                len(state0["projects"]) == 6
+                and all(
+                    len(p.get("docPaths") or []) == (0 if p["repo"] == "option-pro" else 6)
+                    for p in state0["projects"]
+                ),
+                ", ".join(p["owner"] + "/" + p["repo"] + ":" + str(len(p.get("docPaths") or [])) for p in state0["projects"]),
             )
             check(
                 "seed: 9-step workflow / 15 QA items / 10 GitHub stages",
@@ -629,6 +633,33 @@ def run(headed=False):
                 and migrated.get("github") == "https://github.com"
                 and migrated.get("muse") == "",
                 json.dumps(migrated, ensure_ascii=False),
+            )
+
+            # ── 8b-3. an old saved state gains new seed projects and AI docPaths ──
+            page.evaluate(
+                """() => {
+                    const s = JSON.parse(localStorage.getItem('ai_office_state_v1'));
+                    s.projects = s.projects.slice(0, 2).map((p) => {
+                      const copy = { ...p, docPaths: [] };
+                      copy.memory = { ...copy.memory, current: '사용자가 고친 메모' };
+                      return copy;
+                    });
+                    localStorage.setItem('ai_office_state_v1', JSON.stringify(s));
+                }"""
+            )
+            page.reload(wait_until="load")
+            page.wait_for_selector('[data-action="new-member"]', timeout=8000)
+            migrated_projects = page.evaluate("() => window.AIOffice.getState().projects")
+            check(
+                "an old saved state gains the new seed projects + AI docPaths on load",
+                len(migrated_projects) == 6
+                and all(
+                    len(p.get("docPaths") or []) == (0 if p["repo"] == "option-pro" else 6)
+                    for p in migrated_projects
+                )
+                and next(p for p in migrated_projects if p["repo"] == "kkabi-office")["memory"]["current"]
+                == "사용자가 고친 메모",
+                ", ".join(p["repo"] + ":" + str(len(p.get("docPaths") or [])) for p in migrated_projects),
             )
 
             # ── 8c. custom AI member: add → assign a step → copy/paste → edit → delete ──

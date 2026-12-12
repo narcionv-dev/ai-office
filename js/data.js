@@ -638,7 +638,7 @@ export const SEED_PROJECTS = [
         '/dinner/ — 따뜻한 오렌지 미니멀(#FAF7F2 / 다크 #161412, Pretendard)',
       ],
       current:
-        '/fx/ 렌즈 설계 탭(v56~v58)까지 배포됨. /novel/ 탭은 12-09 PR #18로 되돌려 404 상태이며, 상단 메뉴바도 함께 사라진 상태.',
+        'sw.js v64까지 배포. /fx/(환율·계산기·렌즈 견적·체험·설계), /lens/, /dinner/(명동점 저녁 인원 체크) 운영 중. /novel/ 탭은 12-09 PR #18로 되돌려 404 상태.',
     },
     docPaths: [
       'AI/MASTER.md',
@@ -680,9 +680,17 @@ export const SEED_PROJECTS = [
         '권한·개인정보를 늘리는 변경은 사용자 확인 없이 금지',
       ],
       design: ['Material 3 기본 컴포넌트, 다크/라이트 테마 토글, 전체화면 읽기 우선'],
-      current: 'PR #4~#16로 이어보기·오프라인 저장·묶음 저장·작품별 폴더·소설 페이지 넘김 모드까지 반영, main ee1e949 · APK 1.0.43.',
+      current:
+        'PR #17로 보관함·최근 기록 비우기와 묶음 저장 남은 화·이미지 진행 표기까지 반영. main 86dd165, CI `Build APK` 서명 지문 일치.',
     },
-    docPaths: [],
+    docPaths: [
+      'AI/MASTER.md',
+      'AI/CURRENT_TASK.md',
+      'AI/DESIGN.md',
+      'AI/UX.md',
+      'AI/TECHNICAL.md',
+      'AI/CHANGELOG.md',
+    ],
     seed: true,
   },
   {
@@ -713,9 +721,17 @@ export const SEED_PROJECTS = [
         'CI 워크플로우 권한을 넓히는 변경 금지',
       ],
       design: ['Compose Material 3, 짤 중심 그리드, 오버레이 상세/검색 딥링크'],
-      current: 'main 12-10 푸시 기준. 밈 카탈로그·자연어 검색·인터넷 소스 구조 완성 단계.',
+      current:
+        '1.0.9 — 접근성 서비스 제거(Play 프로텍트 대응), 밈 키보드(IME)·오버레이, 인터넷 밈 검색. main 181181e.',
     },
-    docPaths: [],
+    docPaths: [
+      'AI/MASTER.md',
+      'AI/CURRENT_TASK.md',
+      'AI/DESIGN.md',
+      'AI/UX.md',
+      'AI/TECHNICAL.md',
+      'AI/CHANGELOG.md',
+    ],
     seed: true,
   },
   {
@@ -742,7 +758,87 @@ export const SEED_PROJECTS = [
       ],
       doNot: ['WFF를 벗어나는 코드/라이브러리 추가 금지', '확인되지 않은 포켓몬 스프라이트 추가 금지'],
       design: ['모던 픽셀·파스텔, 84px 캐릭터, 110px 시간, 원형 무대'],
-      current: '2.2 모던 픽셀·파스텔 리디자인 반영, main 12-11 푸시.',
+      current: '2.3.0(versionCode 12) — 포켓몬 96종·16마리 동시, WFF v2. main 8081772.',
+    },
+    docPaths: [
+      'AI/MASTER.md',
+      'AI/CURRENT_TASK.md',
+      'AI/DESIGN.md',
+      'AI/UX.md',
+      'AI/TECHNICAL.md',
+      'AI/CHANGELOG.md',
+    ],
+    seed: true,
+  },
+  {
+    id: 'ai-office',
+    name: 'AI OFFICE',
+    owner: 'narcionv-dev',
+    repo: 'ai-office',
+    branch: 'main',
+    stack: 'HTML · CSS · Vanilla JS (무빌드)',
+    description:
+      '여러 AI를 역할별로 연결해 기획→디자인→개발→QA→저장→검수까지 한 흐름으로 굴리는 AI 프로젝트 오케스트레이션 정적 웹앱. 이 앱 자신의 저장소.',
+    pagesUrl: 'https://narcionv-dev.github.io/ai-office/',
+    memory: {
+      purpose:
+        '여러 AI의 작업 카드를 만들어 이전 단계 결과를 다음 단계에 이어 주고, QA·GitHub·문서를 한 화면에서 관리한다.',
+      keyPaths: [
+        { path: 'js/data.js', desc: '스키마·시드(팀·프로젝트·작업)·localStorage 저장/마이그레이션' },
+        { path: 'js/planner.js', desc: '자연어 → 프로젝트·요구사항·9단계 계획' },
+        { path: 'js/workflow.js', desc: '상태 머신·AI Task Card·이전 결과 주입·QA·수정 작업' },
+        { path: 'js/github.js', desc: 'GitHub REST 읽기/쓰기(브랜치·커밋·PR)·시크릿 검사' },
+        { path: 'js/llm.js', desc: 'LLM 6종(Anthropic·Gemini·Groq·OpenRouter·OpenAI·xAI) 호출' },
+        { path: 'tests/verify.py', desc: '1440×900·390×844 헤드리스 검증' },
+      ],
+      rules: [
+        '무빌드 정적 구조 유지 — 번들러·서버 코드를 임의로 도입하지 않는다.',
+        'API 키·PAT는 sessionStorage에만, 코드·문서·백업 JSON에 넣지 않는다.',
+        'HTML/CSS/JS를 고치면 ?v= 캐시 버전을 올리고 index.html·js/*.js를 일치시킨다.',
+        '시드·docPaths를 추가하면 migrate()가 기존 사용자 상태에 빠진 것만 채우게 한다.',
+        '변경 뒤 tests/verify.py 전 항목 통과를 확인하고 AI/CHANGELOG.md를 갱신한다.',
+      ],
+      doNot: [
+        '기본 브랜치 직접 커밋·PR 자동 merge 금지',
+        '확인되지 않은 수치·제품명·API 응답 생성 금지',
+        '기존 10개 라우트·화면 구조 임의 변경 금지',
+      ],
+      design: ['라이트/다크 CSS 토큰, 인디고 #4f46e5 포인트, 카드·배지·9단계 스테퍼'],
+      current: 'v1.3.2 — 시드 프로젝트 6개·AI 문서 6종 연결, GitHub 워크플로(PR)·LLM 6종 포함.',
+    },
+    docPaths: [
+      'AI/MASTER.md',
+      'AI/CURRENT_TASK.md',
+      'AI/DESIGN.md',
+      'AI/UX.md',
+      'AI/TECHNICAL.md',
+      'AI/CHANGELOG.md',
+    ],
+    seed: true,
+  },
+  {
+    id: 'option-pro',
+    name: '단초점 렌즈 가이드',
+    owner: 'narcion-spec',
+    repo: 'option-pro',
+    branch: 'main',
+    stack: '정적 웹 페이지 · GitHub Pages (까바 측 관리)',
+    description:
+      '까바 측이 관리하는 단초점 렌즈 가이드 웹 페이지(/single-vision/). 까비오피스 /fx/ 헤더에서 바로가기로 연결된다.',
+    pagesUrl: 'https://narcion-spec.github.io/option-pro/single-vision/',
+    memory: {
+      purpose: '매장에서 단초점 렌즈를 손님께 설명할 때 쓰는 가이드 페이지(까바 측 관리 저장소).',
+      keyPaths: [{ path: '/single-vision/', desc: '단초점 렌즈 가이드 페이지' }],
+      rules: [
+        '까바 측이 관리하는 저장소다 — 이쪽에서 직접 수정하지 않고, 변경이 필요하면 까바 측에 요청한다.',
+        '연결은 까비오피스 /fx/ 헤더의 바로가기 링크 하나뿐이다.',
+      ],
+      doNot: [
+        '이 저장소에 AI/ 문서를 만들거나 main에 직접 커밋하지 않는다(접근·관리 주체가 다름)',
+        '확인되지 않은 렌즈 가격·스펙을 이 앱에서 만들어 넣지 않는다',
+      ],
+      design: ['까바 측 페이지의 기존 톤을 그대로 둔다'],
+      current: '까바 측 관리 — 이 앱은 링크와 메모만 보관한다(docPaths 없음).',
     },
     docPaths: [],
     seed: true,
@@ -1043,6 +1139,7 @@ function migrate(state) {
     };
   });
   if (!Array.isArray(merged.projects) || !merged.projects.length) merged.projects = base.projects;
+  else merged.projects = mergeSeedProjects(merged.projects, base.projects);
   if (!Array.isArray(merged.tasks)) merged.tasks = base.tasks;
   if (!Array.isArray(merged.activity)) merged.activity = [];
   if (!Array.isArray(merged.notifications)) merged.notifications = [];
@@ -1050,6 +1147,25 @@ function migrate(state) {
   if (!merged.docs || typeof merged.docs !== 'object') merged.docs = {};
   merged.version = SCHEMA_VERSION;
   return merged;
+}
+
+/**
+ * 기존 저장 상태에 새 시드 프로젝트와 빠진 docPaths(AI/*.md)를 보충한다.
+ * 사용자가 고친 이름·메모·작업은 덮어쓰지 않고, 없던 항목만 더한다.
+ */
+function mergeSeedProjects(existing, seeds) {
+  const sameProject = (p, s) => p.id === s.id || (p.owner === s.owner && p.repo === s.repo);
+  const out = existing.map((p) => {
+    const seed = seeds.find((s) => sameProject(p, s));
+    if (!seed) return p;
+    const docPaths = Array.isArray(p.docPaths) ? p.docPaths.slice() : [];
+    for (const path of seed.docPaths || []) if (!docPaths.includes(path)) docPaths.push(path);
+    return { ...p, docPaths, seed: p.seed === undefined ? seed.seed : p.seed };
+  });
+  for (const seed of seeds) {
+    if (!out.some((p) => sameProject(p, seed))) out.push(JSON.parse(JSON.stringify(seed)));
+  }
+  return out;
 }
 
 export function saveState(state) {

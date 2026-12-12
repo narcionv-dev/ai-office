@@ -1,11 +1,11 @@
 {
-  "at": "2026-12-13T06:34:46",
+  "at": "2026-12-13T06:53:07",
   "ok": true,
   "results": [
     {
       "name": "app boots and modules load",
       "ok": true,
-      "detail": "window.AIOffice.version=1.3.1"
+      "detail": "window.AIOffice.version=1.3.2"
     },
     {
       "name": "all 8 ES modules import cleanly",
@@ -18,9 +18,9 @@
       "detail": "ChatGPT:MANUAL, Muse:MANUAL, Pickle 1:MANUAL, Pickle 2:MANUAL, Kling:MANUAL, GitHub:API"
     },
     {
-      "name": "seed: 4 real projects",
+      "name": "seed: 6 real projects (4 with AI/*.md)",
       "ok": true,
-      "detail": "kkabi-office, comic-viewer-android, k-meme-android, poke-watchface"
+      "detail": "narcionv-dev/kkabi-office:6, narcionv-dev/comic-viewer-android:6, narcionv-dev/k-meme-android:6, narcionv-dev/poke-watchface:6, narcionv-dev/ai-office:6, narcion-spec/option-pro:0"
     },
     {
       "name": "seed: 9-step workflow / 15 QA items / 10 GitHub stages",
@@ -130,7 +130,7 @@
     {
       "name": "COPY PROMPT puts the full structured card on the clipboard",
       "ok": true,
-      "detail": "2990 chars, starts: '# AI OFFICE · TASK CARD (v1.0)\\n> 단계 1/9 — 요구사항 분'"
+      "detail": "3019 chars, starts: '# AI OFFICE · TASK CARD (v1.0)\\n> 단계 1/9 — 요구사항 분'"
     },
     {
       "name": "copying moves the step to WORKING",
@@ -145,22 +145,22 @@
     {
       "name": "step 2 (ChatGPT UX) card carries step 1's result",
       "ok": true,
-      "detail": "3206 chars"
+      "detail": "3235 chars"
     },
     {
       "name": "Task Detail renders the injected card in the UI",
       "ok": true,
-      "detail": "3206 chars"
+      "detail": "3235 chars"
     },
     {
       "name": "Muse card (step 3) includes both previous results",
       "ok": true,
-      "detail": "3222 chars"
+      "detail": "3251 chars"
     },
     {
       "name": "step 4 (Pickle 1) card receives Muse's result",
       "ok": true,
-      "detail": "3315 chars"
+      "detail": "3344 chars"
     },
     {
       "name": "activity log + notifications recorded the handoffs",
@@ -213,6 +213,11 @@
       "detail": "{\"chatgpt\": \"https://chatgpt.com\", \"muse\": \"\", \"pickle1\": \"\", \"pickle2\": \"\", \"kling\": \"https://app.klingai.com\", \"github\": \"https://github.com\"}"
     },
     {
+      "name": "an old saved state gains the new seed projects + AI docPaths on load",
+      "ok": true,
+      "detail": "kkabi-office:6, comic-viewer-android:6, k-meme-android:6, poke-watchface:6, ai-office:6, option-pro:0"
+    },
+    {
       "name": "new-member form auto-suggests initials from the name",
       "ok": true,
       "detail": "까피"
@@ -250,7 +255,7 @@
     {
       "name": "COPY PROMPT carries the reassigned AI's name, roles, model and instructions",
       "ok": true,
-      "detail": "3271 chars"
+      "detail": "3195 chars"
     },
     {
       "name": "PASTE RESULT from the custom AI completes the step and readies the next one",
@@ -325,7 +330,7 @@
     {
       "name": "[복사 후 열기 ↗] copies the Claude card and opens its link",
       "ok": true,
-      "detail": "opened=['https://claude.ai/'], step=WORKING, 2979 chars"
+      "detail": "opened=['https://claude.ai/'], step=WORKING, 2903 chars"
     },
     {
       "name": "step whose AI has no link shows no open button",
@@ -405,7 +410,7 @@
     {
       "name": "API 응답에 프로바이더·모델·토큰 메타가 기록된다",
       "ok": true,
-      "detail": "[{\"provider\": \"anthropic\", \"providerLabel\": \"Anthropic (Claude)\", \"model\": \"claude-sonnet-4-20250514\", \"requestedModel\": \"claude-sonnet-4-20250514\", \"latencyMs\": 14, \"at\": \"2026-12-12T21:34:15.330Z\", \"stopReason\": \"end_turn\", \"inputTokens\": 10, \"outputTokens\": 5}, {\"provider\": \"gemini\", \"providerLab"
+      "detail": "[{\"provider\": \"anthropic\", \"providerLabel\": \"Anthropic (Claude)\", \"model\": \"claude-sonnet-4-20250514\", \"requestedModel\": \"claude-sonnet-4-20250514\", \"latencyMs\": 14, \"at\": \"2026-12-12T21:52:36.395Z\", \"stopReason\": \"end_turn\", \"inputTokens\": 10, \"outputTokens\": 5}, {\"provider\": \"gemini\", \"providerLab"
     },
     {
       "name": "작업 화면에 API 응답 결과와 프로바이더/모델 메타가 보인다",
@@ -415,7 +420,7 @@
     {
       "name": "6개 키를 넣어도 localStorage에는 키 값이 없다",
       "ok": true,
-      "detail": "103597 chars"
+      "detail": "105099 chars"
     },
     {
       "name": "키 삭제 버튼이 sessionStorage 슬롯을 지우고 멤버는 남긴다",
@@ -438,24 +443,14 @@
       "detail": "overflow=0px"
     },
     {
-      "name": "GitHub tab loads real narcionv-dev/kkabi-office data",
+      "name": "GitHub 403/한도 초과 시 앱이 가짜 데이터 대신 원인과 안내를 표시",
       "ok": true,
-      "detail": "GITHUB & DOCS GitHub·문서 공개 저장소는 토큰 없이 읽습니다. 실제 api.github.com 응답만 표시하고, 없는 것을 있는"
+      "detail": "GITHUB & DOCS GitHub·문서 공개 저장소는 토큰 없이 읽습니다. 실제 api.github.com 응답만 표시하고, 없는 것을 있는 것처럼 그리지 않습니다. 까비오피스 · kkabi-office 만화뷰어 · comic-viewer-android 밈 키보드 · k-meme-a"
     },
     {
-      "name": "no GitHub error notice",
+      "name": "실데이터 없음이 화면에 명시됨(모른 채 성공처럼 그리지 않음)",
       "ok": true,
       "detail": ""
-    },
-    {
-      "name": "AI/ docs listed from the repo",
-      "ok": true,
-      "detail": "docs=6"
-    },
-    {
-      "name": "AI/MASTER.md content is the real file",
-      "ok": true,
-      "detail": "3009 chars"
     },
     {
       "name": "워크플로 1단계: 루트 파일 목록(폴더 우선·이름순)",
@@ -485,12 +480,12 @@
     {
       "name": "수정안 입력 → diff +2 / -1 즉시 갱신(색상 라인·단계 표시)",
       "ok": true,
-      "detail": "{\"stats\": [\"+2\", \"-1\"], \"add\": 2, \"del\": 1, \"stages\": [true, true, true, false], \"commitDisabled\": false, \"branch\": \"feature/update-app-20261213-0634\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
+      "detail": "{\"stats\": [\"+2\", \"-1\"], \"add\": 2, \"del\": 1, \"stages\": [true, true, true, false], \"commitDisabled\": false, \"branch\": \"feature/update-app-20261213-0652\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
     },
     {
       "name": "새 브랜치·커밋 메시지·PR 제목 자동 제안",
       "ok": true,
-      "detail": "{\"branch\": \"feature/update-app-20261213-0634\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
+      "detail": "{\"branch\": \"feature/update-app-20261213-0652\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
     },
     {
       "name": "원본 복원 → '변경 없음' + 커밋 비활성",
@@ -640,7 +635,7 @@
     {
       "name": "localStorage holds no token-like secret",
       "ok": true,
-      "detail": "117777 chars"
+      "detail": "116204 chars"
     },
     {
       "name": "sessionStorage only holds optional key slots (empty here)",

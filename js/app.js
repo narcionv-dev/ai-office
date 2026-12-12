@@ -30,12 +30,12 @@ import {
   normalizeInitials,
   uniqueMemberId,
   nowIso,
-} from './data.js?v=1.3.1';
-import { planTask, PLAN_SAMPLES } from './planner.js?v=1.3.1';
-import * as W from './workflow.js?v=1.3.1';
-import * as GH from './github.js?v=1.3.1';
-import * as LLM from './llm.js?v=1.3.1';
-import * as D from './diff.js?v=1.3.1';
+} from './data.js?v=1.3.2';
+import { planTask, PLAN_SAMPLES } from './planner.js?v=1.3.2';
+import * as W from './workflow.js?v=1.3.2';
+import * as GH from './github.js?v=1.3.2';
+import * as LLM from './llm.js?v=1.3.2';
+import * as D from './diff.js?v=1.3.2';
 
 /* ── State ───────────────────────────────────────────────────────────────── */
 
@@ -4298,6 +4298,6 @@ if (!window.__AIOFFICE_BOOTED__) {
     safeWebUrl,
     llm: LLM,
     apiRunning: () => (ui.apiRun ? { ...ui.apiRun } : null),
-    version: '1.3.1',
+    version: '1.3.2',
   };
 }

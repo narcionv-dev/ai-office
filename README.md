@@ -30,7 +30,7 @@ GitHub Pages에 올릴 때는 저장소 루트에 이 폴더 내용을 그대로
 | --- | --- | --- |
 | `#/dashboard` | 대시보드 | KPI 5종, 지금 할 일(대기 핸드오프), 진행 중 파이프라인, AI 팀 커넥터, 최근 활동 |
 | `#/command` | 커맨드 센터 | 자연어 요청 → 9단계 작업 계획 → START TASK |
-| `#/projects` | 프로젝트 | 4개 시드 프로젝트, 프로젝트 메모리(목적·규칙·금지·경로), 새 프로젝트 |
+| `#/projects` | 프로젝트 | 6개 시드 프로젝트, 프로젝트 메모리(목적·규칙·금지·경로), 새 프로젝트 |
 | `#/tasks` | 작업·파이프라인 | 작업 목록·필터, 작업 상세(9단계 스텝퍼, AI Task Card, GitHub 트래커, QA 요약) |
 | `#/team` | AI 팀·커넥터 | + AI 멤버 추가(프리셋·이름만 입력), 6명 기본 커넥터 구성 편집(MANUAL/API/MCP/WEBHOOK, 상태, endpoint, model, 지시문, 바로가기 링크) |
 | `#/qa` | QA 시스템 | 15항목 체크리스트, PASS/FAIL/WARNING 판정, 이슈 로거, Create Fix Task |
@@ -143,17 +143,23 @@ work/ai-office/
 }
 ```
 
-시드 프로젝트 4개(실제 저장소):
+시드 프로젝트 6개(실제 저장소):
 
-| 프로젝트 | 저장소 | 스택 |
-| --- | --- | --- |
-| 까비오피스 | `narcionv-dev/kkabi-office` | HTML · CSS · Vanilla JS (무빌드) |
-| 만화뷰어 | `narcionv-dev/comic-viewer-android` | Kotlin · Compose · Actions APK |
-| 밈 키보드 | `narcionv-dev/k-meme-android` | Kotlin · Compose · Actions APK |
-| 갤럭시 워치페이스 | `narcionv-dev/poke-watchface` | Watch Face Format v2 |
+| 프로젝트 | 저장소 | 스택 | `AI/*.md` |
+| --- | --- | --- | --- |
+| 까비오피스 | `narcionv-dev/kkabi-office` | HTML · CSS · Vanilla JS (무빌드) | 6종 |
+| 만화뷰어 | `narcionv-dev/comic-viewer-android` | Kotlin · Compose · Actions APK | 6종 |
+| 밈 키보드 | `narcionv-dev/k-meme-android` | Kotlin · Compose · Actions APK | 6종 |
+| 갤럭시 워치페이스 | `narcionv-dev/poke-watchface` | Watch Face Format v2 | 6종 |
+| AI OFFICE | `narcionv-dev/ai-office` | HTML · CSS · Vanilla JS (무빌드) | 6종 |
+| 단초점 렌즈 가이드 | `narcion-spec/option-pro` | 정적 웹 페이지 · GitHub Pages (까바 측 관리) | 없음 |
 
-각 프로젝트의 메모리는 저장소의 실제 문서(까비오피스는 `AI/MASTER.md`·`AI/CURRENT_TASK.md`,
-나머지는 README)에서 확인한 내용으로 채웠습니다.
+각 프로젝트의 메모리는 저장소의 실제 문서(`AI/MASTER.md`~`AI/CHANGELOG.md` 6종, README·코드)에서
+확인한 내용으로 채웠습니다. 단초점 렌즈 가이드는 까바 측이 관리하는 저장소라 `docPaths`를 두지 않고
+까비오피스 `/fx/`의 바로가기와 메모만 연결합니다.
+
+기존 사용자가 이미 저장한 상태(`localStorage`)에도 `loadState()`의 `migrate()`가
+**빠진 시드 프로젝트와 빠진 `docPaths`만** 보충합니다 — 사용자가 고친 메모·작업은 그대로 둡니다.
 
 ### 작업
 
@@ -290,7 +296,8 @@ AI OFFICE가 대신 만들어 주지 않습니다.
 python3 tests/verify.py      # 로컬 서버 기동 → 1440×900 / 390×844 헤드리스 검증 → 서버 종료
 ```
 
-검증 항목(132개 → GitHub 비인증 한도 상태에서는 실데이터 2개를 건너뛰고 130개): JS 모듈 로드(8개), 콘솔/페이지 오류 0건, 두 뷰포트 가로 넘침 0px,
+검증 항목(131개): JS 모듈 로드(8개), 콘솔/페이지 오류 0건, 두 뷰포트 가로 넘침 0px,
+**시드 프로젝트 6개·`docPaths` 6종, 기존 저장 상태에 빠진 시드·docPaths만 채우는 마이그레이션**,
 커맨드 센터 → PLAN → START → 카드 복사 → 결과 붙여넣기 → 다음 카드에 결과 주입,
 새로고침 후 상태 유지, QA 15항목·판정·이슈·수정 작업 생성, 프로젝트 추가/메모리 편집,
 커넥터 편집, **AI 멤버 추가(프리셋·이름만 Enter·이니셜 자동)·담당 AI 변경·카드 복사+열기·링크 XSS 거부·삭제 시 단계 재배정**,

@@ -1,0 +1,108 @@
+# AI OFFICE 기술 구조 (TECHNICAL)
+
+저장소의 실제 코드에서 확인된 사양만 기록합니다.
+
+---
+
+## 1. 스택 · 실행
+
+- HTML5 + CSS3 + **Vanilla JS ES modules**. 번들러·npm·서버 코드 없음. `file://`로는 동작하지 않는다(정적 서버 필요).
+- 실행: `python3 -m http.server 8080` → `http://localhost:8080`
+- 배포: GitHub Pages(`main` 루트) → `https://narcionv-dev.github.io/ai-office/`
+- 캐시: `index.html`의 `styles.css?v=`·`js/app.js?v=`와 `js/*.js`의 import `?v=`를 같은 값으로 유지한다(현재 `1.3.2`).
+
+## 2. 파일 구조
+
+```text
+ai-office/
+├── index.html          앱 셸 · 상단 내비 · 드로어 · 모달/토스트 루트
+├── styles.css          디자인 토큰(라이트/다크) · 카드 · 파이프라인 · 반응형
+├── js/
+│   ├── data.js         스키마·시드(팀·프로젝트·작업)·localStorage 저장/복원/마이그레이션
+│   ├── planner.js      자연어 → 작업 계획(프로젝트·의도·우선순위·요구사항·9단계)
+│   ├── workflow.js     상태 머신·AI Task Card·이전 결과 주입·QA·수정 작업 루프
+│   ├── github.js       GitHub REST API v3 읽기/쓰기(브랜치·커밋·PR), PAT·시크릿 검사
+│   ├── claude.js       Anthropic Messages API 어댑터 + 키 슬롯
+│   ├── llm.js          LLM 프로바이더 레지스트리·호출·연결 테스트
+│   ├── diff.js         순수 LCS 라인 diff(+N/-M, unified 텍스트)
+│   └── app.js          라우팅·화면 렌더링·이벤트 위임·테마·토스트/모달
+├── tests/verify.py     헤드리스 브라우저 검증(Playwright)
+└── AI/*.md             협업 문서 6종
+```
+
+## 3. 데이터 모델 · 저장
+
+| 키 | 위치 | 내용 |
+| --- | --- | --- |
+| `ai_office_state_v1` | localStorage | `team`·`projects`·`tasks`·`plans`·`activity`·`notifications`·`docs`·`ui`·`settings`·`meta`. `SCHEMA_VERSION = 1` |
+| `ai_office_gh_pat` | sessionStorage | GitHub PAT(탭 닫으면 삭제) |
+| `ai_office_key_<memberId>` | sessionStorage | API 멤버별 키 슬롯 |
+| `docs` | 상태 안 | 프로젝트별 `AI/*.md` 캐시(`content·sha·fetchedAt`) |
+
+- `loadState()` → `migrate()`: 기본 상태와 병합하고, 시드 팀·프로젝트가 없으면 채우며, 프로젝트별로 **빠진 시드 프로젝트와 빠진 `docPaths`만** 보충한다(사용자가 고친 메모·작업·문서 내용은 유지).
+- 저장 실패(용량 초과)는 `false`를 돌려주고 토스트로 알린다.
+- 백업 JSON에는 상태만 들어가고 키는 들어가지 않는다.
+
+### 프로젝트
+
+```js
+{ id, name, owner, repo, branch, stack, description, pagesUrl,
+  memory: { purpose, keyPaths[], rules[], doNot[], design[], current },
+  docPaths: ['AI/MASTER.md', ...], seed: true }
+```
+
+시드 6개: `kkabi-office`(까비오피스) · `comic-viewer-android`(만화뷰어) · `k-meme-android`(밈 키보드) · `poke-watchface`(갤럭시 워치페이스) · `ai-office`(AI OFFICE) · `narcion-spec/option-pro`(단초점 렌즈 가이드, `docPaths: []` — 까바 측 관리 저장소).
+
+### 작업
+
+```js
+{ id, title, goal, priority, type, projectId, status,
+  requirements[], doNot[], acceptance[], scopeFiles[], needsMotion,
+  steps: [{ index, key, name, role, optional, status, prompt, result, startedAt, completedAt }],
+  github: { stage, branch, commit, pr, history[] },
+  qa: { verdict, checklist[15], issues[] } }
+```
+
+## 4. 워크플로·QA
+
+- 9단계: 요구사항 분석 → UX 분석 → 디자인 → 개발 → QA → 모션(선택) → GitHub 저장 → 테스트 → 최종 검수.
+- 단계 상태: `WAITING · READY · WORKING · WAITING FOR INPUT · COMPLETED · FAILED · SKIPPED`.
+- `COPY PROMPT` → WORKING, `PASTE RESULT` → COMPLETED + 다음 단계 READY + 알림.
+- `▶ API 실행`은 `connectionType: 'API'` 멤버만. Task Card 전체를 보내고 응답을 `result`에 기록, 메타(프로바이더·모델·지연·토큰)를 남긴다.
+- QA 15항목 + 판정 + 이슈 → 수정 작업 생성.
+
+## 5. 외부 연동
+
+- **GitHub REST v3**(`https://api.github.com`): 읽기(비인증 60회/시간), 쓰기(PAT) — `GET /git/ref/heads/{base}` → `POST /git/refs` → `PUT /contents/{path}` → `POST /pulls`. 기본 브랜치 직접 커밋 차단, 자동 merge 없음, 커밋 전 `sha` 재확인, `scanSecrets` 차단.
+- **LLM API**(브라우저 직접 호출, `max_tokens`/`maxOutputTokens` 4096, 멤버 지시문은 system):
+
+| 프로바이더 | 엔드포인트 | 기본 모델 |
+| --- | --- | --- |
+| Anthropic | `https://api.anthropic.com/v1/messages` | `claude-sonnet-4-20250514` |
+| Google Gemini | `https://generativelanguage.googleapis.com/v1beta` | `gemini-2.5-flash` |
+| Groq | `https://api.groq.com/openai/v1/chat/completions` | `openai/gpt-oss-120b` |
+| OpenRouter | `https://openrouter.ai/api/v1/chat/completions` | `openrouter/free` |
+| OpenAI | `https://api.openai.com/v1/chat/completions` | `gpt-4o-mini` |
+| xAI (Grok) | `https://api.x.ai/v1/chat/completions` | `grok-3-mini` |
+
+- Anthropic은 `anthropic-version: 2023-06-01`·`anthropic-dangerous-direct-browser-access: true`, Gemini는 `x-goog-api-key` + `systemInstruction`/`contents`, 나머지는 OpenAI 호환(`Authorization: Bearer`, OpenRouter는 `HTTP-Referer`·`X-Title`).
+
+## 6. 검증
+
+```bash
+python3 tests/verify.py     # 로컬 서버 기동 → 헤드리스 검증 → 서버 종료
+```
+
+- 1440×900·390×844에서 9개 라우트 가로 넘침 0px, 콘솔/페이지 오류 0건, ES 모듈 8개 로드.
+- 핵심 흐름: 커맨드 센터 → PLAN → START → 카드 복사 → 결과 붙여넣기 → 다음 카드에 결과 주입, 새로고침 후 상태 유지.
+- QA·프로젝트 추가·메모리 편집·커넥터·AI 멤버 추가/삭제·이름 감지·알림·diff 단위 검증.
+- GitHub 워크플로 쓰기는 `api.github.com` **모킹**으로 검증(실제 브랜치/PR을 만들지 않음), 시크릿 차단은 요청 0건으로 확인.
+- LLM: 키 없음 안내, `sessionStorage`에만 저장, 실제 Anthropic 401·Gemini 400을 인증 오류로 표시, 6개 프로바이더 요청 형식(헤더·본문·파싱) 확인. 성공 경로는 네트워크 응답만 스텁.
+- 시드 프로젝트 수·버전 기대값은 `tests/verify.py`에 있다 — 시드나 버전을 바꾸면 함께 갱신한다.
+
+## 7. 제약
+
+- 검증 샌드박스에는 Chromium 공유 라이브러리가 없어 `tests/setup_browser_libs.py`가 `/workspace/.browserlibs/`에 풀고 `LD_LIBRARY_PATH`로 잡는다(일반 PC 불필요).
+- GitHub 비인증 한도(60회/시간)를 다 쓰면 실데이터 검사 대신 "한도 초과 안내" 확인으로 대체하고 스크린샷을 남긴다.
+- GitHub App 연결에는 저장소 생성·Pages 활성화·워크플로 푸시 권한이 없다 — 저장소·Pages·`.github/workflows`는 브라우저/웹 편집기로 처리한다.
+- Phase 2(미구현): 스트리밍 응답, MCP 자동 실행, 이슈 생성 UI·Actions 로그·PR 병합 자동화, 서버 동기화·계정, 카드 템플릿 편집기.

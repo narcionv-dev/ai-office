@@ -30,11 +30,12 @@ import {
   normalizeInitials,
   uniqueMemberId,
   nowIso,
-} from './data.js?v=1.3.0';
-import { planTask, PLAN_SAMPLES } from './planner.js?v=1.3.0';
-import * as W from './workflow.js?v=1.3.0';
-import * as GH from './github.js?v=1.3.0';
-import * as LLM from './llm.js?v=1.3.0';
+} from './data.js?v=1.3.1';
+import { planTask, PLAN_SAMPLES } from './planner.js?v=1.3.1';
+import * as W from './workflow.js?v=1.3.1';
+import * as GH from './github.js?v=1.3.1';
+import * as LLM from './llm.js?v=1.3.1';
+import * as D from './diff.js?v=1.3.1';
 
 /* ── State ───────────────────────────────────────────────────────────────── */
 
@@ -53,6 +54,7 @@ const ui = {
   apiRun: null, // { taskId, stepIndex, startedAt, model } while a Claude API call is in flight
   qaTaskId: state.ui.qaTaskId || (state.tasks[0] && state.tasks[0].id) || '',
   ghProjectId: state.ui.ghProjectId || (state.projects[0] && state.projects[0].id) || '',
+  wf: null,
   notice: null,
 };
 
@@ -341,6 +343,7 @@ function render() {
     if (pid && (!cache || (!cache.loading && !cache.data && !cache.error))) {
       loadRepo(pid);
     }
+    if (ui.ghTab === 'workflow') ensureWorkflow();
   }
 }
 
@@ -1515,6 +1518,7 @@ function viewGitHub() {
 
   const tabs = [
     ['overview', '개요'],
+    ['workflow', '워크플로 (PR)'],
     ['branches', '브랜치'],
     ['commits', '커밋'],
     ['issues', '이슈·PR'],
@@ -1524,7 +1528,9 @@ function viewGitHub() {
   ];
 
   let body = '';
-  if (cache.loading) {
+  if (ui.ghTab === 'workflow') {
+    body = wfCard(p);
+  } else if (cache.loading) {
     body = `<div class="empty"><span class="e-mark">⟳</span>GitHub에서 실제 데이터를 불러오는 중…</div>`;
   } else if (cache.error) {
     body = `<div class="notice err"><span class="n-icon">✕</span><div><strong>${esc(cache.error)}</strong>${
@@ -1591,9 +1597,13 @@ function viewGitHub() {
       </div>
     </div>
 
-    <div class="card">
+    ${
+      ui.ghTab === 'workflow'
+        ? `<div>${body}</div>`
+        : `<div class="card">
       <div class="card-body stack">${body}</div>
-    </div>`;
+    </div>`
+    }`;
 }
 
 function ghTabContent(p, d, tab) {
@@ -1757,6 +1767,454 @@ function ghDocs(p, d) {
       <div class="stack" style="gap:8px">${list}</div>
       <div>${editor}</div>
     </div>`;
+}
+
+/* ── GitHub: file → edit → diff → commit/PR workflow ─────────────────────── */
+
+const WF_MAX_EDIT_CHARS = 400 * 1024;
+const WF_DIFF_MAX_LINES = 600;
+
+function wfOnScreen() {
+  return routeParts()[0] === 'github' && ui.ghTab === 'workflow';
+}
+
+function wfStamp() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+}
+
+/** Branch name from a file name: "js/app.js" → "app-js". */
+function wfSlug(path) {
+  const base = String(path || '').split('/').pop() || 'file';
+  const slug = base
+    .replace(/\.[^.]+$/, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return slug || 'file';
+}
+
+/** Git ref rules we can check before asking GitHub (server errors stay authoritative). */
+function validBranchName(name) {
+  const n = String(name || '').trim();
+  if (!n || n.length > 200) return false;
+  if (n.startsWith('/') || n.endsWith('/') || n.endsWith('.') || n.endsWith('.lock')) return false;
+  if (n.includes('..') || n.includes('//') || n.includes('@{') || n.includes('\\')) return false;
+  if (/[\s~^:?*[\]]/.test(n)) return false;
+  if (n.split('/').some((seg) => !seg || seg.startsWith('.') || seg.endsWith('.lock'))) return false;
+  return /^[A-Za-z0-9._/-]+$/.test(n);
+}
+
+function wfGet(p) {
+  if (!ui.wf || ui.wf.projectId !== p.id) {
+    ui.wf = {
+      projectId: p.id,
+      branch: p.branch || '',
+      branches: [],
+      branchesTried: false,
+      branchesLoading: false,
+      dir: '',
+      dirTriedKey: '',
+      dirLoading: false,
+      dirError: '',
+      dirHint: '',
+      dirAt: 0,
+      entries: [],
+      file: '',
+      original: '',
+      draft: '',
+      sha: '',
+      fileLoading: false,
+      fileError: '',
+      fileHint: '',
+      fileAt: 0,
+      mode: 'branch',
+      newBranch: '',
+      message: '',
+      prTitle: '',
+      prBody: '',
+      auto: { branch: true, message: true, title: true, body: true },
+      source: '',
+      busy: false,
+      error: '',
+      result: null,
+    };
+  }
+  return ui.wf;
+}
+
+function wfSuggest(wf) {
+  const base = (wf.file || '').split('/').pop() || 'file';
+  const kind = /\.(md|markdown|txt)$/i.test(base) ? 'docs' : 'feat';
+  wf.newBranch = `feature/update-${wfSlug(wf.file)}-${wfStamp()}`;
+  wf.message = `${kind}: ${base} 업데이트 (AI OFFICE)`;
+  wf.prTitle = `[AI OFFICE] ${base} 업데이트`;
+  wf.prBody = wfDefaultPrBody(wf, wfStats(wf));
+  wf.auto = { branch: true, message: true, title: true, body: true };
+}
+
+function wfDefaultPrBody(wf, stats) {
+  return [
+    '## 변경 파일',
+    `- \`${wf.file}\``,
+    '',
+    '## Diff',
+    `- +${stats.added} / -${stats.removed}`,
+    '',
+    '## 요약',
+    '- AI OFFICE에서 편집한 내용을 반영합니다.',
+    '',
+    '## 검증',
+    '- (검증 내용을 적어 주세요)',
+  ].join('\n');
+}
+
+function wfChanged(wf) {
+  return Boolean(wf.file) && wf.draft !== wf.original;
+}
+
+/** Token / API-key labels added by this edit (the pattern list lives in github.js). */
+function wfSecrets(wf) {
+  return GH.newSecrets(wf.original, wf.draft);
+}
+
+function wfSecretBanner(labels) {
+  return `<div class="notice err wf-secret"><span class="n-icon">⛔</span><div><strong>시크릿 의심 패턴이 감지되어 커밋·PR을 차단했습니다.</strong><br />${labels
+    .map((l) => `<code>${esc(l)}</code>`)
+    .join(' · ')} — 값을 지우거나 환경변수·시크릿 저장소로 옮긴 뒤 다시 시도하세요.</div></div>`;
+}
+
+/** UTF-8 byte length (the size GitHub stores), not JavaScript code units. */
+function wfSize(text) {
+  try {
+    return new TextEncoder().encode(String(text || '')).length;
+  } catch (err) {
+    return String(text || '').length;
+  }
+}
+
+function wfStats(wf) {
+  return D.diffStats(D.diffLines(wf.original, wf.draft));
+}
+
+function wfStageBar(wf) {
+  const changed = wfChanged(wf);
+  const stages = [
+    { n: 1, name: '파일 확인', done: Boolean(wf.file) },
+    { n: 2, name: '수정안', done: changed },
+    { n: 3, name: 'Diff', done: changed },
+    { n: 4, name: '커밋·PR', done: Boolean(wf.result) },
+  ];
+  const current = stages.find((s) => !s.done);
+  return stages
+    .map(
+      (s) => `<span class="wf-stage ${s.done ? 'done' : s === current ? 'current' : ''}"><b>${s.done ? '✓' : s.n}</b>${esc(s.name)}</span>`,
+    )
+    .join('');
+}
+
+function wfBranchOptions(p, wf) {
+  const names = wf.branches.length ? wf.branches.slice() : [p.branch];
+  if (wf.branch && !names.includes(wf.branch)) names.unshift(wf.branch);
+  return names
+    .map((n) => `<option value="${esc(n)}" ${n === wf.branch ? 'selected' : ''}>${esc(n)}</option>`)
+    .join('');
+}
+
+function wfBreadcrumb(p, wf) {
+  const parts = wf.dir ? wf.dir.split('/') : [];
+  const crumbs = [`<button class="wf-crumb" type="button" data-action="wf-dir" data-path="">${esc(p.repo)}</button>`];
+  parts.forEach((seg, i) => {
+    crumbs.push('<span class="wf-sep">/</span>');
+    crumbs.push(
+      `<button class="wf-crumb mono" type="button" data-action="wf-dir" data-path="${esc(parts.slice(0, i + 1).join('/'))}">${esc(seg)}</button>`,
+    );
+  });
+  return `<div class="wf-crumbs">${crumbs.join('')}<span class="tag wf-branch-tag" title="현재 브랜치">${esc(wf.branch || p.branch)}</span></div>`;
+}
+
+function wfBrowserBody(wf) {
+  if (wf.dirLoading) {
+    return `<div class="empty small"><span class="e-mark">⟳</span>폴더를 불러오는 중…</div>`;
+  }
+  if (wf.dirError) {
+    return `<div class="notice err"><span class="n-icon">✕</span><div><strong>${esc(wf.dirError)}</strong>${
+      wf.dirHint ? `<br />${esc(wf.dirHint)}` : ''
+    }</div></div><button class="btn btn-sm" type="button" data-action="wf-refresh">다시 시도</button>`;
+  }
+  if (!wf.entries.length) {
+    return `<div class="empty small">표시할 항목이 없습니다. 비공개 저장소는 설정의 PAT가 필요합니다.</div>`;
+  }
+  const rows = [];
+  if (wf.dir) {
+    const parent = wf.dir.split('/').slice(0, -1).join('/');
+    rows.push(
+      `<button class="wf-file is-dir" type="button" data-action="wf-dir" data-path="${esc(parent)}"><span aria-hidden="true">↰</span><span class="wf-name">..</span><span class="wf-meta">상위</span></button>`,
+    );
+  }
+  wf.entries.forEach((f) => {
+    const isDir = f.type === 'dir';
+    const on = !isDir && wf.file === f.path;
+    rows.push(
+      `<button class="wf-file ${isDir ? 'is-dir' : ''} ${on ? 'on' : ''}" type="button" data-action="${
+        isDir ? 'wf-dir' : 'wf-open'
+      }" data-path="${esc(f.path)}" ${on ? 'aria-current="true"' : ''}>
+        <span aria-hidden="true">${isDir ? '📁' : '📄'}</span>
+        <span class="wf-name mono">${esc(f.name)}</span>
+        <span class="wf-meta">${isDir ? '폴더' : bytes(f.size)}</span>
+      </button>`,
+    );
+  });
+  return `<div class="wf-files" role="list">${rows.join('')}</div>`;
+}
+
+function wfResultOptions(wf) {
+  const opts = [];
+  state.tasks.forEach((t) => {
+    (t.steps || []).forEach((s) => {
+      if ((s.result || '').trim()) {
+        opts.push({ id: `${t.id}::${s.index}`, label: `${t.id} · ${s.index}단계 ${s.name}` });
+      }
+    });
+  });
+  const items = opts.length
+    ? opts.slice(0, 30).map((o) => `<option value="${esc(o.id)}" ${wf.source === o.id ? 'selected' : ''}>${esc(o.label)}</option>`).join('')
+    : '<option value="">저장된 AI 결과 없음</option>';
+  return `<select class="select" style="width:auto;max-width:230px" data-change="wf-source" aria-label="작업 결과">${items}</select>`;
+}
+
+function wfEditor(p, wf) {
+  const head = `<div class="card-head">
+      <h2>2 · 수정안 작성</h2>
+      <div class="tag-row">
+        ${wf.file ? `<span class="tag mono">${esc(wf.file)}</span>` : ''}
+        ${wf.sha ? `<span class="tag">sha ${esc(String(wf.sha).slice(0, 7))}</span>` : ''}
+        ${wf.file ? `<span class="tag">${bytes(wfSize(wf.original))}</span>` : ''}
+      </div>
+    </div>`;
+
+  let body = '';
+  if (wf.fileLoading) {
+    body = `<div class="empty"><span class="e-mark">⟳</span>${esc(wf.file)} 불러오는 중…</div>`;
+  } else if (wf.fileError) {
+    body = `<div class="notice err"><span class="n-icon">✕</span><div><strong>${esc(wf.fileError)}</strong>${
+      wf.fileHint ? `<br />${esc(wf.fileHint)}` : ''
+    }</div></div>`;
+  } else if (!wf.file) {
+    body = `<div class="empty"><span class="e-mark">📄</span>왼쪽에서 파일을 선택하면 원본을 불러옵니다.</div>`;
+  } else {
+    body = `
+      <div id="wf-secret">${wfSecrets(wf).length ? wfSecretBanner(wfSecrets(wf)) : ''}</div>
+      <div class="wf-filebar">
+        <button class="btn btn-sm" type="button" data-action="wf-restore" ${wfChanged(wf) ? '' : 'disabled'}>원본 복원</button>
+        <button class="btn btn-sm" type="button" data-action="wf-clipboard">클립보드에서 붙여넣기</button>
+        ${wfResultOptions(wf)}
+        <button class="btn btn-sm btn-ghost" type="button" data-action="wf-insert-result">결과 삽입</button>
+      </div>
+      <textarea class="textarea textarea-prompt wf-textarea" data-input="wf-draft" spellcheck="false" aria-label="수정안">${esc(wf.draft)}</textarea>
+      <p class="hint">불러온 파일을 직접 고치거나, AI가 준 수정본·클립보드를 그대로 붙여넣으세요. 커밋 전까지는 이 브라우저에만 있습니다.</p>`;
+  }
+  return `<div class="card">${head}<div class="card-body stack" style="gap:8px">${body}</div></div>`;
+}
+
+function wfDiffBody(wf) {
+  if (!wf.file) {
+    return `<div class="empty small">파일을 선택하면 원본과 수정안의 차이를 보여줍니다.</div>`;
+  }
+  const result = D.diffLines(wf.original, wf.draft);
+  const stats = D.diffStats(result);
+  const head = `<div class="wf-diff-head">
+      <span class="wf-stat add">+${stats.added}</span>
+      <span class="wf-stat del">-${stats.removed}</span>
+      <span class="hint">${stats.same}줄 유지 · ${result.lines.length}줄 비교</span>
+    </div>`;
+  if (!stats.changed) {
+    return `${head}<div class="empty small">변경 없음 — 원본과 동일합니다.</div>`;
+  }
+  const firstChanged = result.lines.findIndex((l) => l.type !== ' ');
+  const from = Math.max(0, firstChanged - 12);
+  const shown = result.lines.slice(from, from + WF_DIFF_MAX_LINES);
+  const rows = shown
+    .map((l) => {
+      const cls = l.type === '+' ? 'add' : l.type === '-' ? 'del' : 'same';
+      const oldNo = l.a === null || l.a === undefined ? '' : l.a;
+      const newNo = l.b === null || l.b === undefined ? '' : l.b;
+      return `<div class="wf-line ${cls}"><span class="wf-ln">${oldNo}</span><span class="wf-ln">${newNo}</span><span class="wf-sign">${
+        l.type === ' ' ? '' : l.type
+      }</span><code>${esc(l.text) || ' '}</code></div>`;
+    })
+    .join('');
+  const omittedBefore = from > 0 ? `<div class="hint" style="padding:6px 10px">… 앞 ${from}줄 생략</div>` : '';
+  const more =
+    result.lines.length > from + shown.length
+      ? `<div class="hint" style="padding:6px 10px">… ${result.lines.length - from - shown.length}줄 더 있습니다. [diff 복사]로 전체를 볼 수 있습니다.</div>`
+      : '';
+  return `${head}<div class="wf-diff">${omittedBefore}${rows}${more}</div>`;
+}
+
+function wfDiffPanel(p, wf) {
+  return `<div class="card">
+      <div class="card-head">
+        <h2>3 · Diff 미리보기</h2>
+        <button class="btn btn-sm btn-ghost" type="button" data-action="wf-copy-diff" ${
+          wf.file ? '' : 'disabled'
+        }>diff 복사</button>
+      </div>
+      <div class="card-body" id="wf-diff">${wfDiffBody(wf)}</div>
+    </div>`;
+}
+
+function wfGateHtml(wf) {
+  const p = projectById(state, ui.ghProjectId);
+  if (!GH.hasToken()) {
+    return `<div class="notice err"><span class="n-icon">🔑</span><div><strong>PAT가 필요합니다.</strong> 브랜치 생성·커밋·PR 생성에는 <code>contents:write</code> · <code>pull_requests:write</code> 권한의 Personal Access Token이 필요합니다. 토큰은 sessionStorage에만 저장됩니다. <a href="#/settings">설정에서 PAT 넣기 →</a></div></div>`;
+  }
+  const secrets = wfSecrets(wf);
+  if (secrets.length) {
+    return `<div class="notice err wf-secret"><span class="n-icon">⛔</span><div><strong>시크릿 의심 패턴이 있어 커밋·PR이 차단되었습니다.</strong><br />${secrets
+      .map((l) => `<code>${esc(l)}</code>`)
+      .join(' · ')} — 해당 값을 지운 뒤 다시 시도하세요.</div></div>`;
+  }
+  if (!wf.file) return '<span class="hint">파일을 선택하면 커밋할 수 있습니다.</span>';
+  if (!wfChanged(wf)) return '<span class="hint">수정된 내용이 없습니다. 위에서 파일을 편집하면 커밋할 수 있습니다.</span>';
+  if (p && wf.mode === 'existing' && wf.branch === (p.branch || '')) {
+    return '<div class="notice warn"><span class="n-icon">⚠️</span><div>기본 브랜치에는 직접 커밋하지 않습니다. [새 브랜치 커밋 + PR]을 사용하세요.</div></div>';
+  }
+  return '<span class="hint">확인 모달을 거쳐 실제 GitHub에 커밋합니다. PR은 생성만 하며 자동 병합하지 않습니다.</span>';
+}
+
+function wfCommitPanel(p, wf) {
+  const token = GH.hasToken();
+  const changed = wfChanged(wf);
+  const stats = wfStats(wf);
+  const onDefault = wf.branch === (p.branch || '');
+  const blockedByDefault = wf.mode === 'existing' && onDefault;
+  const secrets = wfSecrets(wf);
+  const ready = Boolean(wf.file) && changed && token && !wf.busy && !blockedByDefault && !secrets.length;
+
+  const modeChips = `<div class="chip-row">
+      <button class="chip ${wf.mode === 'branch' ? 'is-on' : ''}" type="button" data-action="wf-mode" data-mode="branch">새 브랜치 커밋 + PR</button>
+      <button class="chip ${wf.mode === 'existing' ? 'is-on' : ''}" type="button" data-action="wf-mode" data-mode="existing">기존 브랜치에 커밋</button>
+    </div>`;
+
+  const branchFields =
+    wf.mode === 'branch'
+      ? `<div class="grid grid-2">
+          <div class="field"><span class="label">기준 브랜치</span><div class="input mono wf-static">${esc(wf.branch)}</div></div>
+          <div class="field"><label for="wf-new-branch">새 브랜치</label><input id="wf-new-branch" class="input mono" data-input="wf-new-branch" value="${esc(
+            wf.newBranch,
+          )}" placeholder="ai-office/update-..." autocomplete="off" spellcheck="false" /></div>
+        </div>`
+      : `<div class="field"><span class="label">커밋할 브랜치</span><div class="input mono wf-static">${esc(wf.branch)}</div>${
+          blockedByDefault
+            ? '<span class="hint wf-warn">기본 브랜치에는 직접 커밋하지 않습니다. 새 브랜치 + PR을 사용하세요.</span>'
+            : ''
+        }</div>`;
+
+  const prFields =
+    wf.mode === 'branch'
+      ? `<div class="field"><label for="wf-pr-title">PR 제목</label><input id="wf-pr-title" class="input" data-input="wf-pr-title" value="${esc(
+          wf.prTitle,
+        )}" /></div>
+        <div class="field"><label for="wf-pr-body">PR 본문</label><textarea id="wf-pr-body" class="textarea" style="min-height:120px" data-input="wf-pr-body">${esc(
+          wf.prBody,
+        )}</textarea></div>`
+      : '';
+
+  const result = wf.result
+    ? `<div class="notice ok"><span class="n-icon">✓</span><div class="wf-result">
+        <div><strong>${wf.result.pr ? `PR #${wf.result.pr.number} 생성` : '브랜치 커밋 완료'}</strong></div>
+        <div>브랜치 <span class="mono">${esc(wf.result.branch)}</span> · 커밋 <span class="mono">${esc(
+          String(wf.result.commit || '').slice(0, 7),
+        )}</span>${wf.result.stats ? ` · +${wf.result.stats.added} / -${wf.result.stats.removed}` : ''}</div>
+        <div class="tag-row">
+          ${wf.result.pr ? `<a class="btn btn-sm" href="${esc(wf.result.pr.url)}" target="_blank" rel="noopener">PR #${wf.result.pr.number} 열기 ↗</a>` : ''}
+          ${wf.result.commitUrl ? `<a class="btn btn-sm btn-ghost" href="${esc(wf.result.commitUrl)}" target="_blank" rel="noopener">커밋 열기 ↗</a>` : ''}
+        </div>
+      </div></div>`
+    : '';
+
+  return `<div class="card">
+      <div class="card-head">
+        <h2>4 · 커밋 &amp; PR</h2>
+        <span class="badge badge-${token ? 'ok' : 'skip'}">${token ? 'PAT 있음 (sessionStorage)' : 'PAT 없음'}</span>
+      </div>
+      <div class="card-body stack" style="gap:10px">
+        <div id="wf-gate">${wfGateHtml(wf)}</div>
+        ${modeChips}
+        ${branchFields}
+        <div class="field"><label for="wf-message">커밋 메시지</label><input id="wf-message" class="input" data-input="wf-message" value="${esc(
+          wf.message,
+        )}" /></div>
+        ${prFields}
+        <div class="page-actions">
+          <button class="btn btn-primary" type="button" data-action="wf-commit" ${ready ? '' : 'disabled'}>${
+            wf.busy ? '진행 중…' : wf.mode === 'branch' ? '새 브랜치 커밋 + PR 생성' : '기존 브랜치에 커밋'
+          }</button>
+          <span class="hint">+${stats.added} / -${stats.removed} · main에는 직접 푸시하지 않습니다.</span>
+        </div>
+        ${wf.error ? `<div class="notice err"><span class="n-icon">✕</span><div>${esc(wf.error)}</div></div>` : ''}
+        ${result}
+      </div>
+    </div>`;
+}
+
+function wfCard(p) {
+  const wf = wfGet(p);
+  return `
+    <div class="section-title" style="margin-top:0">파일 확인 → 수정안 → diff → 커밋·PR</div>
+    <div class="wf-stages" id="wf-stages">${wfStageBar(wf)}</div>
+    <div class="notice" style="margin-bottom:12px"><span class="n-icon">🛡️</span><div>읽기는 공개 저장소면 토큰 없이 동작합니다. 브랜치 생성·커밋·PR 생성은 PAT(<code>contents:write</code> · <code>pull_requests:write</code>)가 필요하며, 기본 브랜치가 아니라 <strong>새 브랜치</strong>에 커밋한 뒤 PR을 엽니다.</div></div>
+    <div class="wf-layout">
+      <div class="card">
+        <div class="card-head">
+          <h2>1 · 파일 확인</h2>
+        </div>
+        <div class="card-body stack" style="gap:8px">
+          <div class="wf-filebar">
+            <select class="select wf-branch-select" data-change="wf-branch" aria-label="브랜치">${wfBranchOptions(p, wf)}</select>
+            <button class="btn btn-sm btn-ghost" type="button" data-action="wf-refresh">새로고침</button>
+          </div>
+          ${wfBreadcrumb(p, wf)}
+          ${wfBrowserBody(wf)}
+        </div>
+      </div>
+      <div class="stack">
+        ${wfEditor(p, wf)}
+        ${wfDiffPanel(p, wf)}
+        ${wfCommitPanel(p, wf)}
+      </div>
+    </div>`;
+}
+
+/** Patch the parts that must react to typing without re-rendering (and losing focus). */
+function wfRefreshLive() {
+  const wf = ui.wf;
+  if (!wf) return;
+  const secrets = wfSecrets(wf);
+  const stages = document.getElementById('wf-stages');
+  if (stages) stages.innerHTML = wfStageBar(wf);
+  const diff = document.getElementById('wf-diff');
+  if (diff) diff.innerHTML = wfDiffBody(wf);
+  const secretBox = document.getElementById('wf-secret');
+  if (secretBox) secretBox.innerHTML = secrets.length ? wfSecretBanner(secrets) : '';
+  const gateBox = document.getElementById('wf-gate');
+  if (gateBox) gateBox.innerHTML = wfGateHtml(wf);
+  const btn = document.querySelector('[data-action="wf-commit"]');
+  if (btn) {
+    const p = projectById(state, ui.ghProjectId);
+    const onDefault = p && wf.branch === (p.branch || '');
+    btn.disabled =
+      wf.busy ||
+      !wf.file ||
+      !wfChanged(wf) ||
+      !GH.hasToken() ||
+      (wf.mode === 'existing' && onDefault) ||
+      secrets.length > 0;
+  }
+  const restore = document.querySelector('[data-action="wf-restore"]');
+  if (restore) restore.disabled = !wfChanged(wf);
 }
 
 /* ── Activity / Notifications ────────────────────────────────────────────── */
@@ -2848,6 +3306,124 @@ const actions = {
   async 'gh-doc'(node) {
     await openDoc(node.dataset.project, node.dataset.path);
   },
+  'wf-dir'(node) {
+    const wf = ui.wf;
+    if (!wf) return;
+    wf.dir = node.dataset.path || '';
+    wf.dirTriedKey = '';
+    loadWorkflowDir({ force: true });
+  },
+  'wf-open'(node) {
+    openWorkflowFile(node.dataset.path);
+  },
+  'wf-refresh'() {
+    loadWorkflowDir({ force: true });
+  },
+  'wf-restore'() {
+    const wf = ui.wf;
+    if (!wf) return;
+    wf.draft = wf.original;
+    render();
+    toast('원본으로 되돌렸습니다.');
+  },
+  async 'wf-clipboard'() {
+    const wf = ui.wf;
+    if (!wf || !wf.file) return;
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text) {
+        toast('클립보드가 비어 있습니다.', 'warn');
+        return;
+      }
+      wf.draft = text;
+      render();
+      toast(`클립보드 내용을 수정안으로 넣었습니다 (${bytes(text.length)}).`);
+    } catch (err) {
+      toast('클립보드를 읽지 못했습니다. 입력창에 직접 붙여넣어 주세요.', 'err');
+    }
+  },
+  'wf-insert-result'() {
+    const wf = ui.wf;
+    if (!wf || !wf.file) return;
+    const [taskId, idx] = String(wf.source || '').split('::');
+    const task = taskById(state, taskId);
+    const step = task && task.steps.find((s) => s.index === Number(idx));
+    if (!step || !step.result) {
+      toast('삽입할 AI 결과가 없습니다.', 'warn');
+      return;
+    }
+    wf.draft = step.result;
+    render();
+    toast(`${taskId} ${step.index}단계 결과를 수정안으로 넣었습니다.`);
+  },
+  'wf-mode'(node) {
+    const wf = ui.wf;
+    if (!wf) return;
+    wf.mode = node.dataset.mode === 'existing' ? 'existing' : 'branch';
+    render();
+  },
+  'wf-copy-diff'() {
+    const wf = ui.wf;
+    if (!wf || !wf.file) return;
+    const result = D.diffLines(wf.original, wf.draft);
+    const stats = D.diffStats(result);
+    copyText(D.toUnifiedText(result, { path: wf.file })).then((ok) =>
+      toast(ok ? `diff 전체를 복사했습니다 (+${stats.added} / -${stats.removed}).` : '복사 실패', ok ? 'ok' : 'err'),
+    );
+  },
+  'wf-commit'() {
+    const p = projectById(state, ui.ghProjectId);
+    const wf = ui.wf;
+    if (!p || !wf || !wf.file) return;
+    if (!GH.hasToken()) {
+      toast('PAT가 필요합니다. 설정에서 넣어 주세요.', 'err');
+      return;
+    }
+    const stats = wfStats(wf);
+    if (!stats.changed) {
+      toast('변경된 내용이 없습니다.', 'warn');
+      return;
+    }
+    const secrets = wfSecrets(wf);
+    if (secrets.length) {
+      wf.error = `시크릿 의심 패턴이 있어 커밋·PR을 중단했습니다: ${secrets.join(', ')}`;
+      render();
+      toast('시크릿 의심 패턴이 있어 커밋·PR을 중단했습니다.', 'err');
+      return;
+    }
+    if (wf.mode === 'branch') {
+      const name = wf.newBranch.trim();
+      if (!validBranchName(name)) {
+        wf.error = `브랜치 이름이 Git 규칙에 맞지 않습니다: "${name}"`;
+        render();
+        toast('브랜치 이름을 확인해 주세요.', 'err');
+        return;
+      }
+      if (name === wf.branch) {
+        wf.error = '기준 브랜치와 다른 새 브랜치 이름을 넣어 주세요.';
+        render();
+        return;
+      }
+    } else if (wf.branch === (p.branch || '')) {
+      wf.error = '기본 브랜치에는 직접 커밋하지 않습니다. [새 브랜치 커밋 + PR]을 사용하세요.';
+      render();
+      toast('기본 브랜치 직접 커밋은 막아 두었습니다.', 'err');
+      return;
+    }
+    wf.error = '';
+    const target =
+      wf.mode === 'branch' ? `새 브랜치 ${wf.newBranch.trim()} → ${wf.branch}` : `브랜치 ${wf.branch}`;
+    confirmModal({
+      title: wf.mode === 'branch' ? '새 브랜치 커밋 + PR 생성' : '기존 브랜치에 커밋',
+      message: `${p.owner}/${p.repo} · ${wf.file} · ${target} · +${stats.added} / -${stats.removed} · 커밋: ${wf.message.trim()} — 실제 GitHub에 기록됩니다.`,
+      confirmLabel: wf.mode === 'branch' ? '커밋하고 PR 열기' : '커밋 만들기',
+      action: 'do-wf-commit',
+    });
+  },
+  async 'do-wf-commit'() {
+    closeModal();
+    await runWorkflowCommit();
+  },
   async 'doc-copy'() {
     if (!ui.doc) return;
     const ok = await copyText(ui.doc.draft);
@@ -3014,6 +3590,7 @@ const actions = {
     ui.plan = null;
     ui.gh = {};
     ui.doc = null;
+    ui.wf = null;
     ui.stepIndex = {};
     ui.taskFilter = 'ALL';
     save();
@@ -3252,6 +3829,215 @@ async function testApiMember(member, opts = {}) {
   return out;
 }
 
+/* ── GitHub workflow: directory + file loading ──────────────────────────── */
+
+async function ensureWorkflow() {
+  const p = projectById(state, ui.ghProjectId);
+  if (!p || !ui.wf || ui.wf.projectId !== p.id) return;
+  const wf = ui.wf;
+  if (!wf.branch) wf.branch = p.branch || '';
+
+  if (!wf.branches.length && !wf.branchesTried) {
+    wf.branchesTried = true;
+    wf.branchesLoading = true;
+    GH.branches(p.owner, p.repo, 30)
+      .then((list) => {
+        wf.branches = (list || []).map((b) => b.name);
+      })
+      .catch(() => {
+        wf.branches = wf.branch ? [wf.branch] : [];
+      })
+      .finally(() => {
+        wf.branchesLoading = false;
+        if (wfOnScreen()) render();
+      });
+  }
+
+  const key = `${wf.branch}|${wf.dir}`;
+  if (!wf.dirLoading && wf.dirTriedKey !== key) await loadWorkflowDir();
+}
+
+async function loadWorkflowDir({ force = false } = {}) {
+  const p = projectById(state, ui.ghProjectId);
+  if (!p || !ui.wf || ui.wf.projectId !== p.id) return;
+  const wf = ui.wf;
+  const key = `${wf.branch}|${wf.dir}`;
+  if (!force && wf.dirTriedKey === key) return;
+  wf.dirTriedKey = key;
+  wf.dirLoading = true;
+  wf.dirError = '';
+  wf.dirHint = '';
+  if (wfOnScreen()) render();
+  try {
+    const list = await GH.listDir(p.owner, p.repo, wf.dir, wf.branch);
+    if (wf.projectId !== p.id || `${wf.branch}|${wf.dir}` !== key) return;
+    wf.entries = list;
+    wf.dirAt = Date.now();
+  } catch (err) {
+    if (wf.projectId !== p.id || `${wf.branch}|${wf.dir}` !== key) return;
+    wf.entries = [];
+    wf.dirError = err.message || '폴더를 불러오지 못했습니다.';
+    wf.dirHint = err.hint || '';
+  } finally {
+    if (wf.projectId === p.id && `${wf.branch}|${wf.dir}` === key) wf.dirLoading = false;
+  }
+  if (wfOnScreen()) render();
+}
+
+async function openWorkflowFile(path) {
+  const p = projectById(state, ui.ghProjectId);
+  if (!p || !ui.wf || ui.wf.projectId !== p.id) return;
+  const wf = ui.wf;
+  wf.file = path;
+  wf.fileLoading = true;
+  wf.fileError = '';
+  wf.fileHint = '';
+  wf.original = '';
+  wf.draft = '';
+  wf.sha = '';
+  wf.result = null;
+  wf.error = '';
+  if (wfOnScreen()) render();
+  try {
+    const { content, sha } = await GH.readFile(p.owner, p.repo, path, wf.branch);
+    if (wf.file !== path) return;
+    if (/\u0000/.test(content)) throw new Error('바이너리 파일은 브라우저에서 편집할 수 없습니다.');
+    if (content.length > WF_MAX_EDIT_CHARS) {
+      throw new Error(`파일이 너무 큽니다(${bytes(wfSize(content))}). ${bytes(WF_MAX_EDIT_CHARS)} 이하 파일만 편집합니다.`);
+    }
+    wf.original = content.replace(/\r\n?/g, '\n');
+    wf.draft = wf.original;
+    wf.sha = sha || '';
+    wf.fileAt = Date.now();
+    wfSuggest(wf);
+  } catch (err) {
+    if (wf.file !== path) return;
+    wf.fileError = err.message || '파일을 불러오지 못했습니다.';
+    wf.fileHint = err.hint || '';
+  } finally {
+    if (wf.file === path) wf.fileLoading = false;
+  }
+  if (wfOnScreen()) render();
+}
+
+async function runWorkflowCommit() {
+  const p = projectById(state, ui.ghProjectId);
+  const wf = ui.wf;
+  if (!p || !wf || !wf.file) return;
+  if (!GH.hasToken()) {
+    toast('PAT가 필요합니다. 설정에서 넣어 주세요.', 'err');
+    return;
+  }
+  const stats = wfStats(wf);
+  if (!stats.changed) {
+    toast('변경된 내용이 없습니다.', 'warn');
+    return;
+  }
+  const secrets = wfSecrets(wf);
+  if (secrets.length) {
+    wf.error = `시크릿 의심 패턴이 있어 커밋·PR을 중단했습니다: ${secrets.join(', ')}`;
+    if (wfOnScreen()) render();
+    toast('시크릿 의심 패턴이 있어 커밋·PR을 중단했습니다.', 'err');
+    return;
+  }
+  const wantsPr = wf.mode === 'branch';
+  const branchName = wantsPr ? wf.newBranch.trim() : wf.branch;
+  const baseBranch = wf.branch;
+  const msg = wf.message.trim() || `docs: ${wf.file} update from AI OFFICE`;
+  wf.busy = true;
+  wf.error = '';
+  wf.result = null;
+  if (wfOnScreen()) render();
+
+  let step = '준비';
+  let branchCreated = false;
+  let commit = null;
+  try {
+    if (wantsPr) {
+      step = '브랜치 확인';
+      const exists = await GH.getBranchSha(p.owner, p.repo, branchName).catch((err) => {
+        if (err && err.status === 404) return '';
+        throw err;
+      });
+      if (exists) throw new Error(`브랜치 ${branchName}이(가) 이미 있습니다. 다른 이름을 쓰거나 [기존 브랜치에 커밋]을 사용하세요.`);
+      step = '브랜치 생성';
+      await GH.createBranch(p.owner, p.repo, branchName, baseBranch);
+      branchCreated = true;
+      // The branch exists now, so a retry must land on it instead of creating it again.
+      wf.branches = [branchName].concat((wf.branches || []).filter((b) => b !== branchName));
+      wf.branch = branchName;
+      wf.mode = 'existing';
+    }
+
+    step = '파일 sha 확인';
+    let sha = '';
+    try {
+      const cur = await GH.readFile(p.owner, p.repo, wf.file, branchName);
+      sha = cur.sha || '';
+    } catch (err) {
+      if (!(err && err.status === 404)) throw err;
+      sha = '';
+    }
+
+    step = '커밋';
+    commit = await GH.putFile(p.owner, p.repo, wf.file, wf.draft, msg, sha, branchName);
+    wf.sha = commit.sha || wf.sha;
+    wf.original = wf.draft;
+
+    let pr = null;
+    let prError = '';
+    if (wantsPr) {
+      step = 'PR 생성';
+      const body = wf.auto.body ? wfDefaultPrBody(wf, stats) : wf.prBody;
+      try {
+        pr = await GH.createPullRequest(p.owner, p.repo, {
+          title: wf.prTitle.trim() || `[AI OFFICE] ${wf.file} 업데이트`,
+          body,
+          head: branchName,
+          base: baseBranch,
+        });
+      } catch (err) {
+        prError = `${err.message || 'GitHub 요청이 실패했습니다.'}${err.hint ? ` — ${err.hint}` : ''}`;
+      }
+    }
+
+    wf.result = { branch: branchName, commit: commit.commit, commitUrl: commit.url, pr, sha: commit.sha, stats };
+    wf.auto.body = false;
+    if (state.docs[p.id] && state.docs[p.id][wf.file]) {
+      state.docs[p.id][wf.file] = { content: wf.draft, sha: commit.sha || '', fetchedAt: nowIso() };
+    }
+    W.activityPush(state, {
+      type: 'GITHUB_PR',
+      level: 'success',
+      actor: 'github',
+      message: pr
+        ? `PR #${pr.number} 생성 — ${wf.file} → ${branchName}`
+        : `브랜치 커밋 — ${wf.file} (${branchName})`,
+    });
+    save();
+    if (prError) {
+      wf.error = `PR 생성 실패: ${prError} — 브랜치 ${branchName}에는 커밋이 반영됐습니다. GitHub에서 이 브랜치로 PR을 열어 주세요.`;
+      toast('커밋은 반영됐지만 PR 생성이 실패했습니다.', 'err');
+    } else {
+      toast(pr ? `PR #${pr.number} 생성 — ${branchName}` : `커밋 생성됨 ${String(commit.commit || '').slice(0, 7)}`);
+    }
+  } catch (err) {
+    const detail = `${err.message || 'GitHub 요청이 실패했습니다.'}${err.hint ? ` — ${err.hint}` : ''}`;
+    if (commit) {
+      wf.result = { branch: branchName, commit: commit.commit, commitUrl: commit.url, pr: null, sha: commit.sha, stats };
+      wf.error = `${step} 실패: ${detail} — 커밋 ${String(commit.commit || '').slice(0, 7)}은(는) 반영됐습니다.`;
+    } else if (branchCreated) {
+      wf.error = `${step} 실패: ${detail} — 브랜치 ${branchName}은(는) 만들어졌습니다. [기존 브랜치에 커밋]으로 다시 시도하거나 GitHub에서 직접 커밋하세요.`;
+    } else {
+      wf.error = `${step} 실패: ${detail}`;
+    }
+    toast(wf.error, 'err');
+  } finally {
+    wf.busy = false;
+    if (wfOnScreen()) render();
+  }
+}
+
 async function testGitHub(notifyUser = false) {
   const ghMember = memberById(state, 'github');
   try {
@@ -3331,6 +4117,31 @@ document.addEventListener('input', (ev) => {
     ui.doc.draft = t.value;
     return;
   }
+  if (t.dataset.input === 'wf-draft' && ui.wf) {
+    ui.wf.draft = t.value;
+    wfRefreshLive();
+    return;
+  }
+  if (t.dataset.input === 'wf-new-branch' && ui.wf) {
+    ui.wf.newBranch = t.value;
+    ui.wf.auto.branch = false;
+    return;
+  }
+  if (t.dataset.input === 'wf-message' && ui.wf) {
+    ui.wf.message = t.value;
+    ui.wf.auto.message = false;
+    return;
+  }
+  if (t.dataset.input === 'wf-pr-title' && ui.wf) {
+    ui.wf.prTitle = t.value;
+    ui.wf.auto.title = false;
+    return;
+  }
+  if (t.dataset.input === 'wf-pr-body' && ui.wf) {
+    ui.wf.prBody = t.value;
+    ui.wf.auto.body = false;
+    return;
+  }
   if (t.dataset.input === 'qa-verdict-note') {
     const task = taskById(state, t.dataset.task);
     if (task) {
@@ -3353,6 +4164,7 @@ document.addEventListener('change', (ev) => {
         ui.plan = null;
         ui.gh = {};
         ui.doc = null;
+        ui.wf = null;
         render();
         toast('백업을 가져왔습니다.');
       } catch (err) {
@@ -3404,8 +4216,32 @@ document.addEventListener('change', (ev) => {
     ui.ghProjectId = t.value;
     state.ui.ghProjectId = t.value;
     ui.doc = null;
+    ui.wf = null;
     save();
     render();
+    return;
+  }
+  if (t.dataset.change === 'wf-branch') {
+    const wf = ui.wf;
+    if (!wf) return;
+    wf.branch = t.value;
+    wf.dir = '';
+    wf.dirTriedKey = '';
+    wf.dirAt = 0;
+    wf.entries = [];
+    wf.dirError = '';
+    wf.file = '';
+    wf.original = '';
+    wf.draft = '';
+    wf.sha = '';
+    wf.fileError = '';
+    wf.result = null;
+    wf.error = '';
+    render();
+    return;
+  }
+  if (t.dataset.change === 'wf-source') {
+    if (ui.wf) ui.wf.source = t.value;
     return;
   }
   if (t.dataset.change === 'default-project') {
@@ -3462,6 +4298,6 @@ if (!window.__AIOFFICE_BOOTED__) {
     safeWebUrl,
     llm: LLM,
     apiRunning: () => (ui.apiRun ? { ...ui.apiRun } : null),
-    version: '1.3.0',
+    version: '1.3.1',
   };
 }

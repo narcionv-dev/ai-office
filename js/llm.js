@@ -17,7 +17,7 @@
  * this module dispatches to it and implements the others.
  */
 
-import * as ANTHROPIC from './claude.js?v=1.3.0';
+import * as ANTHROPIC from './claude.js?v=1.3.1';
 
 export const MAX_TOKENS = 4096;
 

@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-14T08:18:01",
+  "at": "2026-12-14T08:20:59",
   "ok": true,
   "results": [
     {
@@ -440,7 +440,7 @@
     {
       "name": "API 응답에 프로바이더·모델·토큰 메타가 기록된다",
       "ok": true,
-      "detail": "[{\"provider\": \"anthropic\", \"providerLabel\": \"Anthropic (Claude)\", \"memberId\": \"ai-claude-api\", \"memberName\": \"Claude (API)\", \"model\": \"claude-sonnet-4-20250514\", \"requestedModel\": \"claude-sonnet-4-20250514\", \"latencyMs\": 13, \"at\": \"2026-12-13T23:17:13.694Z\", \"stopReason\": \"end_turn\", \"inputTokens\": "
+      "detail": "[{\"provider\": \"anthropic\", \"providerLabel\": \"Anthropic (Claude)\", \"memberId\": \"ai-claude-api\", \"memberName\": \"Claude (API)\", \"model\": \"claude-sonnet-4-20250514\", \"requestedModel\": \"claude-sonnet-4-20250514\", \"latencyMs\": 13, \"at\": \"2026-12-13T23:19:56.220Z\", \"stopReason\": \"end_turn\", \"inputTokens\": "
     },
     {
       "name": "작업 화면에 API 응답 결과와 프로바이더/모델 메타가 보인다",
@@ -450,7 +450,7 @@
     {
       "name": "6개 키를 넣어도 localStorage에는 키 값이 없다",
       "ok": true,
-      "detail": "108113 chars"
+      "detail": "108112 chars"
     },
     {
       "name": "Cohere v2 실제 요청 형식(모델·messages·max_tokens·Bearer)으로 연결 테스트",
@@ -490,7 +490,7 @@
     {
       "name": "429 자동 폴백: Gemini 한도 → Groq로 이어서 성공, 결과 저장",
       "ok": true,
-      "detail": "{\"calls\": [\"gemini\", \"groq\"], \"run\": {\"provider\": \"groq\", \"providerLabel\": \"Groq\", \"memberId\": \"ai-groq-gpt-oss\", \"memberName\": \"Groq GPT-OSS (무료 개발)\", \"model\": \"openai/gpt-oss-120b\", \"requestedModel\": \"openai/gpt-oss-120b\", \"latencyMs\": 12, \"at\": \"2026-12-13T23:17:19.161Z\", \"stopReason\": \"stop\", \"inputTokens\": 9, \"out"
+      "detail": "{\"calls\": [\"gemini\", \"groq\"], \"run\": {\"provider\": \"groq\", \"providerLabel\": \"Groq\", \"memberId\": \"ai-groq-gpt-oss\", \"memberName\": \"Groq GPT-OSS (무료 개발)\", \"model\": \"openai/gpt-oss-120b\", \"requestedModel\": \"openai/gpt-oss-120b\", \"latencyMs\": 14, \"at\": \"2026-12-13T23:20:01.641Z\", \"stopReason\": \"stop\", \"inputTokens\": 9, \"out"
     },
     {
       "name": "폴백 이력이 응답 메타·활동 로그·화면에 남는다",
@@ -533,16 +533,6 @@
       "detail": ""
     },
     {
-      "name": "AI/ docs listed from the repo",
-      "ok": true,
-      "detail": "docs=6"
-    },
-    {
-      "name": "AI/MASTER.md content is the real file",
-      "ok": true,
-      "detail": "3716 chars"
-    },
-    {
       "name": "워크플로 1단계: 루트 파일 목록(폴더 우선·이름순)",
       "ok": true,
       "detail": "[{\"name\": \"AI\", \"dir\": true}, {\"name\": \"js\", \"dir\": true}, {\"name\": \"index.html\", \"dir\": false}, {\"name\": \"README.md\", \"dir\": false}, {\"name\": \"styles.css\", \"dir\": false}]"
@@ -570,12 +560,12 @@
     {
       "name": "수정안 입력 → diff +2 / -1 즉시 갱신(색상 라인·단계 표시)",
       "ok": true,
-      "detail": "{\"stats\": [\"+2\", \"-1\"], \"add\": 2, \"del\": 1, \"stages\": [true, true, true, false], \"commitDisabled\": false, \"branch\": \"feature/update-app-20261214-0817\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
+      "detail": "{\"stats\": [\"+2\", \"-1\"], \"add\": 2, \"del\": 1, \"stages\": [true, true, true, false], \"commitDisabled\": false, \"branch\": \"feature/update-app-20261214-0820\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
     },
     {
       "name": "새 브랜치·커밋 메시지·PR 제목 자동 제안",
       "ok": true,
-      "detail": "{\"branch\": \"feature/update-app-20261214-0817\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
+      "detail": "{\"branch\": \"feature/update-app-20261214-0820\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
     },
     {
       "name": "원본 복원 → '변경 없음' + 커밋 비활성",
@@ -650,7 +640,7 @@
     {
       "name": "파일을 고르면 작업 결과가 수정안(diff)으로 들어가고 브랜치·PR 제목이 작업 기준으로 채워진다",
       "ok": true,
-      "detail": "{\"branch\": \"feature/app-task-20261210-001-20261214-0817\", \"title\": \"[TASK-20261210-001] 렌즈 설계 탭 DBL 슬라이더 마감 — 요구사항 분석\", \"diffRows\": 22}"
+      "detail": "{\"branch\": \"feature/app-task-20261210-001-20261214-0820\", \"title\": \"[TASK-20261210-001] 렌즈 설계 탭 DBL 슬라이더 마감 — 요구사항 분석\", \"diffRows\": 22}"
     },
     {
       "name": "overflow @390 · GitHub 워크플로(파일·에디터·diff)",
@@ -713,6 +703,11 @@
       "detail": "overflow=0px"
     },
     {
+      "name": "overflow @390 · 0원 무료 팀 모달",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
       "name": "overflow @390 · task detail with 담당 AI selector",
       "ok": true,
       "detail": "overflow=0px"
@@ -755,7 +750,7 @@
     {
       "name": "localStorage holds no token-like secret",
       "ok": true,
-      "detail": "143083 chars"
+      "detail": "139108 chars"
     },
     {
       "name": "sessionStorage only holds optional key slots (empty here)",

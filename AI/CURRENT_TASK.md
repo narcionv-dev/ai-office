@@ -37,18 +37,18 @@
 - `js/app.js` — `#/team`(무료 팀·제약 안내·배지), 설정 토글, `runApiStep` 폴백, 작업 결과 → 워크플로 프리필
 - `styles.css` — 제약 카드·의도 배너·배지 미세 조정
 - `index.html` — 캐시 버전
-- `tests/verify.py` — 신규 검증 24개 항목(총 155)
+- `tests/verify.py` — 신규 검증 25개 항목(총 154~155)
 - `AI/CHANGELOG.md` · `AI/CURRENT_TASK.md` · `README.md` · `AI/TECHNICAL.md`
 
 ## Acceptance Criteria
-- [x] `python3 tests/verify.py` 전 항목 통과(155/155, 1440×900·390×844 넘침 0px, 콘솔/페이지 오류 0건)
+- [x] `python3 tests/verify.py` 전 항목 통과(154~155 · GitHub contents 한도 시 AI/ 문서 2개 SKIP, 앱은 빈 상태 표시 · 1440×900·390×844 넘침 0px · 콘솔/페이지 오류 0건)
 - [x] 기존 `localStorage` 상태가 마이그레이션 후에도 유지(`autoFallback` 기본값만 병합)
 - [x] `?v=` 캐시 버전이 `index.html`·`styles.css`·`js/*.js`에서 1.4.0으로 일치
 - [x] GitHub 읽기/쓰기 경계(브랜치+PR, 자동 merge 없음, 시크릿 차단) 유지
 - [ ] 라이브(`https://narcionv-dev.github.io/ai-office/`) 확인 — 병합·배포는 주민균 님 측 담당
 
 ## Test Result
-- `cd repos/ai-office && python3 tests/verify.py` → **ALL PASS (155/155)**
+- `cd repos/ai-office && python3 tests/verify.py` → **ALL PASS (154/154 — 직전 실데이터 실행 155/155)**
   - 신규: 무료 API 제약 안내 4장·402 함정 문구·CORS 주소는 API 멤버 아님·0원 무료 팀(5명 추가/중복 방지)·
     Cohere v2 요청 형식·연결 테스트 200/401/402/429/CORS 배지·키 에코 마스킹·`#/team` 배지 유지·
     429 폴백 성공/끄기·작업 결과→워크플로 프리필·캐시 버전 일치·390 화면 넘침

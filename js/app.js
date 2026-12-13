@@ -1422,8 +1422,8 @@ function freeTeamPreviewRows() {
     return `<div class="data-row">
       <div class="dr-main">
         <div class="dr-title">${esc(p.name)}</div>
-        <div class="dr-sub">${esc(p.roles.join(' / '))} · <span class="mono">${esc(p.model)}</span></div>
-        <div class="dr-sub">${esc(p.note)}</div>
+        <div class="dr-sub"><span>${esc(p.roles.join(' / '))}</span><span class="mono">${esc(p.model)}</span></div>
+        <div class="hint">${esc(p.note)}</div>
       </div>
       <span class="badge badge-${existing ? 'skip' : 'ok'}">${existing ? `이미 있음 · ${esc(existing.name)}` : '추가 예정'}</span>
     </div>`;

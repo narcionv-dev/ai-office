@@ -153,6 +153,34 @@ export const AI_PRESETS = [
       'xAI Grok API(OpenAI 호환)로 직접 호출되는 AI. 실시간 이슈·X 반응 확인을 맡고, 확인된 게시물과 시점을 함께 적는다.',
   },
   {
+    key: 'zai-api',
+    name: 'Z.ai GLM Flash (무료 API)',
+    provider: 'Z.ai',
+    model: 'glm-4.7-flash',
+    roles: ['DOC WRITER', 'REVIEWER'],
+    accent: '#0ea5e9',
+    webUrl: 'https://z.ai/manage-apikey/apikey-list',
+    endpoint: 'https://api.z.ai/api/paas/v4/chat/completions',
+    connectionType: 'API',
+    aliases: ['zai api', 'z.ai api', '지에이아이 api', 'glm api', 'glm'],
+    instructions:
+      'Z.ai GLM Flash(무료)로 직접 호출되는 AI. 긴 문서·정리·요약을 맡고, 확인된 내용만 쓰고 추측은 추측이라고 표시한다.',
+  },
+  {
+    key: 'cohere-api',
+    name: 'Cohere (무료 Trial)',
+    provider: 'Cohere',
+    model: 'command-a-03-2025',
+    roles: ['DOC WRITER', 'REVIEWER'],
+    accent: '#39594d',
+    webUrl: 'https://dashboard.cohere.com/api-keys',
+    endpoint: 'https://api.cohere.com/v2/chat',
+    connectionType: 'API',
+    aliases: ['cohere api', '코히어 api', 'command a'],
+    instructions:
+      'Cohere v2 Chat(Trial 키, 20회/분·월 1,000회)로 직접 호출되는 AI. RAG·문서 요약·검토를 맡고, 인용이 필요한 주장에는 근거를 붙인다.',
+  },
+  {
     key: 'gemini',
     name: 'Gemini',
     provider: 'Google',
@@ -213,6 +241,137 @@ export const AI_PRESETS = [
 
 /** Preset lookup by key (used by the add-member modal and the planner). */
 export const presetByKey = (key) => AI_PRESETS.find((p) => p.key === key) || null;
+
+/**
+ * “0원 무료 AI 팀” — card-free members, one per role. Applied from #/team.
+ * Each entry is a real connector, not a placeholder: the endpoint must be one
+ * this app calls directly (no key is included anywhere).
+ */
+export const FREE_TEAM_PRESET = [
+  {
+    key: 'free-lead',
+    name: 'Gemini (무료 리드)',
+    provider: 'Google',
+    roles: ['PROJECT MANAGER', 'PLANNER'],
+    connectionType: 'API',
+    endpoint: 'https://generativelanguage.googleapis.com/v1beta',
+    model: 'gemini-2.5-flash',
+    accent: '#4285f4',
+    webUrl: 'https://aistudio.google.com/apikey',
+    note: '무료 티어 · 기획·총괄 · 폴백 1순위',
+    instructions:
+      '기획·요구사항 정리·단계 총괄을 맡는다. 무료 티어(gemini-2.5-flash)로 호출되며, 확인하지 못한 것은 PASS로 적지 않고 결과는 카드의 OUTPUT FORMAT을 지킨다.',
+  },
+  {
+    key: 'free-builder',
+    name: 'Groq GPT-OSS (무료 개발)',
+    provider: 'Groq',
+    roles: ['BUILDER', 'CODE REVIEWER'],
+    connectionType: 'API',
+    endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+    model: 'openai/gpt-oss-120b',
+    accent: '#f55036',
+    webUrl: 'https://console.groq.com/keys',
+    note: '무료 티어 · 빠른 초안·코드 검토',
+    instructions:
+      '코드 구현·수정안을 맡는다. Groq(OpenAI 호환) 무료 모델로 호출되고, 바꿔야 할 것과 이유를 구분해 적으며 범위 밖 리팩터링은 하지 않는다.',
+  },
+  {
+    key: 'free-reviewer',
+    name: 'OpenRouter Free (무료 검수)',
+    provider: 'OpenRouter',
+    roles: ['REVIEWER', 'QA'],
+    connectionType: 'API',
+    endpoint: 'https://openrouter.ai/api/v1/chat/completions',
+    model: 'openrouter/free',
+    accent: '#6467f2',
+    webUrl: 'https://openrouter.ai/keys',
+    note: ':free 모델 · 교차 검수·폴백',
+    instructions:
+      '검수·교차 확인을 맡는다. OpenRouter의 :free 모델로 호출되고, 출처 없는 내용은 확인 불가로 적고 실패한 항목은 FAIL로 남긴다.',
+  },
+  {
+    key: 'free-glm',
+    name: 'Z.ai GLM Flash (무료)',
+    provider: 'Z.ai',
+    roles: ['CUSTOM', 'DOC WRITER'],
+    connectionType: 'API',
+    endpoint: 'https://api.z.ai/api/paas/v4/chat/completions',
+    model: 'glm-4.7-flash',
+    accent: '#0ea5e9',
+    webUrl: 'https://z.ai/manage-apikey/apikey-list',
+    note: '무료 Flash · 문서·긴 컨텍스트(200K)',
+    instructions:
+      '문서·정리·긴 지시문 요약을 맡는다. Z.ai GLM Flash(무료)로 호출되고, 확인된 내용만 쓰고 추측은 추측이라고 표시한다.',
+  },
+  {
+    key: 'free-cohere',
+    name: 'Cohere Command A (Trial)',
+    provider: 'Cohere',
+    roles: ['DOC WRITER', 'REVIEWER'],
+    connectionType: 'API',
+    endpoint: 'https://api.cohere.com/v2/chat',
+    model: 'command-a-03-2025',
+    accent: '#39594d',
+    webUrl: 'https://dashboard.cohere.com/api-keys',
+    note: 'Trial 무료 · 20회/분·월 1,000회',
+    instructions:
+      'RAG·문서 요약·검토를 맡는다. Cohere Trial 키로 호출되며(20회/분·월 1,000회), 인용이 필요한 주장에는 근거를 붙인다.',
+  },
+];
+
+/**
+ * Add the 0-won team without touching existing members.
+ * A provider that is already connected (same host) or a member with the same
+ * name is skipped, so pressing the button twice adds nothing.
+ * @returns {{added: Array<object>, skipped: Array<{name: string, reason: string}>}}
+ */
+export function applyFreeTeamPreset(state) {
+  const added = [];
+  const skipped = [];
+  const hostOf = (endpoint) => {
+    try {
+      return new URL(String(endpoint || '').trim()).hostname.toLowerCase();
+    } catch (err) {
+      return '';
+    }
+  };
+  for (const preset of FREE_TEAM_PRESET) {
+    const host = hostOf(preset.endpoint);
+    const sameProvider = (state.team || []).find(
+      (m) => m.connectionType === 'API' && hostOf(m.endpoint) === host && m.endpoint,
+    );
+    const sameName = (state.team || []).find((m) => String(m.name).trim() === preset.name);
+    if (sameName) {
+      skipped.push({ name: preset.name, reason: '같은 이름의 멤버가 이미 있음' });
+      continue;
+    }
+    if (sameProvider) {
+      skipped.push({ name: preset.name, reason: `${sameProvider.name}이(가) 이미 이 프로바이더로 연결됨` });
+      continue;
+    }
+    const member = {
+      id: uniqueMemberId(state, preset.name),
+      name: preset.name,
+      provider: preset.provider,
+      roles: [...preset.roles],
+      connectionType: 'API',
+      apiStatus: API_STATUS.UNKNOWN,
+      enabled: true,
+      endpoint: preset.endpoint,
+      model: preset.model,
+      instructions: preset.instructions,
+      accent: preset.accent,
+      initials: normalizeInitials('', preset.name),
+      webUrl: preset.webUrl,
+      custom: true,
+      freePreset: true,
+    };
+    state.team.push(member);
+    added.push(member);
+  }
+  return { added, skipped };
+}
 
 export const API_STATUS = {
   NOT_CONNECTED: 'NOT_CONNECTED',
@@ -804,7 +963,7 @@ export const SEED_PROJECTS = [
         '기존 10개 라우트·화면 구조 임의 변경 금지',
       ],
       design: ['라이트/다크 CSS 토큰, 인디고 #4f46e5 포인트, 카드·배지·9단계 스테퍼'],
-      current: 'v1.3.2 — 시드 프로젝트 6개·AI 문서 6종 연결, GitHub 워크플로(PR)·LLM 6종 포함.',
+      current: 'v1.4.0 — 시드 프로젝트 6개·AI 문서 6종, GitHub 워크플로(PR), LLM 8종(무료 5·유료 3), 429 폴백·0원 무료 팀·작업→PR 프리필.',
     },
     docPaths: [
       'AI/MASTER.md',
@@ -1097,6 +1256,7 @@ export function defaultState() {
       defaultProjectId: 'kkabi-office',
       confirmBeforeSkip: true,
       autoCopyPrompt: false,
+      autoFallback: true,
     },
     team: JSON.parse(JSON.stringify(SEED_TEAM)),
     projects: JSON.parse(JSON.stringify(SEED_PROJECTS)),

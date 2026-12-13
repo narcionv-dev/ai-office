@@ -9,7 +9,7 @@
 - HTML5 + CSS3 + **Vanilla JS ES modules**. 번들러·npm·서버 코드 없음. `file://`로는 동작하지 않는다(정적 서버 필요).
 - 실행: `python3 -m http.server 8080` → `http://localhost:8080`
 - 배포: GitHub Pages(`main` 루트) → `https://narcionv-dev.github.io/ai-office/`
-- 캐시: `index.html`의 `styles.css?v=`·`js/app.js?v=`와 `js/*.js`의 import `?v=`를 같은 값으로 유지한다(현재 `1.3.2`).
+- 캐시: `index.html`의 `styles.css?v=`·`js/app.js?v=`와 `js/*.js`의 import `?v=`를 같은 값으로 유지한다(현재 `1.4.0`).
 
 ## 2. 파일 구조
 
@@ -84,8 +84,17 @@ ai-office/
 | OpenRouter | `https://openrouter.ai/api/v1/chat/completions` | `openrouter/free` |
 | OpenAI | `https://api.openai.com/v1/chat/completions` | `gpt-4o-mini` |
 | xAI (Grok) | `https://api.x.ai/v1/chat/completions` | `grok-3-mini` |
+| Z.ai (GLM Flash) | `https://api.z.ai/api/paas/v4/chat/completions` | `glm-4.7-flash` |
+| Cohere (Trial) | `https://api.cohere.com/v2/chat` | `command-a-03-2025` |
+| ❌ NVIDIA NIM | `https://integrate.api.nvidia.com/v1/chat/completions` | (CORS 차단 — 안내만) |
+| ❌ HASA Open AI Service Hub | `https://open.hasa.re.kr/v1/chat/completions` | (CORS 차단 — 안내만) |
+| ❌ Cloudflare Workers AI | `https://api.cloudflare.com/client/v4/accounts/{id}/ai/run/...` | (CORS 차단 — 안내만) |
+| ❌ SambaNova | `https://api.sambanova.ai/v1/chat/completions` | (CORS 차단 + 402) |
 
-- Anthropic은 `anthropic-version: 2023-06-01`·`anthropic-dangerous-direct-browser-access: true`, Gemini는 `x-goog-api-key` + `systemInstruction`/`contents`, 나머지는 OpenAI 호환(`Authorization: Bearer`, OpenRouter는 `HTTP-Referer`·`X-Title`).
+- Anthropic은 `anthropic-version: 2023-06-01`·`anthropic-dangerous-direct-browser-access: true`, Gemini는 `x-goog-api-key` + `systemInstruction`/`contents`, Cohere는 v2 형식(`messages`+`max_tokens`+`stream:false`)을 이 앱이 변환, 나머지는 OpenAI 호환(`Authorization: Bearer`, OpenRouter는 `HTTP-Referer`·`X-Title`).
+- ❌ 행은 `export const CONSTRAINED_PROVIDERS`에 있는 **제약 안내 전용** 목록입니다(호출 버튼을 만들지 않음). 2026-12-14 브라우저 실측입니다.
+- 429(무료 한도)는 `FALLBACK_ORDER`(Gemini → Groq → OpenRouter → Z.ai → Cohere)의 키 있는 멤버로 자동 재시도하고, `apiRun.fallbacks`·활동 로그(`API_FALLBACK`)에 남깁니다(설정 `autoFallback`, 기본 켜짐).
+- 402는 `PAYMENT` 코드로 분류해 Mistral(2314)·SambaNova(PAYMENT_METHOD_REQUIRED) 함정을 문구에 포함합니다. 응답이 키를 에코해 오면 `redactKey()`가 `***`로 지운 뒤 저장합니다.
 
 ## 6. 검증
 

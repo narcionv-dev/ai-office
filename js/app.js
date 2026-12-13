@@ -26,16 +26,18 @@ import {
   ROLE_OPTIONS,
   MEMBER_ACCENTS,
   AI_PRESETS,
+  FREE_TEAM_PRESET,
+  applyFreeTeamPreset,
   suggestInitials,
   normalizeInitials,
   uniqueMemberId,
   nowIso,
-} from './data.js?v=1.3.2';
-import { planTask, PLAN_SAMPLES } from './planner.js?v=1.3.2';
-import * as W from './workflow.js?v=1.3.2';
-import * as GH from './github.js?v=1.3.2';
-import * as LLM from './llm.js?v=1.3.2';
-import * as D from './diff.js?v=1.3.2';
+} from './data.js?v=1.4.0';
+import { planTask, PLAN_SAMPLES } from './planner.js?v=1.4.0';
+import * as W from './workflow.js?v=1.4.0';
+import * as GH from './github.js?v=1.4.0';
+import * as LLM from './llm.js?v=1.4.0';
+import * as D from './diff.js?v=1.4.0';
 
 /* ── State ───────────────────────────────────────────────────────────────── */
 
@@ -416,7 +418,7 @@ function viewDashboard() {
     <section class="hero">
       <div class="hero-top">
         <div>
-          <div class="eyebrow">AI OFFICE · v1.3 MVP</div>
+          <div class="eyebrow">AI OFFICE · v1.4 MVP</div>
           <h1>여러 AI를 한 팀처럼 굴리는 작업실</h1>
           <p>기획(ChatGPT) → 디자인(Muse) → 개발(Pickle 1) → QA(Pickle 2) → 모션(Kling) → 저장(GitHub).
           각 단계의 결과가 다음 AI의 작업 카드에 자동으로 이어집니다.</p>
@@ -976,7 +978,9 @@ function viewTaskDetail(taskId) {
             }
             ${
               step.apiError
-                ? `<div class="notice err" data-api-error><span class="n-icon">✕</span><div><strong>${esc(step.apiError.providerLabel || 'API')} 오류${step.apiError.status ? ` (${esc(step.apiError.status)})` : ''} · ${esc(step.apiError.code || '')}</strong><div>${esc(step.apiError.message)}</div><div class="hint">가짜 결과는 넣지 않았습니다. 키·모델·크레딧을 확인한 뒤 [▶ API 실행]을 다시 누르면 이 단계에서 재시도합니다.</div></div></div>`
+                ? `<div class="notice err" data-api-error><span class="n-icon">✕</span><div><strong>${esc(step.apiError.providerLabel || 'API')} 오류${step.apiError.status ? ` (${esc(step.apiError.status)})` : ''} · ${esc(step.apiError.code || '')}</strong> <span class="badge badge-${
+                    (LLM.connectionBadge({ status: 'ERROR', code: step.apiError.code, statusCode: step.apiError.status }).tone === 'warn' ? 'work' : 'fail')
+                  }" data-api-badge>${esc(LLM.connectionBadge({ status: 'ERROR', code: step.apiError.code, statusCode: step.apiError.status }).badge)}</span><div>${esc(step.apiError.message)}</div><div class="hint">가짜 결과는 넣지 않았습니다. 키·모델·크레딧을 확인한 뒤 [▶ API 실행]을 다시 누르면 이 단계에서 재시도합니다.</div></div></div>`
                 : ''
             }
             ${apiMember && !apiRunning && !LLM.getMemberKey(aiMember.id) ? `<div class="notice warn"><span class="n-icon">🔑</span><div>${esc(LLM.providerLabel(aiMember))} 키가 없습니다. <a href="#/settings">설정</a>에서 키를 넣으면 [▶ API 실행]이 동작합니다. 키는 sessionStorage에만 저장됩니다.</div></div>` : ''}
@@ -1001,9 +1005,14 @@ function viewTaskDetail(taskId) {
             ${
               step.result
                 ? `<div>
-                    <div class="section-title">이 단계 결과 <span class="count">${esc(fmtDate(step.completedAt))}</span>${step.apiRun ? ` <span class="badge badge-api">${esc(step.apiRun.providerLabel || 'API')}</span>` : ''}</div>
+                    <div class="section-title">이 단계 결과 <span class="count">${esc(fmtDate(step.completedAt))}</span>${step.apiRun ? ` <span class="badge badge-api">${esc(step.apiRun.providerLabel || 'API')}</span>` : ''}${step.apiRun && step.apiRun.fallbacks && step.apiRun.fallbacks.length ? ` <span class="badge badge-work">429 폴백 ${step.apiRun.fallbacks.length}회</span>` : ''}</div>
                     ${step.apiRun ? `<div class="hint">${esc(LLM.apiRunSummary(step))}</div>` : ''}
+                    ${step.apiRun && step.apiRun.fallbacks && step.apiRun.fallbacks.length ? `<div class="notice warn"><span class="n-icon">↪</span><div><strong>무료 한도(429) 폴백 이력</strong> — ${step.apiRun.fallbacks.map((f) => `${esc(f.providerLabel)}${f.status ? ` ${f.status}` : ''}`).join(' → ')} → <strong>${esc(step.apiRun.providerLabel)}</strong> 성공. 응답을 대신 만들지 않고, 실제 호출만 기록했습니다.</div></div>` : ''}
                     <div class="result-box" style="max-height:280px">${esc(step.result)}</div>
+                    <div class="page-actions" style="margin-top:8px">
+                      <button class="btn btn-sm" type="button" data-action="send-to-workflow" data-task="${esc(task.id)}" data-step="${step.index}">GitHub PR 워크플로로 보내기</button>
+                      <span class="hint">${esc(p ? `${p.owner}/${p.repo} · ${p.branch}` : '프로젝트 미지정')} — 파일을 고르면 이 결과가 수정안으로 들어갑니다.</span>
+                    </div>
                   </div>`
                 : ''
             }
@@ -1087,6 +1096,25 @@ function viewTaskDetail(taskId) {
 
 /* ── Team ────────────────────────────────────────────────────────────────── */
 
+/** Tone → existing badge class (ok / warn / skip / err). */
+const BADGE_BY_TONE = { ok: 'ok', warn: 'work', skip: 'skip', err: 'fail' };
+
+/** The 401/402/429/CORS pill a connection test left on a member. */
+function apiCheckBadge(m) {
+  const c = m && m.apiCheck;
+  if (!c || !c.badge) return '';
+  const tone = BADGE_BY_TONE[c.tone] || 'skip';
+  const when = c.at ? ` · ${fmtDate(c.at, false)}` : '';
+  return `<span class="badge badge-${tone}" title="${esc([c.badgeLabel, c.message].filter(Boolean).join(' — ') + when)}" data-api-check="${esc(c.badge)}">${esc(c.badge)}</span>`;
+}
+
+/** Human label next to the pill (연결 정상 / 키 오류 / 결제 필요 / 한도 / CORS 차단). */
+function apiCheckLabel(m) {
+  const c = m && m.apiCheck;
+  if (!c) return '';
+  return c.short || '';
+}
+
 function viewTeam() {
   const cards = state.team
     .map((m) => {
@@ -1102,6 +1130,7 @@ function viewTeam() {
           <h2><span class="avatar" style="background:${esc(m.accent)}">${esc(m.initials)}</span> ${esc(m.name)}</h2>
           <div class="tag-row">
             <span class="badge badge-${statusTone}">${esc(m.apiStatus)}</span>
+            ${apiCheckBadge(m)}
             <span class="badge badge-${m.connectionType === 'MANUAL' ? 'manual' : 'api'}">${esc(m.connectionType)}</span>
             ${isApi ? `<span class="badge badge-api">${esc(prov ? prov.short : 'API')} · API</span>` : ''}
             ${m.custom ? '<span class="badge badge-ready">직접 추가</span>' : ''}
@@ -1126,6 +1155,7 @@ function viewTeam() {
                   : `<span class="badge badge-${isApi ? 'fail' : 'skip'}">${isApi ? '없음 — API 실행 불가' : '없음 (선택)'}</span>`
             }</dd>
             <dt>활성</dt><dd>${m.enabled ? '사용' : '중지'}</dd>
+            ${isApi && m.apiCheck ? `<dt>연결 확인</dt><dd><div class="tag-row">${apiCheckBadge(m)}<span class="small muted">${esc(apiCheckLabel(m))}</span></div><div class="hint">${esc(m.apiCheck.message || '')}</div></dd>` : ''}
           </dl>
           <div class="result-box" style="max-height:96px">${esc(m.instructions)}</div>
         </div>
@@ -1160,9 +1190,40 @@ function viewTeam() {
       </div>
       <div class="page-actions">
         <button class="btn btn-primary" type="button" data-action="new-member">+ AI 멤버 추가</button>
+        <button class="btn" type="button" data-action="free-team">0원 무료 AI 팀 세팅</button>
       </div>
     </div>
     <div class="grid grid-2">${cards}</div>
+
+    <div class="card" style="margin-top:14px" id="cors-guide">
+      <div class="card-head">
+        <h2>무료 API — 브라우저 직접 호출 제약 <span class="count">${LLM.CONSTRAINED_PROVIDERS.length}</span></h2>
+        <span class="hint">2026-12-14 직접 측정</span>
+      </div>
+      <div class="card-body stack" style="gap:10px">
+        <p class="small muted" style="margin:0">아래 서비스는 무료 키가 있어도 정적 웹앱(브라우저)에서 직접 호출하면 CORS/인증 문제로 막힙니다. 깨지는 호출 버튼 대신 이유와 키 발급 링크를 남겨 두고, 프록시를 붙일 때 Endpoint만 바꿔 연결합니다.</p>
+        <div class="grid grid-2" style="gap:10px">
+          ${LLM.CONSTRAINED_PROVIDERS.map(
+            (p) => `<div class="connector-box" data-constrained="${esc(p.id)}">
+              <div class="connector-box-head">
+                <strong>${esc(p.label)}</strong>
+                <span class="badge badge-fail">CORS/프록시 필요</span>
+              </div>
+              <span class="hint mono">${esc(p.endpoint)}</span>
+              <div class="tag-row">${p.models.slice(0, 3).map((mm) => `<span class="tag mono">${esc(mm)}</span>`).join('')}</div>
+              <div class="hint"><strong>무료:</strong> ${esc(p.freeInfo)}</div>
+              <div class="hint"><strong>막힌 이유:</strong> ${esc(p.reason)}</div>
+              <div class="hint"><strong>연결하려면:</strong> ${esc(p.proxy)}</div>
+              <div class="page-actions">
+                <a class="btn btn-sm btn-ghost" href="${esc(p.keysUrl)}" target="_blank" rel="noopener noreferrer">키 발급 안내 ↗</a>
+              </div>
+            </div>`,
+          ).join('')}
+        </div>
+        <div class="notice warn"><span class="n-icon">💳</span><div><strong>402 결제 함정</strong> — <strong>Mistral</strong>은 무료(Free) 모드에 API 사용량이 없어 키를 만들어도 chat 호출이 402(코드 2314)로 실패하고, <strong>SambaNova</strong>는 결제 수단·크레딧을 넣기 전 모든 호출이 402(PAYMENT_METHOD_REQUIRED)입니다. 카드 없이 쓰려면 Gemini·Groq·OpenRouter·Z.ai·Cohere를 쓰세요.</div></div>
+      </div>
+    </div>
+
     <div class="notice" style="margin-top:14px">
       <span class="n-icon">🔒</span>
       <div><strong>키 보관 원칙</strong> — 이 앱은 어떤 API 키도 코드에 넣지 않습니다. 연결에 키가 필요하면 Settings에서 넣고, 그 값은 <span class="code">sessionStorage</span>에만 저장되어 탭을 닫으면 사라집니다. GitHub PAT도 같습니다.</div>
@@ -1348,6 +1409,38 @@ function newMemberModal() {
       }
       refresh();
     },
+  });
+}
+
+/* ── 0원 무료 AI 팀 프리셋 ──────────────────────────────────────────────── */
+
+function freeTeamPreviewRows() {
+  return FREE_TEAM_PRESET.map((p) => {
+    const existing = state.team.find(
+      (m) => m.connectionType === 'API' && LLM.providerForEndpoint(m.endpoint) && LLM.providerForEndpoint(m.endpoint).id === (LLM.providerForEndpoint(p.endpoint) || {}).id,
+    );
+    return `<div class="data-row">
+      <div class="dr-main">
+        <div class="dr-title">${esc(p.name)}</div>
+        <div class="dr-sub">${esc(p.roles.join(' / '))} · <span class="mono">${esc(p.model)}</span></div>
+        <div class="dr-sub">${esc(p.note)}</div>
+      </div>
+      <span class="badge badge-${existing ? 'skip' : 'ok'}">${existing ? `이미 있음 · ${esc(existing.name)}` : '추가 예정'}</span>
+    </div>`;
+  }).join('');
+}
+
+function freeTeamModal() {
+  openModal({
+    title: '0원 무료 AI 팀 세팅',
+    wide: true,
+    body: `
+      <div class="notice ok"><span class="n-icon">🎁</span><div>카드 등록 없이 무료 티어·Trial 키로 돌릴 수 있는 <strong>역할별 멤버 5명</strong>을 한 번에 세팅합니다. 기존 멤버는 지우지 않고, 이미 같은 프로바이더로 연결된 멤버나 같은 이름이 있으면 건너뜁니다.</div></div>
+      <div class="data-list" data-free-team-list>${freeTeamPreviewRows()}</div>
+      <div class="notice" style="margin-top:10px"><span class="n-icon">🔑</span><div>추가되는 것은 멤버와 엔드포인트·모델뿐입니다. API 키는 여전히 <a href="#/settings">설정</a>에서 넣고, <span class="code">sessionStorage</span>에만 저장됩니다.</div></div>
+      <div class="hint">키를 넣으면 작업 상세의 [▶ API 실행]으로 실행되고, 진행 중인 단계가 429(무료 한도)로 막히면 팀의 다른 무료 멤버로 자동 폴백합니다.</div>`,
+    footer: `<button class="btn" type="button" data-action="close-modal">취소</button>
+      <button class="btn btn-primary" type="button" data-action="do-free-team">무료 팀 세팅 적용</button>`,
   });
 }
 
@@ -1836,6 +1929,10 @@ function wfGet(p) {
       prBody: '',
       auto: { branch: true, message: true, title: true, body: true },
       source: '',
+      intent: '',
+      pendingDraft: '',
+      fromTask: '',
+      fromStep: 0,
       busy: false,
       error: '',
       result: null,
@@ -1864,6 +1961,29 @@ function wfDefaultPrBody(wf, stats) {
     '',
     '## 요약',
     '- AI OFFICE에서 편집한 내용을 반영합니다.',
+    '',
+    '## 검증',
+    '- (검증 내용을 적어 주세요)',
+  ].join('\n');
+}
+
+/** PR body prefilled from a task step (the result the workflow was sent with). */
+function wfTaskPrBody(task, step, wf) {
+  const excerpt = String(step.result || '')
+    .split('\n')
+    .slice(0, 24)
+    .join('\n')
+    .slice(0, 1800);
+  return [
+    '## 작업',
+    `- ${task.id} · ${step.name} (${step.index}단계) — ${task.title}`,
+    `- 프로젝트: ${task.projectId || '-'}`,
+    '',
+    '## 변경 파일',
+    `- \`${wf.file || '(파일 미선택)'}\``,
+    '',
+    '## 반영 내용 (${step.name} 결과)',
+    excerpt ? excerpt.replace(/^/gm, '> ') : '> (결과 없음)',
     '',
     '## 검증',
     '- (검증 내용을 적어 주세요)',
@@ -2002,7 +2122,11 @@ function wfEditor(p, wf) {
       wf.fileHint ? `<br />${esc(wf.fileHint)}` : ''
     }</div></div>`;
   } else if (!wf.file) {
-    body = `<div class="empty"><span class="e-mark">📄</span>왼쪽에서 파일을 선택하면 원본을 불러옵니다.</div>`;
+    body = `<div class="empty"><span class="e-mark">📄</span>${
+      wf.pendingDraft
+        ? `왼쪽에서 파일을 고르면 작업 결과(${esc(wf.fromTask || '')})를 수정안으로 넣어 불러옵니다.`
+        : '왼쪽에서 파일을 선택하면 원본을 불러옵니다.'
+    }</div>`;
   } else {
     body = `
       <div id="wf-secret">${wfSecrets(wf).length ? wfSecretBanner(wfSecrets(wf)) : ''}</div>
@@ -2165,6 +2289,7 @@ function wfCard(p) {
   return `
     <div class="section-title" style="margin-top:0">파일 확인 → 수정안 → diff → 커밋·PR</div>
     <div class="wf-stages" id="wf-stages">${wfStageBar(wf)}</div>
+    ${wf.intent ? `<div class="notice wf-intent" data-wf-intent><span class="n-icon">↪</span><div><strong>${esc(wf.fromTask || '작업')} ${wf.fromStep ? `${wf.fromStep}단계` : ''} 결과에서 왔습니다</strong> — ${esc(wf.intent)}<div class="hint" style="margin-top:4px">아래에서 대상 파일을 고르면 이 결과가 수정안으로 들어가고, 브랜치·PR 문구도 작업 기준으로 채워집니다. 커밋·PR은 확인 모달을 거쳐 실제 GitHub에 반영됩니다(자동 병합 없음).</div></div></div>` : ''}
     <div class="notice" style="margin-bottom:12px"><span class="n-icon">🛡️</span><div>읽기는 공개 저장소면 토큰 없이 동작합니다. 브랜치 생성·커밋·PR 생성은 PAT(<code>contents:write</code> · <code>pull_requests:write</code>)가 필요하며, 기본 브랜치가 아니라 <strong>새 브랜치</strong>에 커밋한 뒤 PR을 엽니다.</div></div>
     <div class="wf-layout">
       <div class="card">
@@ -2317,7 +2442,7 @@ function viewSettings() {
     <div class="split">
       <div class="stack">
         <div class="card">
-          <div class="card-head"><h2>화면</h2></div>
+          <div class="card-head"><h2>화면 · API 동작</h2></div>
           <div class="card-body stack" style="gap:10px">
             <div class="field">
               <label>테마</label>
@@ -2333,6 +2458,14 @@ function viewSettings() {
                 ${state.projects.map((p) => `<option value="${esc(p.id)}" ${p.id === state.settings.defaultProjectId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
               </select>
               <span class="hint">프로젝트 키워드를 찾지 못한 요청이 이 프로젝트로 잡힙니다.</span>
+            </div>
+            <div class="field">
+              <label>무료 한도(429) 자동 폴백</label>
+              <div class="chip-row">
+                <button class="chip ${state.settings.autoFallback !== false ? 'is-on' : ''}" type="button" data-action="set-auto-fallback" data-value="on">켜기 (기본)</button>
+                <button class="chip ${state.settings.autoFallback === false ? 'is-on' : ''}" type="button" data-action="set-auto-fallback" data-value="off">끄기</button>
+              </div>
+              <span class="hint">단계 실행이 <strong>429(무료 한도)</strong>로 막히면 키가 있는 다른 무료 멤버(Gemini → Groq → OpenRouter → Z.ai → Cohere)로 이어서 재시도하고, 폴백 이력을 결과·활동 로그에 남깁니다. 모두 실패하면 실제 오류만 보여 줍니다.</span>
             </div>
           </div>
         </div>
@@ -2363,7 +2496,7 @@ function viewSettings() {
         </div>
 
         <div class="card">
-          <div class="card-head"><h2>멤버 API 키 (sessionStorage)</h2><span class="badge badge-api">Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI</span></div>
+          <div class="card-head"><h2>멤버 API 키 (sessionStorage)</h2><span class="badge badge-api">Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI · Z.ai · Cohere</span></div>
           <div class="card-body stack" style="gap:14px">
             ${state.team
               .filter((m) => m.connectionType !== 'MANUAL')
@@ -2406,7 +2539,8 @@ function viewSettings() {
               })
               .join('')}
             <span class="hint">MANUAL 멤버(ChatGPT·Muse·Pickle 1·Pickle 2·Kling)는 키를 쓰지 않습니다. 키는 <span class="code">sessionStorage</span>에만 보관되어 탭을 닫으면 사라지며, 백업 JSON·localStorage에 들어가지 않습니다.</span>
-            <span class="hint">지원 API: Anthropic(Claude) · Google Gemini(무료 티어) · Groq(무료) · OpenRouter(:free) · OpenAI · xAI Grok. 엔드포인트로 프로바이더를 구분합니다.</span>
+            <span class="hint">지원 API: Anthropic(Claude) · Google Gemini(무료 티어) · Groq(무료) · OpenRouter(:free) · OpenAI · xAI Grok · Z.ai GLM Flash(무료) · Cohere Trial(무료). 엔드포인트로 프로바이더를 구분합니다.</span>
+            <div class="notice warn"><span class="n-icon">💳</span><div><strong>402 결제 함정</strong> — Mistral은 무료 모드에 API 사용량이 없어 402(2314), SambaNova는 결제 수단·크레딧 전 모든 호출이 402입니다. 브라우저 CORS로 막히는 무료 API(NVIDIA NIM · HASA · Cloudflare Workers AI · SambaNova)는 <a href="#/team">AI 팀 화면의 제약 안내</a>에 이유와 키 발급 링크를 두었습니다.</div></div>
           </div>
         </div>
       </div>
@@ -2435,7 +2569,7 @@ function viewSettings() {
         <div class="card">
           <div class="card-head"><h2>이 앱에 대해</h2></div>
           <div class="card-body stack" style="gap:10px">
-            <p class="small">AI OFFICE v1.3 MVP — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). Claude API 연동 포함. GitHub Pages에 그대로 올릴 수 있습니다.</p>
+            <p class="small">AI OFFICE v1.4 MVP — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). Claude API 연동 포함. GitHub Pages에 그대로 올릴 수 있습니다.</p>
             <div class="kv">
               <dt>파일</dt><dd class="mono small">index.html · styles.css · js/data.js · js/planner.js · js/workflow.js · js/github.js · js/claude.js · js/llm.js · js/app.js</dd>
               <dt>워크플로</dt><dd>9단계 · 선택 단계 1개(모션)</dd>
@@ -2538,6 +2672,12 @@ const actions = {
     state.ui.theme = node.dataset.theme;
     save();
     render();
+  },
+  'set-auto-fallback'(node) {
+    state.settings.autoFallback = node.dataset.value !== 'off';
+    save();
+    render();
+    toast(state.settings.autoFallback ? '429(무료 한도) 자동 폴백을 켰습니다.' : '자동 폴백을 꼈습니다 — 429가 나면 그 단계에서 멈춥니다.', 'warn');
   },
   'toggle-drawer'() {
     openDrawer(!ui.drawerOpen);
@@ -2714,7 +2854,7 @@ const actions = {
     if (!task || !step) return;
     const member = memberById(state, step.role);
     if (!LLM.isApiMember(member)) {
-      toast('이 단계 담당 AI가 지원 API(Anthropic·Gemini·Groq·OpenRouter·OpenAI·xAI)로 연결되어 있지 않습니다.', 'warn');
+      toast('이 단계 담당 AI가 지원 API(Anthropic·Gemini·Groq·OpenRouter·OpenAI·xAI·Z.ai·Cohere)로 연결되어 있지 않습니다.', 'warn');
       return;
     }
     if (ui.apiRun) {
@@ -3161,6 +3301,53 @@ const actions = {
     render();
     toast(`${m.name} ${m.enabled ? '사용' : '중지'}`);
   },
+  'free-team'() {
+    freeTeamModal();
+  },
+  'do-free-team'() {
+    const { added, skipped } = applyFreeTeamPreset(state);
+    save();
+    closeModal();
+    render();
+    toast(
+      added.length
+        ? `0원 무료 AI 팀 — ${added.length}명 추가${skipped.length ? ` · ${skipped.length}명은 이미 있어 건너뜀` : ''}. 키는 설정에서 넣으세요.`
+        : '추가할 멤버가 없습니다 — 무료 프로바이더가 이미 모두 연결되어 있습니다.',
+      added.length ? 'ok' : 'warn',
+    );
+  },
+  'send-to-workflow'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    if (!task || !step) return;
+    if (!String(step.result || '').trim()) {
+      toast('이 단계에는 아직 결과가 없습니다. API 실행이나 결과 붙여넣기로 먼저 결과를 만드세요.', 'warn');
+      return;
+    }
+    const p = projectById(state, task.projectId);
+    if (!p || !p.owner || !p.repo) {
+      toast('이 작업에는 GitHub 저장소가 연결된 프로젝트가 없습니다. 프로젝트를 먼저 고르세요.', 'warn');
+      return;
+    }
+    state.ui.ghProjectId = p.id;
+    ui.ghProjectId = p.id;
+    ui.ghTab = 'workflow';
+    ui.doc = null;
+    ui.wf = null;
+    const wf = wfGet(p);
+    wf.source = `${task.id}::${step.index}`;
+    wf.fromTask = task.id;
+    wf.fromStep = step.index;
+    wf.intent = `${step.name} 결과 ${step.result.length.toLocaleString()}자를 수정안 초안으로 가져왔습니다. ${p.owner}/${p.repo}에서 대상 파일을 고르세요.`;
+    wf.pendingDraft = step.result;
+    wf.message = `feat: ${task.title} (${task.id})`;
+    wf.prTitle = `[${task.id}] ${task.title} — ${step.name}`;
+    wf.prBody = wfTaskPrBody(task, step, wf);
+    wf.auto = { branch: false, message: false, title: false, body: false };
+    save();
+    go('github');
+    toast(`${task.id} ${step.index}단계 결과를 워크플로로 보냈습니다 — 파일을 고르면 수정안에 들어갑니다.`);
+  },
   async 'test-member'(node) {
     const m = memberById(state, node.dataset.member);
     if (!m) return;
@@ -3176,7 +3363,7 @@ const actions = {
       await testApiMember(m);
       return;
     }
-    toast(`${m.name} 엔드포인트 확인은 아직 자동화되어 있지 않습니다. (Anthropic Messages API만 지원)`, 'warn');
+    toast(`${m.name} 엔드포인트 확인은 아직 자동화되어 있지 않습니다. (지원: Anthropic·Gemini·Groq·OpenRouter·OpenAI·xAI·Z.ai·Cohere)`, 'warn');
   },
   'qa-set'(node) {
     const task = taskById(state, node.dataset.task);
@@ -3722,65 +3909,141 @@ async function runApiStep(task, step, member) {
   }
 
   const model = LLM.resolveModel(member);
-  const label = prov ? prov.label : 'API';
   const card = W.buildTaskCard(task, step, state);
   W.startApiStep(task, step, state, card, { model });
   ui.apiRun = { taskId: task.id, stepIndex: step.index, startedAt: Date.now(), model, provider: prov ? prov.id : '' };
   save();
   render();
 
+  /*
+   * Free tiers answer 429 when their quota is gone. Instead of stopping there,
+   * the same step is retried with another free member that already has a key
+   * (settings.autoFallback, on by default). Every attempt is kept, so a total
+   * failure shows the real errors of each provider — no invented answer.
+   */
+  const attempts = [];
+  const tried = new Set();
+  const fallbackOn = state.settings.autoFallback !== false;
+  let current = member;
+  let out = null;
+
   try {
-    const out = await LLM.callLLM({
-      provider: prov,
-      endpoint: member.endpoint,
-      apiKey: key,
-      model,
-      prompt: card,
-      system: member.instructions || '',
-      maxTokens: LLM.MAX_TOKENS,
-    });
+    for (let round = 0; ; round += 1) {
+      const p = LLM.providerOf(current);
+      const keyNow = LLM.getMemberKey(current.id);
+      const modelNow = LLM.resolveModel(current);
+      const labelNow = p ? p.label : 'API';
+      try {
+        out = await LLM.callLLM({
+          provider: p,
+          endpoint: current.endpoint,
+          apiKey: keyNow,
+          model: modelNow,
+          prompt: card,
+          system: current.instructions || '',
+          maxTokens: LLM.MAX_TOKENS,
+        });
+        out.memberId = current.id;
+        out.memberName = current.name;
+        out.providerLabel = labelNow;
+        out.requestedModel = modelNow;
+        break;
+      } catch (err) {
+        attempts.push({
+          memberId: current.id,
+          memberName: current.name,
+          providerLabel: labelNow,
+          model: modelNow,
+          code: (err && err.code) || 'ERROR',
+          status: (err && err.status) || null,
+          message: (err && err.message) || '알 수 없는 오류',
+        });
+        current.apiStatus = API_STATUS.ERROR;
+        tried.add(current.id);
+        const rateLimited = Boolean(err) && (err.status === 429 || err.code === 'RATE_LIMIT');
+        if (!rateLimited || !fallbackOn) throw err;
+        const nextMember = LLM.fallbackCandidates({ member: current, team: state.team, hasKey: LLM.getMemberKey }).find(
+          (m) => !tried.has(m.id),
+        );
+        if (!nextMember) throw err;
+        W.activityPush(state, {
+          type: 'API_FALLBACK',
+          level: 'warn',
+          actor: nextMember.id,
+          taskId: task.id,
+          message: `${step.index}단계 ${step.name} — ${labelNow} 무료 한도(429) → ${nextMember.name}(${LLM.providerLabel(nextMember)})로 폴백 재시도.`,
+        });
+        save();
+        toast(`${labelNow} 요청 한도(429) → ${nextMember.name}로 자동 폴백합니다.`, 'warn');
+        current = nextMember;
+        ui.apiRun = {
+          taskId: task.id,
+          stepIndex: step.index,
+          startedAt: Date.now(),
+          model: LLM.resolveModel(current),
+          provider: (LLM.providerOf(current) || {}).id || '',
+          fallbackTo: current.name,
+          round: round + 1,
+        };
+        save();
+        render();
+      }
+    }
+
     step.apiRun = {
       provider: out.provider,
-      providerLabel: label,
+      providerLabel: out.providerLabel,
+      memberId: out.memberId,
+      memberName: out.memberName,
       model: out.model,
-      requestedModel: model,
+      requestedModel: out.requestedModel,
       latencyMs: out.latencyMs,
       at: nowIso(),
       stopReason: out.stopReason,
       inputTokens: (out.usage && out.usage.inputTokens) || 0,
       outputTokens: (out.usage && out.usage.outputTokens) || 0,
+      fallbacks: attempts,
     };
-    member.apiStatus = API_STATUS.CONNECTED;
+    current.apiStatus = API_STATUS.CONNECTED;
     ui.apiRun = null;
     const next = W.applyResult(task, step, out.text, state);
     W.activityPush(state, {
       type: 'API_DONE',
       level: 'success',
-      actor: member.id,
+      actor: current.id,
       taskId: task.id,
-      message: `${step.index}단계 ${step.name} — ${label} 응답 ${out.text.length.toLocaleString()}자 저장 (${out.model}, ${(out.latencyMs / 1000).toFixed(1)}s).`,
+      message: `${step.index}단계 ${step.name} — ${out.providerLabel} 응답 ${out.text.length.toLocaleString()}자 저장 (${out.model}, ${(out.latencyMs / 1000).toFixed(1)}s)${attempts.length ? ` · 429 폴백 ${attempts.length}회` : ''}.`,
     });
     save();
     render();
     toast(
       next
-        ? `${label} 응답 저장 → ${next.index}단계 ${next.name} 준비됨 (${out.model}, ${(out.latencyMs / 1000).toFixed(1)}s)`
-        : `${label} 응답 저장 — 모든 단계가 끝났습니다 (${out.model}).`,
+        ? `${out.providerLabel} 응답 저장 → ${next.index}단계 ${next.name} 준비됨 (${out.model}, ${(out.latencyMs / 1000).toFixed(1)}s)`
+        : `${out.providerLabel} 응답 저장 — 모든 단계가 끝났습니다 (${out.model}).`,
     );
     return out;
   } catch (err) {
-    const message = err && err.message ? err.message : '알 수 없는 오류';
+    const message = (err && err.message) || '알 수 없는 오류';
     ui.apiRun = null;
-    member.apiStatus = API_STATUS.ERROR;
-    W.failApiStep(task, step, state, message, {
+    current.apiStatus = API_STATUS.ERROR;
+    const combined =
+      attempts.length > 1
+        ? `${attempts.length}개 API가 모두 실패했습니다(429 폴백 포함). ${attempts
+            .map((a) => `${a.providerLabel}${a.status ? ` ${a.status}` : ''}: ${a.message}`)
+            .join(' | ')}`
+        : message;
+    W.failApiStep(task, step, state, combined, {
       code: (err && err.code) || 'ERROR',
       status: (err && err.status) || null,
-      model,
-      providerLabel: label,
+      model: LLM.resolveModel(current),
+      providerLabel: LLM.providerLabel(current),
     });
+    if (attempts.length > 1) {
+      step.apiError.attempts = attempts;
+    }
     save();
     render();
-    toast(`${label} 오류: ${message}`, 'err');
+    toast(`${LLM.providerLabel(current)} 오류: ${message}`, 'err');
     return null;
   }
 }
@@ -3793,14 +4056,20 @@ async function testApiMember(member, opts = {}) {
   const model = LLM.resolveModel(member, modalModelEl ? modalModelEl.value.trim() : '');
   // Re-query on every write: render() rebuilds #view, so a captured node would
   // be detached from the page by the time the test finishes.
-  const setResult = (text, tone) => {
+  const setResult = (text, tone, html = '') => {
     // Scope to this member: the settings page renders one result box per
     // connector, and the modal one lives inside the dialog.
     const el =
       document.querySelector(`[data-connector="${member.id}"] [data-test-result]`) ||
       document.querySelector('.modal [data-test-result]');
     if (!el) return;
-    el.textContent = text;
+    if (html) {
+      el.innerHTML = html;
+      el.dataset.done = '1';
+    } else {
+      el.textContent = text;
+      delete el.dataset.done;
+    }
     el.dataset.tone = tone;
     el.hidden = false;
   };
@@ -3817,10 +4086,25 @@ async function testApiMember(member, opts = {}) {
   setResult(`${label}에 “Reply with OK”를 보내 확인하는 중…`, 'work');
   const out = await LLM.testLLMConnection({ member, apiKey: key, model });
   member.apiStatus = out.status === 'CONNECTED' ? API_STATUS.CONNECTED : API_STATUS.ERROR;
+  // The status code stays on the member (and in the saved state) so #/team shows
+  // 200 / 401 / 402 / 429 / CORS without re-running the call.
+  member.apiCheck = {
+    badge: out.badge || (out.status_code ? String(out.status_code) : 'ERR'),
+    badgeLabel: out.badgeLabel || '',
+    short: out.badgeShort || '',
+    tone: out.tone || (out.status === 'CONNECTED' ? 'ok' : 'err'),
+    code: out.code || '',
+    status: out.status_code || null,
+    message: LLM.redactKey(out.message || '', key),
+    model: out.model || model,
+    latencyMs: out.latencyMs || 0,
+    at: nowIso(),
+  };
   save();
   if (!opts.keepModal) render();
-  const line = `${out.status === 'CONNECTED' ? '✓' : '✕'} ${out.message} (${(out.latencyMs / 1000).toFixed(1)}s)`;
-  setResult(line, out.status === 'CONNECTED' ? 'ok' : 'err');
+  const tone = member.apiCheck.tone === 'ok' ? 'ok' : member.apiCheck.tone === 'warn' ? 'work' : 'err';
+  const html = `<div class="tag-row">${apiCheckBadge(member)}<span class="small muted">${esc(apiCheckLabel(member))}</span></div><div style="margin-top:6px">${esc(member.apiCheck.message)}</div><div class="hint" style="margin-top:4px">${esc(out.model || model)} · ${((out.latencyMs || 0) / 1000).toFixed(1)}s${out.code ? ` · ${esc(out.code)}` : ''}</div>`;
+  setResult('', tone, html);
   toast(
     `${member.name} ${out.status === 'CONNECTED' ? '연결됨' : '연결 실패'} — ${out.message}` +
       (typedKey ? ' (입력한 키는 아직 저장되지 않았습니다 — [저장]을 누르세요)' : ''),
@@ -3910,6 +4194,25 @@ async function openWorkflowFile(path) {
     wf.sha = sha || '';
     wf.fileAt = Date.now();
     wfSuggest(wf);
+    // A task result sent from #/tasks is the draft the user came here to apply:
+    // it replaces the untouched file body, and the prompt-derived branch/PR text
+    // stays instead of being overwritten by the generic suggestion.
+    if (wf.pendingDraft) {
+      wf.draft = wf.pendingDraft;
+      wf.pendingDraft = '';
+      if (wf.fromTask) {
+        const t = taskById(state, wf.fromTask);
+        const st = t && t.steps.find((s) => s.index === Number(wf.fromStep));
+        if (t && st) {
+          const slug = wfSlug(wf.file);
+          wf.newBranch = `feature/${slug}-${wf.fromTask.toLowerCase()}-${wfStamp()}`;
+          wf.message = `feat: ${slug} — ${st.name} (${wf.fromTask})`;
+          wf.prTitle = `[${wf.fromTask}] ${t.title} — ${st.name}`;
+          wf.prBody = wfTaskPrBody(t, st, wf);
+          wf.auto = { branch: false, message: false, title: false, body: false };
+        }
+      }
+    }
   } catch (err) {
     if (wf.file !== path) return;
     wf.fileError = err.message || '파일을 불러오지 못했습니다.';
@@ -4298,6 +4601,7 @@ if (!window.__AIOFFICE_BOOTED__) {
     safeWebUrl,
     llm: LLM,
     apiRunning: () => (ui.apiRun ? { ...ui.apiRun } : null),
-    version: '1.3.2',
+    workflowState: () => (ui.wf ? { ...ui.wf } : null),
+    version: '1.4.0',
   };
 }

@@ -29,6 +29,7 @@ APP_DIR = Path(__file__).resolve().parent.parent
 WORKSPACE = APP_DIR.parent.parent
 SHOTS = WORKSPACE / "downloads"
 WF_SHOTS = WORKSPACE / "work" / "ai-office-shots"
+FREE_SHOTS = WORKSPACE / "work" / "ai-office-free-api-shots"
 
 results = []
 
@@ -282,7 +283,7 @@ def run(headed=False):
             page.goto(f"{base}/#/dashboard", wait_until="load")
             page.wait_for_selector(".hero h1", timeout=15000)
             version = page.evaluate("() => window.AIOffice && window.AIOffice.version")
-            check("app boots and modules load", version == "1.3.2", f"window.AIOffice.version={version}")
+            check("app boots and modules load", version == "1.4.0", f"window.AIOffice.version={version}")
             asset_v = page.evaluate(
                 "() => { const s = document.querySelector('script[type=module]'); return s ? (s.getAttribute('src') || '').split('v=')[1] || '1' : '1'; }"
             )
@@ -331,6 +332,64 @@ def run(headed=False):
                 and web_seed.get("github") == "https://github.com",
                 json.dumps(web_seed, ensure_ascii=False),
             )
+
+            # ── 1b. 무료 API 확장: CORS 제약 안내 · 0원 무료 팀 프리셋 ──────
+            page.goto(f"{base}/#/team")
+            page.wait_for_selector('[data-action="free-team"]', timeout=8000)
+            cors_cards = page.locator("[data-constrained]").count()
+            cors_ids = page.evaluate("() => Array.from(document.querySelectorAll('[data-constrained]')).map(e => e.dataset.constrained)")
+            cors_text = page.locator("#cors-guide").inner_text()
+            check(
+                "무료 API CORS/인증 제약 안내 4장 (NVIDIA·HASA·Cloudflare·SambaNova) + 이유·키 링크",
+                cors_cards == 4
+                and set(cors_ids) == {"nvidia", "hasa", "cloudflare", "sambanova"}
+                and all(k in cors_text for k in ("CORS", "프록시", "2026-12-14", "키 발급"))
+                and cors_text.count("https://") >= 4,
+                f"cards={cors_cards} ids={cors_ids}",
+            )
+            check(
+                "402 결제 함정(Mistral·SambaNova)이 안내 영역과 오류 분류에 함께 있다",
+                "402" in cors_text and "Mistral" in cors_text and "SambaNova" in cors_text,
+                cors_text.replace("\n", " ")[:120],
+            )
+            check(
+                "CORS 막힌 주소는 API 멤버로 인정하지 않는다(깨지는 호출 버튼 없음)",
+                page.evaluate(
+                    """() => { const L = window.AIOffice.llm;
+                        return L.CONSTRAINED_PROVIDERS.every((p) => !L.isApiMember({ connectionType: 'API', endpoint: p.endpoint }))
+                          && L.PROVIDERS.every((p) => L.isApiMember({ connectionType: 'API', endpoint: p.endpoint })); }"""
+                ),
+                "constrained=not API · supported=API",
+            )
+            team_before = page.evaluate("() => window.AIOffice.getState().team.length")
+            page.click('[data-action="free-team"]')
+            page.wait_for_selector("[data-free-team-list] .data-row", timeout=8000)
+            free_rows = page.locator("[data-free-team-list] .data-row").count()
+            check("0원 무료 AI 팀 세팅 모달: 역할별 5명 미리보기", free_rows == 5, f"rows={free_rows}")
+            page.click('[data-action="do-free-team"]')
+            page.wait_for_timeout(500)
+            free_team = page.evaluate(
+                """() => { const st = window.AIOffice.getState();
+                    return { count: st.team.length, members: st.team.filter((m) => m.freePreset).map((m) => ({name: m.name, ep: m.endpoint, model: m.model, roles: m.roles, keyed: !!sessionStorage.getItem('ai_office_key_' + m.id)})) }; }"""
+            )
+            eps = [m["ep"] for m in free_team["members"]]
+            check(
+                "0원 무료 AI 팀 세팅: 5명 추가 · 기존 멤버 유지 · 프로바이더 중복 없음 · 키는 여전히 비어 있음",
+                free_team["count"] == team_before + 5
+                and len(free_team["members"]) == 5
+                and len(set(eps)) == 5
+                and all(m["model"] for m in free_team["members"])
+                and not any(m["keyed"] for m in free_team["members"])
+                and page.evaluate("() => window.AIOffice.getState().team.some((m) => m.id === 'chatgpt')"),
+                json.dumps(free_team, ensure_ascii=False)[:320],
+            )
+            page.click('[data-action="free-team"]')
+            page.wait_for_selector("[data-free-team-list] .data-row", timeout=8000)
+            page.click('[data-action="do-free-team"]')
+            page.wait_for_timeout(400)
+            team_again = page.evaluate("() => window.AIOffice.getState().team.length")
+            check("무료 팀 세팅을 다시 눌러도 추가되는 멤버가 없다(중복 방지)", team_again == free_team["count"], f"team={team_again}")
+            shot(page, "ai-office-free-team.png")
 
             # pure line diff utility (no DOM, no network)
             diff_unit = page.evaluate(
@@ -1377,6 +1436,246 @@ def run(headed=False):
                 f"{len(ls_keys)} chars",
             )
 
+            # ── 6b. 연결 테스트 결과 세분화: 200 / 401 / 402 / 429 / CORS ────
+            # The Cohere member from the free-team preset gets a stub key; each
+            # status is answered by the real network edge (page.route), and the
+            # app has to classify it into a badge without touching the key.
+            cohere_id = page.evaluate(
+                "() => { const m = window.AIOffice.getState().team.find((x) => (x.endpoint || '').includes('api.cohere.com')); return m ? m.id : ''; }"
+            )
+            cohere_key = "cohere-status-test-key"
+            page.evaluate("(a) => sessionStorage.setItem('ai_office_key_' + a[0], a[1])", [cohere_id, cohere_key])
+            seen_req = {}
+
+            def cohere_stub(status_code, body):
+                def handler(route):
+                    seen_req["url"] = route.request.url
+                    seen_req["headers"] = route.request.headers
+                    seen_req["body"] = route.request.post_data
+                    route.fulfill(status=status_code, content_type="application/json", body=json.dumps(body))
+                return handler
+
+            def run_conn_test():
+                page.goto(f"{base}/#/settings")
+                page.wait_for_selector(f'[data-connector="{cohere_id}"] [data-action="test-member"]', timeout=8000)
+                page.click(f'[data-connector="{cohere_id}"] [data-action="test-member"]')
+                page.wait_for_function(
+                    """(id) => { const box = document.querySelector(`[data-connector="${id}"] [data-test-result]`);
+                        return box && !box.hidden && box.dataset.done === '1'; }""",
+                    arg=cohere_id,
+                    timeout=25000,
+                )
+                page.wait_for_timeout(150)
+                return page.evaluate(
+                    """(id) => { const m = window.AIOffice.getState().team.find((x) => x.id === id);
+                        const box = document.querySelector(`[data-connector="${id}"] [data-test-result]`);
+                        return { check: m ? m.apiCheck : null, box: box ? box.innerText : '', tone: box ? box.dataset.tone : '',
+                                 badge: box ? (box.querySelector('.badge') || {}).textContent || '' : '' }; }""",
+                    cohere_id,
+                )
+
+            conn_cases = [
+                (200, {"message": {"role": "assistant", "content": [{"type": "text", "text": "OK"}]}, "finish_reason": "COMPLETE", "usage": {"tokens": {"input_tokens": 4, "output_tokens": 1}}}, "200", "200 OK"),
+                (401, {"message": f"Incorrect API key provided: {cohere_key}. You can find your API key at https://dashboard.cohere.com/api-keys."}, "401", "401"),
+                (402, {"message": "You need a subscription to access this API."}, "402", "402"),
+                (429, {"message": "rate limit exceeded"}, "429", "429"),
+            ]
+            conn_results = []
+            for status_code, body, want_badge, want_label in conn_cases:
+                page.route("https://api.cohere.com/**", cohere_stub(status_code, body))
+                res = run_conn_test()
+                conn_results.append((status_code, res))
+                page.unroute("https://api.cohere.com/**")
+            ok_200 = conn_results[0][1]
+            hdrs = {k.lower(): v for k, v in (seen_req.get("headers") or {}).items()}
+            try:
+                cohere_body = json.loads(seen_req.get("body") or "{}")
+            except Exception:
+                cohere_body = {}
+            check(
+                "Cohere v2 실제 요청 형식(모델·messages·max_tokens·Bearer)으로 연결 테스트",
+                seen_req.get("url") == "https://api.cohere.com/v2/chat"
+                and hdrs.get("authorization") == f"Bearer {cohere_key}"
+                and cohere_body.get("model") == "command-a-03-2025"
+                and cohere_body.get("messages") == [{"role": "user", "content": "Reply with OK"}]
+                and cohere_body.get("max_tokens") == 32
+                and cohere_body.get("stream") is False,
+                json.dumps({"url": seen_req.get("url"), "body": cohere_body}, ensure_ascii=False)[:220],
+            )
+            check(
+                "연결 테스트 200 OK — 배지 200 + 정상 메시지",
+                ok_200["check"] and ok_200["check"]["badge"] == "200" and ok_200["check"]["tone"] == "ok" and "OK" in ok_200["box"],
+                json.dumps(ok_200["check"], ensure_ascii=False)[:200],
+            )
+            c401 = conn_results[1][1]
+            ls_after_401 = page.evaluate("() => localStorage.getItem('ai_office_state_v1') || ''")
+            check(
+                "연결 테스트 401 — 키 오류 배지 · 응답에 반영된 키 값은 *** 로 지운다",
+                c401["check"] and c401["check"]["badge"] == "401" and c401["check"]["status"] == 401
+                and "키" in (c401["check"].get("badgeLabel") or "")
+                and cohere_key not in ls_after_401 and "***" in c401["box"],
+                json.dumps(c401["check"], ensure_ascii=False)[:220],
+            )
+            c402 = conn_results[2][1]
+            check(
+                "연결 테스트 402 — 결제/크레딧 배지 + Mistral·SambaNova 함정 안내",
+                c402["check"] and c402["check"]["badge"] == "402" and "결제" in (c402["check"].get("badgeLabel") or "")
+                and "Mistral" in c402["box"] and "SambaNova" in c402["box"],
+                json.dumps(c402["check"], ensure_ascii=False)[:220],
+            )
+            c429 = conn_results[3][1]
+            check(
+                "연결 테스트 429 — 요청 한도 배지 + 폴백 안내",
+                c429["check"] and c429["check"]["badge"] == "429" and "한도" in (c429["check"].get("badgeLabel") or "")
+                and "폴백" in c429["box"],
+                json.dumps(c429["check"], ensure_ascii=False)[:200],
+            )
+            page.route("https://api.cohere.com/**", lambda route: route.abort())
+            cors_res = run_conn_test()
+            page.unroute("https://api.cohere.com/**")
+            check(
+                "연결 테스트 CORS/네트워크 차단 — CORS 배지로 구분",
+                cors_res["check"] and cors_res["check"]["badge"] == "CORS" and cors_res["tone"] == "err"
+                and "CORS" in cors_res["box"],
+                json.dumps(cors_res["check"], ensure_ascii=False)[:200],
+            )
+            page.goto(f"{base}/#/team")
+            page.wait_for_timeout(500)
+            team_badge = page.evaluate(
+                """(id) => { const card = document.querySelector(`[data-action="test-member"][data-member="${id}"]`);
+                    const root = card ? card.closest('.card') : null;
+                    return { badge: root ? (root.querySelector('[data-api-check]') || {}).textContent || '' : '',
+                             text: root ? root.innerText.slice(0, 400) : '' }; }""",
+                cohere_id,
+            )
+            check(
+                "#/team 카드에도 마지막 연결 확인 배지(CORS)와 이유가 남는다",
+                team_badge["badge"] == "CORS" and "브라우저 직접 호출 불가" in team_badge["text"] and "CORS" in team_badge["text"],
+                team_badge["badge"],
+            )
+
+            # ── 6c. 무료 한도(429) 자동 폴백 ───────────────────────────────
+            page.goto(f"{base}/#/command")
+            page.wait_for_selector("#command-input", timeout=8000)
+            page.fill("#command-input", "까비오피스 렌즈 화면에 무료 API 폴백 검증 단계 추가")
+            page.click('[data-action="plan-task"]')
+            page.wait_for_selector("text=생성된 작업 계획", timeout=8000)
+            page.click('[data-action="start-task"]')
+            page.wait_for_selector(".pipeline .step", timeout=8000)
+            fb_task = page.evaluate("() => { const m = location.hash.match(/tasks\\/([^\\/?]+)/); return m ? m[1] : ''; }")
+            fb_ids = page.evaluate(
+                """() => { const st = window.AIOffice.getState();
+                    const g = st.team.find((m) => m.name === 'Gemini (무료 리드)');
+                    const q = st.team.find((m) => m.name === 'Groq GPT-OSS (무료 개발)');
+                    return { gemini: g ? g.id : '', groq: q ? q.id : '' }; }"""
+            )
+            page.wait_for_selector('[data-change="step-assignee"]', timeout=8000)
+            page.select_option('[data-change="step-assignee"]', fb_ids["gemini"])
+            page.wait_for_timeout(300)
+            page.evaluate(
+                "(a) => { sessionStorage.setItem('ai_office_key_' + a[0], 'k-fallback-gemini'); sessionStorage.setItem('ai_office_key_' + a[1], 'k-fallback-groq'); }",
+                [fb_ids["gemini"], fb_ids["groq"]],
+            )
+            fb_calls = []
+            page.route(
+                "https://generativelanguage.googleapis.com/**",
+                lambda route: (
+                    fb_calls.append("gemini"),
+                    route.fulfill(
+                        status=429,
+                        content_type="application/json",
+                        body=json.dumps({"error": {"code": 429, "message": "Resource has been exhausted (e.g. check quota).", "status": "RESOURCE_EXHAUSTED"}}),
+                    ),
+                ),
+            )
+            page.route(
+                "https://api.groq.com/**",
+                lambda route: (
+                    fb_calls.append("groq"),
+                    route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        body=json.dumps(
+                            {
+                                "model": "openai/gpt-oss-120b",
+                                "choices": [{"message": {"role": "assistant", "content": "FALLBACK-STUB-RESULT"}, "finish_reason": "stop"}],
+                                "usage": {"prompt_tokens": 9, "completion_tokens": 3},
+                            }
+                        ),
+                    ),
+                ),
+            )
+            page.click('[data-action="api-run"]')
+            page.wait_for_function(
+                "(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id); return t && t.steps[0].status === 'COMPLETED'; }",
+                arg=fb_task,
+                timeout=25000,
+            )
+            fb_state = page.evaluate(
+                """(id) => { const st = window.AIOffice.getState(); const t = st.tasks.find((x) => x.id === id); const s = t.steps[0];
+                    return { status: s.status, result: (s.result || '').slice(0, 40), apiRun: s.apiRun, err: s.apiError,
+                             fallbackActs: st.activity.filter((a) => a.type === 'API_FALLBACK' && a.taskId === id).length }; }""",
+                fb_task,
+            )
+            page.wait_for_timeout(300)
+            page.locator('[data-action="select-step"]').first.click()
+            page.wait_for_timeout(350)
+            fb_ui = page.locator("#view").inner_text()
+            run = fb_state["apiRun"] or {}
+            check(
+                "429 자동 폴백: Gemini 한도 → Groq로 이어서 성공, 결과 저장",
+                fb_state["status"] == "COMPLETED"
+                and fb_state["result"].startswith("FALLBACK-STUB-RESULT")
+                and run.get("provider") == "groq"
+                and len(run.get("fallbacks") or []) == 1
+                and (run.get("fallbacks") or [{}])[0].get("status") == 429
+                and fb_calls == ["gemini", "groq"],
+                json.dumps({"calls": fb_calls, "run": run}, ensure_ascii=False)[:320],
+            )
+            check(
+                "폴백 이력이 응답 메타·활동 로그·화면에 남는다",
+                fb_state["fallbackActs"] >= 1 and "429 폴백 1회" in fb_ui and "무료 한도(429) 폴백 이력" in fb_ui,
+                f"acts={fb_state['fallbackActs']}",
+            )
+            shot(page, "ai-office-fallback.png")
+
+            # fallback off → the 429 stops the step and no other API is called
+            page.goto(f"{base}/#/settings")
+            page.wait_for_selector('[data-action="set-auto-fallback"][data-value="off"]', timeout=8000)
+            page.click('[data-action="set-auto-fallback"][data-value="off"]')
+            page.wait_for_timeout(300)
+            off_setting = page.evaluate("() => window.AIOffice.getState().settings.autoFallback")
+            page.goto(f"{base}/#/tasks/{fb_task}")
+            page.wait_for_selector('[data-change="step-assignee"]', timeout=8000)
+            page.locator('[data-action="select-step"]').nth(1).click()
+            page.wait_for_timeout(250)
+            page.select_option('[data-change="step-assignee"]', fb_ids["gemini"])
+            page.wait_for_timeout(300)
+            fb_calls.clear()
+            page.click('[data-action="api-run"]')
+            page.wait_for_selector("[data-api-error]", timeout=25000)
+            off_state = page.evaluate(
+                """(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id); const s = t.steps[1];
+                    return { status: s.status, result: s.result || '', err: s.apiError }; }""",
+                fb_task,
+            )
+            check(
+                "자동 폴백을 끄면 429에서 멈추고 다른 API를 부르지 않는다(실패를 숨기지 않음)",
+                off_setting is False
+                and off_state["status"] == "WORKING"
+                and not off_state["result"]
+                and off_state["err"] and off_state["err"].get("status") == 429
+                and fb_calls == ["gemini"],
+                json.dumps({"calls": fb_calls, "err": off_state["err"]}, ensure_ascii=False)[:220],
+            )
+            page.unroute("https://generativelanguage.googleapis.com/**")
+            page.unroute("https://api.groq.com/**")
+            # leave the setting on (the default) for the rest of the run
+            page.goto(f"{base}/#/settings")
+            page.wait_for_selector('[data-action="set-auto-fallback"][data-value="on"]', timeout=8000)
+            page.click('[data-action="set-auto-fallback"][data-value="on"]')
+            page.wait_for_timeout(250)
+
             # clearing a key removes the slot and keeps the member
             page.goto(f"{base}/#/settings")
             page.wait_for_selector(f'[data-action="clear-member-key"][data-member="{api_ids["gemini-api"]}"]', timeout=8000)
@@ -1766,6 +2065,66 @@ def run(headed=False):
                 json.dumps(wf_real_err[:4], ensure_ascii=False) if wf_real_err else "0",
             )
 
+            # ── 9d. 작업 결과 → #/github 워크플로(PR) 프리필 ────────────────
+            # The seed task already has a step result; sending it must land on the
+            # workflow tab of its project with the result ready as the draft.
+            wpage.goto(f"{base}/#/tasks/TASK-20261210-001", wait_until="load")
+            wpage.wait_for_selector('[data-change="step-assignee"]', timeout=10000)
+            wpage.locator('[data-action="select-step"]').first.click()
+            wpage.wait_for_timeout(300)
+            send_btn = wpage.locator('[data-action="send-to-workflow"]')
+            seed_result = wpage.evaluate(
+                """() => { const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const s = t && t.steps[0]; return s ? s.result || '' : ''; }"""
+            )
+            check("작업 결과 영역에 [GitHub PR 워크플로로 보내기] 버튼이 있다", send_btn.count() == 1 and bool(seed_result), f"result={len(seed_result)} chars")
+            send_btn.click()
+            wpage.wait_for_function("() => location.hash.startsWith('#/github')", timeout=10000)
+            wpage.wait_for_selector("[data-wf-intent]", timeout=10000)
+            pref = wpage.evaluate(
+                """() => { const w = window.AIOffice.workflowState();
+                    return { hash: location.hash, tab: !!document.querySelector('[data-action="gh-tab"][data-tab="workflow"].is-on'),
+                             source: w.source, fromTask: w.fromTask, fromStep: w.fromStep, pending: (w.pendingDraft || '').length,
+                             prTitle: w.prTitle, prBody: (w.prBody || ''), intentText: document.querySelector('[data-wf-intent]').innerText }; }"""
+            )
+            check(
+                "작업 결과 → 워크플로 이동: 대상 저장소 프로젝트·수정 의도·PR 문구 프리필",
+                pref["hash"].startswith("#/github")
+                and pref["tab"]
+                and pref["source"] == "TASK-20261210-001::1"
+                and pref["fromTask"] == "TASK-20261210-001"
+                and pref["pending"] == len(seed_result)
+                and "TASK-20261210-001" in pref["prTitle"]
+                and "TASK-20261210-001" in pref["prBody"]
+                and "수정안 초안" in pref["intentText"],
+                json.dumps({k: pref[k] for k in ("hash", "source", "pending", "prTitle")}, ensure_ascii=False)[:260],
+            )
+            wpage.wait_for_selector('[data-action="wf-dir"][data-path="js"]', timeout=15000)
+            wpage.click('[data-action="wf-dir"][data-path="js"]')
+            wpage.wait_for_selector('[data-action="wf-open"][data-path="js/app.js"]', timeout=15000)
+            wpage.click('[data-action="wf-open"][data-path="js/app.js"]')
+            wpage.wait_for_function(
+                "() => { const t = document.querySelector('textarea[data-input=\"wf-draft\"]'); return t && t.value.length > 0; }",
+                timeout=15000,
+            )
+            filled = wpage.evaluate(
+                """() => { const w = window.AIOffice.workflowState();
+                    return { draft: document.querySelector('textarea[data-input="wf-draft"]').value,
+                             original: w.original, branch: w.newBranch, title: document.querySelector('#wf-pr-title') ? document.querySelector('#wf-pr-title').value : '',
+                             diffRows: document.querySelectorAll('#wf-diff .wf-line').length, pending: w.pendingDraft }; }"""
+            )
+            check(
+                "파일을 고르면 작업 결과가 수정안(diff)으로 들어가고 브랜치·PR 제목이 작업 기준으로 채워진다",
+                filled["draft"] == seed_result
+                and filled["original"] != filled["draft"]
+                and filled["diffRows"] >= 1
+                and filled["pending"] == ""
+                and "task-20261210-001" in filled["branch"]
+                and "TASK-20261210-001" in filled["title"],
+                json.dumps({"branch": filled["branch"], "title": filled["title"], "diffRows": filled["diffRows"]}, ensure_ascii=False)[:260],
+            )
+            wf_shot(wpage, "ai-office-workflow-from-task.png")
+
             # mobile 390: 파일 브라우저 + 에디터 + diff
             mwctx = browser.new_context(
                 viewport={"width": 390, "height": 844},
@@ -1912,6 +2271,81 @@ def run(headed=False):
                 f"overflow={m_settings['overflow']}px" + (f" offenders={m_settings['offenders']}" if m_settings["overflow"] > 0 else ""),
             )
 
+            # 390 · 무료 API 확장 화면 (제약 안내 카드 · 연결 테스트 배지 · 워크플로 프리필)
+            FREE_SHOTS.mkdir(parents=True, exist_ok=True)
+            mpage.goto(f"{base}/#/team")
+            mpage.wait_for_selector("#cors-guide", timeout=10000)
+            mpage.wait_for_timeout(400)
+            m_team = mpage.evaluate(OVERFLOW_JS)
+            check(
+                "overflow @390 · 무료 API 제약 안내 + 무료 팀 버튼",
+                m_team["overflow"] <= 0,
+                f"overflow={m_team['overflow']}px" + (f" offenders={m_team['offenders']}" if m_team["overflow"] > 0 else ""),
+            )
+            try:
+                mpage.wait_for_function("() => document.querySelectorAll('.toast').length === 0", timeout=5000)
+            except Exception:
+                pass
+            mpage.evaluate("() => window.scrollTo(0, 0)")
+            mpage.wait_for_timeout(300)
+            mpage.screenshot(path=str(FREE_SHOTS / "ai-office-free-api-team-390.png"))
+
+            mpage.goto(f"{base}/#/tasks/TASK-20261210-001")
+            mpage.wait_for_selector('[data-action="select-step"]', timeout=10000)
+            mpage.locator('[data-action="select-step"]').first.click()
+            mpage.wait_for_timeout(400)
+            m_result = mpage.evaluate(OVERFLOW_JS)
+            check(
+                "overflow @390 · 작업 결과 + PR 워크플로 버튼",
+                m_result["overflow"] <= 0 and mpage.locator('[data-action="send-to-workflow"]').count() >= 1,
+                f"overflow={m_result['overflow']}px" + (f" offenders={m_result['offenders']}" if m_result["overflow"] > 0 else ""),
+            )
+            mpage.wait_for_timeout(250)
+            mpage.evaluate("() => window.scrollTo(0, 0)")
+            mpage.screenshot(path=str(FREE_SHOTS / "ai-office-free-api-task-390.png"))
+
+            # ── 10b. 캐시 버전 정합성 + 무료 API 개선 스크린샷(1440) ─────────────
+            version_report = page.evaluate(
+                """async () => {
+                    const html = await (await fetch('index.html', { cache: 'no-store' })).text();
+                    const mods = {};
+                    for (const m of ['data','planner','workflow','github','claude','llm','diff','app']) {
+                      const text = await (await fetch(`js/${m}.js`, { cache: 'no-store' })).text();
+                      mods[m] = Array.from(text.matchAll(/\\?v=([0-9.]+)/g)).map((x) => x[1]);
+                    }
+                    return { html: Array.from(html.matchAll(/\\?v=([0-9.]+)/g)).map((x) => x[1]), mods };
+                }"""
+            )
+            versions = set(version_report["html"])
+            for vs in version_report["mods"].values():
+                versions |= set(vs)
+            check(
+                "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.4.0이다",
+                versions == {"1.4.0"} and len(version_report["html"]) >= 2 and set(version_report["mods"]["app"]) == {"1.4.0"},
+                json.dumps({"html": version_report["html"], "versions": sorted(versions)}, ensure_ascii=False),
+            )
+
+            FREE_SHOTS.mkdir(parents=True, exist_ok=True)
+
+            def free_shot(pg, name):
+                try:
+                    pg.wait_for_function("() => document.querySelectorAll('.toast').length === 0", timeout=5000)
+                except Exception:
+                    pass
+                pg.evaluate("() => window.scrollTo(0, 0)")
+                pg.wait_for_timeout(300)
+                pg.screenshot(path=str(FREE_SHOTS / name))
+
+            for route in ("team", "settings", "dashboard"):
+                page.goto(f"{base}/#/{route}")
+                page.wait_for_timeout(550 if route == "team" else 300)
+                free_shot(page, f"ai-office-free-api-{route}-1440.png")
+            page.goto(f"{base}/#/tasks/{fb_task}")
+            page.wait_for_selector(".pipeline .step", timeout=8000)
+            page.locator('[data-action="select-step"]').first.click()
+            page.wait_for_timeout(400)
+            free_shot(page, "ai-office-free-api-task-fallback-1440.png")
+
             # settings / command screens mobile shots are optional; keep 4 total
             # ── 11. no secrets in localStorage ─────────────────────────────
             ls = page.evaluate("() => JSON.stringify(Object.fromEntries(Object.entries(localStorage)))")
@@ -1932,12 +2366,12 @@ def run(headed=False):
                 # the deliberate invalid-key tests: providers answer 4xx and Chrome logs
                 # the resource (the app turned them into auth errors; checks above)
                 and not (
-                    any(h in e["url"] for h in ("api.anthropic.com", "generativelanguage.googleapis.com", "api.groq.com", "openrouter.ai", "api.openai.com", "api.x.ai"))
-                    and any(code in e["text"] for code in ("400", "401", "403", "429"))
+                    any(h in e["url"] for h in ("api.anthropic.com", "generativelanguage.googleapis.com", "api.groq.com", "openrouter.ai", "api.openai.com", "api.x.ai", "api.cohere.com", "api.z.ai"))
+                    and any(code in e["text"] for code in ("400", "401", "402", "403", "429", "ERR_FAILED"))
                 )
             ]
             gh_console = [e for e in console_errors if "api.github.com" in e["url"]]
-            anthropic_console = [e for e in console_errors if any(h in e["url"] for h in ("api.anthropic.com", "generativelanguage.googleapis.com", "api.groq.com", "api.openai.com", "api.x.ai", "openrouter.ai"))]
+            anthropic_console = [e for e in console_errors if any(h in e["url"] for h in ("api.anthropic.com", "generativelanguage.googleapis.com", "api.groq.com", "api.openai.com", "api.x.ai", "openrouter.ai", "api.cohere.com", "api.z.ai"))]
             check(
                 "0 console errors (GitHub 403 · 의도한 API 키 오류 리소스 로그 제외)",
                 not real_console,

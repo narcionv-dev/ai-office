@@ -9,7 +9,7 @@
 - 데이터는 브라우저 `localStorage` (`ai_office_state_v1`)에만 저장
 - API 키·GitHub 토큰은 **sessionStorage에만** (탭을 닫으면 삭제), 코드에는 절대 없음
 - GitHub는 실제 `https://api.github.com`만 사용. 가짜 엔드포인트 없음
-- API 멤버는 **실제 LLM API를 브라우저에서 직접 호출**합니다(Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI). 실패하면 그 프로바이더의 실제 오류를 보여주고, 가짜 응답은 만들지 않습니다.
+- API 멤버는 **실제 LLM API를 브라우저에서 직접 호출**합니다(Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI · Z.ai · Cohere). 실패하면 그 프로바이더의 실제 오류를 보여주고, 가짜 응답은 만들지 않습니다. 브라우저 CORS로 막히는 무료 API(NVIDIA NIM · HASA · Cloudflare Workers AI · SambaNova)는 호출 버튼 대신 이유·키 링크를 안내합니다.
 
 ---
 
@@ -32,7 +32,7 @@ GitHub Pages에 올릴 때는 저장소 루트에 이 폴더 내용을 그대로
 | `#/command` | 커맨드 센터 | 자연어 요청 → 9단계 작업 계획 → START TASK |
 | `#/projects` | 프로젝트 | 6개 시드 프로젝트, 프로젝트 메모리(목적·규칙·금지·경로), 새 프로젝트 |
 | `#/tasks` | 작업·파이프라인 | 작업 목록·필터, 작업 상세(9단계 스텝퍼, AI Task Card, GitHub 트래커, QA 요약) |
-| `#/team` | AI 팀·커넥터 | + AI 멤버 추가(프리셋·이름만 입력), 6명 기본 커넥터 구성 편집(MANUAL/API/MCP/WEBHOOK, 상태, endpoint, model, 지시문, 바로가기 링크) |
+| `#/team` | AI 팀·커넥터 | + AI 멤버 추가(프리셋·이름만 입력), 6명 기본 커넥터 구성 편집(MANUAL/API/MCP/WEBHOOK, 상태, endpoint, model, 지시문, 바로가기 링크), **0원 무료 AI 팀 세팅**, **무료 API CORS/인증 제약 안내**, 연결 확인 배지 |
 | `#/qa` | QA 시스템 | 15항목 체크리스트, PASS/FAIL/WARNING 판정, 이슈 로거, Create Fix Task |
 | `#/github` | GitHub·문서 | 실제 저장소 개요·브랜치·커밋·PR·이슈·릴리스·Actions, `AI/*.md` 뷰어/에디터, **파일 확인 → 수정안 → diff → 커밋·PR 워크플로** |
 | `#/activity` | 활동 로그 | 유형별 필터 타임라인 |
@@ -54,8 +54,9 @@ work/ai-office/
 │   ├── workflow.js     상태 머신, AI Task Card 생성, 이전 AI 결과 주입, QA, 수정 작업 루프
 │   ├── github.js       GitHub REST API v3 읽기/쓰기(브랜치·커밋·PR), PAT·시크릿 검사(sessionStorage)
 │   ├── claude.js       Anthropic Messages API 어댑터(헤더·오류 분류) + 키 슬롯
-│   ├── llm.js          LLM 프로바이더 레지스트리·호출·연결 테스트
-│   │                   (Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI)
+│   ├── llm.js          LLM 프로바이더 레지스트리·호출·연결 테스트·429 폴백
+│   │                   (Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI · Z.ai · Cohere,
+│   │                    + CORS 제약 안내 목록 NVIDIA · HASA · Cloudflare · SambaNova)
 │   ├── diff.js         순수 LCS 라인 diff(추가/삭제/유지, +N/-M, unified 텍스트)
 │   └── app.js          라우팅, 화면 렌더링, 이벤트 위임, 테마, 토스트/모달
 ├── README.md
@@ -105,6 +106,8 @@ work/ai-office/
 | OpenRouter | `https://openrouter.ai/api/v1/chat/completions` | `openrouter/free` | `:free` 모델 |
 | OpenAI | `https://api.openai.com/v1/chat/completions` | `gpt-4o-mini` | — |
 | xAI (Grok) | `https://api.x.ai/v1/chat/completions` | `grok-3-mini` | — |
+| Z.ai (GLM Flash) | `https://api.z.ai/api/paas/v4/chat/completions` | `glm-4.7-flash` | `glm-4.7-flash`·`glm-4.5-flash`·`glm-4.6v-flash` |
+| Cohere (Trial) | `https://api.cohere.com/v2/chat` | `command-a-03-2025` | Trial 키(20회/분·월 1,000회) |
 
 호출 형식: Anthropic은 Messages API(`system` + `messages`, `anthropic-version: 2023-06-01`,
 `anthropic-dangerous-direct-browser-access: true`), Gemini는 모델별 `generateContent`
@@ -112,12 +115,36 @@ work/ai-office/
 (`Authorization: Bearer`, OpenRouter는 `HTTP-Referer` · `X-Title: AI OFFICE`)입니다.
 `max_tokens`/`maxOutputTokens`는 4096, 멤버의 **지시문(instructions)** 은 system으로 전달합니다.
 
+### 무료 API 확장 (v1.4.0)
+
+- **Z.ai (GLM Flash)** — OpenAI 호환이라 같은 어댑터를 씁니다. 무료는 `glm-4.7-flash`(기본)·`glm-4.5-flash`·`glm-4.6v-flash`
+  3종이고, 브라우저 CORS는 HTTP/2에서 통과합니다(2026-12-14 Chromium 측정). HTTP/1.1을 강제하는 프록시·보안 프로그램에서는
+  preflight가 막히므로 그때는 안내 문구와 함께 `CORS` 배지가 뜹니다.
+- **Cohere (Trial)** — `POST /v2/chat`(Cohere 형식, `message.content[].text` 응답)을 이 앱이 직접 만들어 보냅니다.
+  Trial 키는 카드 없이 무료입니다.
+- **연결 테스트 상태 분류** — 테스트 결과를 `200 OK`, `401`(키 오류/만료), `402`(결제/크레딧 필요),
+  `429`(요청 한도 초과), `CORS`(브라우저 직접 호출 불가)로 나눠 배지로 남기고, 그 배지는 `#/team` 카드와 설정 화면에 유지됩니다.
+  응답 본문에 키 일부가 다시 찍혀 와도 `***`로 지운 뒤 저장합니다.
+- **402 결제 함정** — Mistral 무료(Free) 모드는 API 사용량이 없어 `402`(코드 2314),
+  SambaNova는 결제 수단·크레딧 전 모든 호출이 `402 PAYMENT_METHOD_REQUIRED`입니다. 오류 문구와 안내 카드에 그대로 적습니다.
+- **429 자동 폴백** — 단계 실행이 무료 한도(429)로 막히면 키가 있는 다른 무료 멤버
+  (Gemini → Groq → OpenRouter → Z.ai → Cohere)로 이어서 재시도합니다(설정에서 끄기 가능, 기본 켜짐).
+  폴백 이력은 응답 메타·활동 로그·화면에 남기고, 모두 실패하면 각 프로바이더의 실제 오류를 모아 보여 줍니다.
+- **0원 무료 AI 팀** — `#/team`의 한 버튼으로 역할별 무료 멤버 5명(기획 Gemini Flash · 개발 Groq GPT-OSS ·
+  검수 OpenRouter Free · 문서 Z.ai GLM Flash · 요약 Cohere Command A)을 추가합니다. 기존 멤버는 지우지 않고,
+  같은 프로바이더·같은 이름은 건너뜁니다.
+- **CORS/인증 제약 안내** — NVIDIA NIM · HASA Open AI Service Hub(경북IT융합산업기술원) · Cloudflare Workers AI ·
+  SambaNova는 브라우저에서 직접 못 부르므로 호출 버튼 대신 이유·모델·키 발급 링크·프록시 방법을 카드로 둡니다.
+- **작업 결과 → GitHub PR 워크플로** — 작업 단계 결과의 `GitHub PR 워크플로로 보내기`를 누르면
+  그 작업의 저장소·`#/github` 워크플로 탭으로 이동하고, 결과가 수정안 초안으로, 단계 제목이 브랜치·PR 문구로 프리필됩니다.
+
 ### 새 AI 멤버 추가 (프리셋 · 이름 감지)
 
 `+ AI 멤버 추가` 모달에서 바로 추가합니다.
 
 - **프리셋**: `Claude`(MANUAL) · **`Claude (API)`** · **`Gemini (무료 API)`** · **`Groq (무료 API)`** ·
-  **`OpenRouter (무료 API)`** · **`OpenAI (API)`** · **`Grok xAI (API)`** ·
+  **`OpenRouter (무료 API)`** · **`OpenAI (API)`** · **`Grok xAI (API)`** · **`Z.ai GLM Flash (무료 API)`** ·
+  **`Cohere (무료 Trial)`** ·
   `Gemini`(MANUAL) · `Grok`(MANUAL) · `Perplexity` · `Cursor` · `까바 피클` · `직접 입력`.
   누르면 이름·Provider·역할·모델·지시문·색·링크가 채워지고, **API 프리셋은 `connectionType: 'API'`와
   엔드포인트까지** 채워 바로 호출할 수 있습니다.
@@ -187,13 +214,15 @@ work/ai-office/
 
 - `COPY PROMPT` — 해당 단계의 AI Task Card 전체를 클립보드로 복사하고 단계를 `WORKING`으로
 - `PASTE RESULT` — 붙여넣은 결과를 저장하고 `COMPLETED`, 다음 단계 `READY`, 알림 생성
-- `▶ API 실행` — 담당 AI가 API 커넥터(Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI)일 때만 표시.
+- `▶ API 실행` — 담당 AI가 API 커넥터(Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI · Z.ai · Cohere)일 때만 표시.
   Task Card 전체를 실제 API로 보내고 `WORKING` 표시 → 응답을 그 단계 `result`에 자동 기록, `COMPLETED`,
   다음 단계 `READY`, 활동 로그·알림 생성. 응답 메타(프로바이더·모델·지연·토큰)를 카드 아래에 남깁니다.
   - 키가 없으면 프로바이더별 발급 안내 모달(예: Gemini는 aistudio.google.com/apikey)과 토스트를 띄우고 호출하지 않습니다.
-  - 실패하면 그 프로바이더의 실제 오류(401/400 인증, 429 크레딧, 네트워크/CORS 등)를 카드에 표시하고
+  - 실패하면 그 프로바이더의 실제 오류(401/400 인증, 402 결제, 429 한도, 네트워크/CORS 등)를 배지와 함께 카드에 표시하고
     결과를 쓰지 않으며 단계는 `WORKING`으로 남겨 같은 버튼으로 재시도합니다.
+  - **429(무료 한도)면 자동 폴백** — 키가 있는 다른 무료 멤버로 이어서 실행하고, 폴백 이력을 카드에 남깁니다.
   - 이미 결과가 있는 단계에서 다시 실행하면 덮어쓰기 확인을 먼저 묻습니다.
+  - 결과 카드의 **`GitHub PR 워크플로로 보내기`** 로 `#/github` 워크플로에 초안을 넘깁니다.
 - 모션이 필요 없는 작업(`needsMotion=false`)은 6단계를 자동으로 `SKIPPED` 처리
 - 마지막 단계가 끝나면 작업 `DONE`
 
@@ -258,6 +287,9 @@ AI OFFICE가 대신 만들어 주지 않습니다.
 - **시크릿 차단**: 수정본/diff에 `ghp_`, `github_pat_`, `gho_` 계열, `sk-`, `AIza`, `xai-`, `gsk_` 같은
   토큰·API 키 패턴이 새로 들어가면 경고 배너를 띄우고 커밋·PR 요청을 보내지 않습니다(`js/github.js`의 `scanSecrets`).
 - 커밋 직전 대상 브랜치에서 파일 `sha`를 다시 읽어, 다른 사람의 커밋과 충돌하지 않게 합니다.
+- **작업에서 바로 오기**: `#/tasks` 단계 결과의 `GitHub PR 워크플로로 보내기`를 누르면 그 작업의 저장소와
+  워크플로 탭으로 이동하며, 결과가 수정안 초안(`pendingDraft`)으로, 단계 이름이 브랜치·커밋 메시지·PR 제목/본문으로
+  프리필됩니다. 파일을 고르는 순간 초안이 에디터에 들어가고 diff가 바로 계산됩니다(2단계를 건너뛰지 않음).
 
 ## 7. 보안 원칙
 
@@ -296,8 +328,10 @@ AI OFFICE가 대신 만들어 주지 않습니다.
 python3 tests/verify.py      # 로컬 서버 기동 → 1440×900 / 390×844 헤드리스 검증 → 서버 종료
 ```
 
-검증 항목(131개): JS 모듈 로드(8개), 콘솔/페이지 오류 0건, 두 뷰포트 가로 넘침 0px,
+검증 항목(153개): JS 모듈 로드(8개), 콘솔/페이지 오류 0건, 두 뷰포트 가로 넘침 0px,
 **시드 프로젝트 6개·`docPaths` 6종, 기존 저장 상태에 빠진 시드·docPaths만 채우는 마이그레이션**,
+**무료 API CORS 제약 안내 4장(NVIDIA·HASA·Cloudflare·SambaNova)과 402 결제 함정 안내**,
+**0원 무료 AI 팀 세팅(5명 추가·기존 유지·중복 방지)**,
 커맨드 센터 → PLAN → START → 카드 복사 → 결과 붙여넣기 → 다음 카드에 결과 주입,
 새로고침 후 상태 유지, QA 15항목·판정·이슈·수정 작업 생성, 프로젝트 추가/메모리 편집,
 커넥터 편집, **AI 멤버 추가(프리셋·이름만 Enter·이니셜 자동)·담당 AI 변경·카드 복사+열기·링크 XSS 거부·삭제 시 단계 재배정**,
@@ -308,16 +342,18 @@ PR 브랜치 추가 커밋·기본 브랜치 커밋 차단·모바일 390px**
 (쓰기 경로는 `api.github.com` 모킹으로 검증하므로 실제 브랜치/PR을 만들지 않습니다),
 실제 GitHub 데이터(AI/MASTER.md 포함), 스크린샷 저장.
 
-**LLM API 검증(추가 19개)** — `▶ API 실행`·`연결 테스트` 실동작:
+**LLM API 검증(추가 42개)** — `▶ API 실행`·`연결 테스트` 실동작:
 6개 API 프리셋이 엔드포인트·모델 ID·모델 제안을 채우는지, 멤버가 `connectionType: 'API'`로 저장되는지,
 설정 화면의 프로바이더별 모델 datalist·키 입력·테스트 버튼, 키 없이 실행하면 프로바이더별 설정 안내만 뜨고
 호출·가짜 결과가 없는지, **키가 sessionStorage에만 저장되고 localStorage·백업 JSON에는 없는지**,
 **실제 Anthropic 401 · Gemini 400(키 오류)을 인증 오류로 보여주는지**, 잘못된 키로 실행하면
-결과 없이 `WORKING` 유지(재시도)인지, **6개 프로바이더 모두 실제 요청 형식 — 헤더(`x-api-key`/
+결과 없이 `WORKING` 유지(재시도)인지, **8개 프로바이더 모두 실제 요청 형식 — 헤더(`x-api-key`/
 `anthropic-version`/`anthropic-dangerous-direct-browser-access`, `x-goog-api-key`, `Bearer`, OpenRouter의
-`X-Title`·`HTTP-Referer`)과 본문(model, max_tokens/maxOutputTokens, system, Task Card), 응답 파싱 —
+`X-Title`·`HTTP-Referer`, Cohere v2의 `messages`·`max_tokens`·`stream:false`)과 본문(model, max_tokens/maxOutputTokens, system, Task Card), 응답 파싱 —
 이 맞는지**, 응답이 결과로 기록되고 다음 단계가 `READY`가 되는지, 키 삭제가 슬롯만 지우는지,
-6개 커넥터가 있는 화면의 1440/390 넘침, 키가 localStorage에 남지 않는지.
+**연결 테스트 200/401/402/429/CORS를 배지로 구분하고 키가 에코되면 `***`로 지우는지**,
+**429 자동 폴백이 이어서 성공하고 이력을 남기는지 · 끄면 다른 API를 부르지 않는지**,
+8개 커넥터가 있는 화면의 1440/390 넘침, 키가 localStorage에 남지 않는지.
 
 > 실 API 키가 없는 환경이므로 **성공 경로는 네트워크 응답만 스텁**(Playwright route)으로 바꿔 검증합니다.
 > 앱 코드는 그대로 실제 요청을 보내며, 실패 경로는 Anthropic·Gemini의 실제 API에 잘못된 키로 호출해 확인합니다.

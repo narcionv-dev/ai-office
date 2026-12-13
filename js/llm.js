@@ -8,6 +8,8 @@
  *   · OpenRouter                    openrouter.ai/api/v1/chat/completions
  *   · OpenAI                        api.openai.com/v1/chat/completions
  *   · xAI (Grok)                    api.x.ai/v1/chat/completions
+ *   · Z.ai (GLM Flash)              api.z.ai/api/paas/v4/chat/completions
+ *   · Cohere (Trial)                api.cohere.com/v2/chat
  *
  * Nothing is simulated: a failure carries the provider's real status and
  * message. Keys live only in sessionStorage (`ai_office_key_<memberId>`), never
@@ -17,7 +19,7 @@
  * this module dispatches to it and implements the others.
  */
 
-import * as ANTHROPIC from './claude.js?v=1.3.2';
+import * as ANTHROPIC from './claude.js?v=1.4.0';
 
 export const MAX_TOKENS = 4096;
 
@@ -60,7 +62,8 @@ export const PROVIDERS = [
     ],
     keysUrl: 'https://aistudio.google.com/apikey',
     freeTier: true,
-    note: '모델별 generateContent 엔드포인트를 만들고 키는 x-goog-api-key 헤더로 보냅니다.',
+    cors: 'ok',
+    note: '모델별 generateContent 엔드포인트를 만들고 키는 x-goog-api-key 헤더로 보냅니다. 무료 티어(gemini-2.5-flash·flash-lite) 사용 가능 — 한도를 넘기면 429.',
   },
   {
     id: 'groq',
@@ -76,7 +79,8 @@ export const PROVIDERS = [
     ],
     keysUrl: 'https://console.groq.com/keys',
     freeTier: true,
-    note: 'OpenAI Chat Completions 호환 (Authorization: Bearer).',
+    cors: 'ok',
+    note: 'OpenAI Chat Completions 호환 (Authorization: Bearer). 무료 티어 — gpt-oss-120b·llama-3.3-70b, 분당 토큰 한도가 있습니다.',
   },
   {
     id: 'openrouter',
@@ -93,7 +97,8 @@ export const PROVIDERS = [
     ],
     keysUrl: 'https://openrouter.ai/keys',
     freeTier: true,
-    note: 'OpenAI 호환 + HTTP-Referer / X-Title: AI OFFICE 헤더.',
+    cors: 'ok',
+    note: 'OpenAI 호환 + HTTP-Referer / X-Title: AI OFFICE 헤더. `:free` 모델은 카드 없이 무료지만 공용 대기열이라 429가 잦습니다.',
   },
   {
     id: 'openai',
@@ -127,7 +132,110 @@ export const PROVIDERS = [
     freeTier: false,
     note: 'xAI OpenAI 호환 엔드포인트 (Authorization: Bearer).',
   },
+  {
+    id: 'zai',
+    label: 'Z.ai (GLM Flash)',
+    short: 'Z.ai',
+    host: 'api.z.ai',
+    endpoint: 'https://api.z.ai/api/paas/v4/chat/completions',
+    defaultModel: 'glm-4.7-flash',
+    models: [
+      M('glm-4.7-flash', 'GLM-4.7 Flash — 무료, 기본'),
+      M('glm-4.5-flash', 'GLM-4.5 Flash — 무료'),
+      M('glm-4.6v-flash', 'GLM-4.6V Flash — 무료, 이미지 입력'),
+    ],
+    keysUrl: 'https://z.ai/manage-apikey/apikey-list',
+    freeTier: true,
+    cors: 'ok',
+    note: 'OpenAI 호환(Bearer). Flash 3종만 무료입니다. 브라우저 CORS는 HTTP/2에서 통과하며(2026-12-14 Chromium 측정), HTTP/1.1로 강제하는 프록시·방화벽에서는 preflight가 막힙니다.',
+  },
+  {
+    id: 'cohere',
+    label: 'Cohere (Trial)',
+    short: 'Cohere',
+    host: 'api.cohere.com',
+    endpoint: 'https://api.cohere.com/v2/chat',
+    defaultModel: 'command-a-03-2025',
+    models: [
+      M('command-a-03-2025', 'Command A — Trial 무료, 기본'),
+      M('command-a-plus-05-2026', 'Command A+ — Trial 무료'),
+      M('command-r-plus-08-2024', 'Command R+ (08-2024)'),
+      M('command-r7b-12-2024', 'Command R7B — 가장 작음'),
+    ],
+    keysUrl: 'https://dashboard.cohere.com/api-keys',
+    freeTier: true,
+    cors: 'ok',
+    note: 'Cohere v2 Chat(Bearer). Trial 키는 카드 없이 무료 — 20회/분·월 1,000회. 요청 본문이 OpenAI 형식이 아니어서 이 앱이 v2 형식으로 바꿔 보냅니다.',
+  },
 ];
+
+/**
+ * Free APIs that a static browser app cannot call directly (measured 2026-12-14).
+ * They are shown as guidance cards instead of buttons that would always fail.
+ */
+export const CONSTRAINED_PROVIDERS = [
+  {
+    id: 'nvidia',
+    label: 'NVIDIA NIM',
+    short: 'NVIDIA',
+    host: 'integrate.api.nvidia.com',
+    endpoint: 'https://integrate.api.nvidia.com/v1/chat/completions',
+    models: ['nvidia/nemotron-3.5-lightning-30b-a3b', 'nvidia/nemotron-3-ultra-550b-a55b', 'google/gemma-3-12b-it'],
+    keysUrl: 'https://build.nvidia.com',
+    freeInfo: 'build.nvidia.com 무료 크레딧(NIM)',
+    cors: 'blocked',
+    reason:
+      '2026-12-14 확인: POST preflight 응답에 Access-Control-Allow-Origin이 없어 브라우저 fetch가 차단됩니다. /v1/models는 키 없이 읽히지만 chat 호출은 막힙니다.',
+    proxy: '서버·Cloudflare Worker 프록시를 두고 그 주소를 Endpoint로 넣으면 연결할 수 있습니다.',
+  },
+  {
+    id: 'hasa',
+    label: 'HASA Open AI Service Hub (경북IT융합산업기술원)',
+    short: 'HASA',
+    host: 'open.hasa.re.kr',
+    endpoint: 'https://open.hasa.re.kr/v1/chat/completions',
+    models: ['qwen3-coder', 'llama-3.3-70b', 'exaone-4.0-32b'],
+    keysUrl: 'https://open.hasa.re.kr/account/dev-keys',
+    freeInfo: '무료 개발키 sk-dev-* · RPM 10 · 동시 1 · 일 토큰 2천만 · 일 성공 300건',
+    cors: 'blocked',
+    reason:
+      '2026-12-14 확인: OPTIONS /v1/chat/completions가 405(Allow: POST)이고 응답에 CORS 헤더가 없습니다. 포털 로그인·키는 되지만 브라우저 직접 호출은 불가합니다.',
+    proxy: '프록시를 두면 OpenAI 호환(/v1) 그대로 연결할 수 있습니다.',
+  },
+  {
+    id: 'cloudflare',
+    label: 'Cloudflare Workers AI',
+    short: 'Cloudflare',
+    host: 'api.cloudflare.com',
+    endpoint: 'https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/meta/llama-3.1-8b-instruct',
+    models: ['@cf/meta/llama-3.1-8b-instruct', '@cf/qwen/qwen2.5-coder-32b-instruct'],
+    keysUrl: 'https://dash.cloudflare.com/profile/api-tokens',
+    freeInfo: '계정별 무료 neurons 한도(요금제 문서 기준)',
+    cors: 'blocked',
+    reason:
+      '2026-12-14 확인: 브라우저 preflight가 차단됩니다. 게다가 주소에 계정 ID가 들어가고 모델마다 경로가 달라, 정적 앱에서는 프록시 없이 쓸 수 없습니다.',
+    proxy: 'Worker에서 /accounts/{id}/ai/run 을 감싸면 됩니다.',
+  },
+  {
+    id: 'sambanova',
+    label: 'SambaNova Cloud',
+    short: 'SambaNova',
+    host: 'api.sambanova.ai',
+    endpoint: 'https://api.sambanova.ai/v1/chat/completions',
+    models: ['Meta-Llama-3.3-70B-Instruct', 'gpt-oss-120b'],
+    keysUrl: 'https://cloud.sambanova.ai/plans',
+    freeInfo: '무료 크레딧 없음 — 결제 수단·크레딧 등록 전 첫 호출부터 402',
+    cors: 'blocked',
+    reason:
+      '2026-12-14 확인: 브라우저 CORS 차단. 또 무료 플랜도 결제 수단·크레딧을 넣기 전에는 모든 chat 호출이 402 PAYMENT_METHOD_REQUIRED로 실패합니다.',
+    proxy: '프록시 + 유료 크레딧이 필요합니다. 무료 대안은 Groq·Gemini·OpenRouter입니다.',
+  },
+];
+
+export const constrainedById = (id) => CONSTRAINED_PROVIDERS.find((p) => p.id === id) || null;
+
+/** Preferred order when a free tier runs out (429) and the run falls back. */
+export const FALLBACK_ORDER = ['gemini', 'groq', 'openrouter', 'zai', 'cohere'];
 
 export const providerById = (id) => PROVIDERS.find((p) => p.id === id) || null;
 
@@ -248,6 +356,12 @@ export function describeError(provider, status, data, rawText = '') {
       code: 'AUTH',
     });
   }
+  if (status === 402) {
+    return new LLMError(
+      `결제 필요(402) — ${label} 계정에 API 사용량·크레딧이 없어 호출이 막혔습니다.${tail} 무료 키를 받아도 Mistral 무료(Free) 모드는 API 사용량이 0(코드 2314)이고, SambaNova는 결제 수단·크레딧을 넣기 전 모든 호출이 402(PAYMENT_METHOD_REQUIRED)입니다. 카드 등록 없이 쓰려면 Gemini·Groq·OpenRouter·Z.ai·Cohere로 바꾸세요.`,
+      { ...meta, code: 'PAYMENT' },
+    );
+  }
   if (status === 403) {
     return new LLMError(`권한 오류(403) — 이 키로 ${label} API를 호출할 수 없습니다.${tail}`, {
       ...meta,
@@ -256,7 +370,7 @@ export function describeError(provider, status, data, rawText = '') {
   }
   if (status === 429) {
     return new LLMError(
-      `크레딧·한도 오류(429) — ${label} 크레딧이 부족하거나 요청 한도를 넘었습니다.${tail} 사용량·잔액을 확인하세요.`,
+      `요청 한도 초과(429) — ${label} 무료 티어 한도에 닿았습니다.${tail} 잠시 뒤 다시 시도하거나, 팀의 다른 무료 API로 자동 폴백하세요(설정에서 끌 수 있음).`,
       { ...meta, code: 'RATE_LIMIT', retryable: true },
     );
   }
@@ -328,7 +442,9 @@ async function postJson(url, headers, payload, { provider, timeoutMs = 120000 } 
     const corsHint =
       provider && provider.id === 'openai'
         ? ' OpenAI는 키가 틀렸을 때 CORS 헤더 없이 401을 돌려주므로 브라우저가 내용을 읽지 못합니다. 키가 맞는지 먼저 확인하세요.'
-        : ' 인터넷 연결·방화벽·광고 차단 확장을 확인하고, 이 API가 브라우저 호출(CORS)을 허용하는지도 확인하세요.';
+        : provider && provider.id === 'zai'
+          ? ' Z.ai는 HTTP/2에서만 CORS preflight를 통과합니다. HTTP/1.1을 강제하는 프록시·보안 프로그램을 끄고 다시 시도하세요.'
+          : ' 인터넷 연결·방화벽·광고 차단 확장을 확인하고, 이 API가 브라우저 호출(CORS)을 허용하는지도 확인하세요.';
     throw new LLMError(`네트워크 오류 또는 CORS 차단 — ${(provider && provider.label) || 'API'}에 연결하지 못했습니다.${corsHint}`, {
       code: 'NETWORK',
       provider: provider && provider.id,
@@ -464,6 +580,55 @@ async function callOpenAICompatible({ provider, endpoint, apiKey, model, prompt,
 /* ── The public call ─────────────────────────────────────────────────────── */
 
 /**
+ * Cohere v2 Chat is not OpenAI-shaped: messages in, `message.content[].text` out.
+ * Trial keys are free (20 req/min, 1,000 calls/month) and the API answers
+ * browser CORS for `Authorization` + `Content-Type` only, so no extra headers.
+ */
+async function callCohere({ provider, endpoint, apiKey, model, prompt, system, maxTokens, timeoutMs }) {
+  const messages = [];
+  const sys = String(system || '').trim();
+  if (sys) messages.push({ role: 'system', content: sys });
+  messages.push({ role: 'user', content: prompt });
+
+  const data = await postJson(
+    String(endpoint || provider.endpoint).trim(),
+    { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+    {
+      model,
+      messages,
+      max_tokens: Math.max(1, Number(maxTokens) || MAX_TOKENS),
+      stream: false,
+    },
+    { provider, timeoutMs },
+  );
+
+  const parts = (data.message && data.message.content) || [];
+  const text = (Array.isArray(parts) ? parts : [])
+    .filter((c) => c && typeof c.text === 'string' && c.text.trim())
+    .map((c) => c.text)
+    .join('\n')
+    .trim();
+  if (!text) {
+    throw new LLMError(
+      `${provider.label} 응답에 텍스트가 없습니다${data.finish_reason ? ` (finish_reason: ${data.finish_reason})` : ''}. 모델·max_tokens를 확인하세요.`,
+      { code: 'EMPTY_RESPONSE', provider: provider.id, retryable: true },
+    );
+  }
+  const usage = data.usage || {};
+  const tokens = usage.tokens || usage.billed_units || {};
+  return {
+    text,
+    model: data.model || model,
+    provider: provider.id,
+    stopReason: data.finish_reason || '',
+    usage: {
+      inputTokens: tokens.input_tokens || 0,
+      outputTokens: tokens.output_tokens || 0,
+    },
+  };
+}
+
+/**
  * POST a prompt to the provider that owns `endpoint` (or the one given).
  * @returns {Promise<{text:string, model:string, provider:string, stopReason:string,
  *                    usage:{inputTokens:number, outputTokens:number}, latencyMs:number}>}
@@ -502,6 +667,9 @@ export async function callLLM({
       system,
       maxTokens,
       timeoutMs,
+    }).catch((err) => {
+      if (err) err.message = redactKey(err.message, key);
+      throw err;
     });
     return {
       text: out.text,
@@ -516,12 +684,76 @@ export async function callLLM({
     };
   }
 
-  const raw =
-    p.id === 'gemini'
-      ? await callGemini({ provider: p, endpoint, apiKey: key, model: chosen, prompt: body, system, maxTokens, timeoutMs })
-      : await callOpenAICompatible({ provider: p, endpoint, apiKey: key, model: chosen, prompt: body, system, maxTokens, timeoutMs });
+  try {
+    const raw =
+      p.id === 'gemini'
+        ? await callGemini({ provider: p, endpoint, apiKey: key, model: chosen, prompt: body, system, maxTokens, timeoutMs })
+        : p.id === 'cohere'
+          ? await callCohere({ provider: p, endpoint, apiKey: key, model: chosen, prompt: body, system, maxTokens, timeoutMs })
+          : await callOpenAICompatible({ provider: p, endpoint, apiKey: key, model: chosen, prompt: body, system, maxTokens, timeoutMs });
+    return { ...raw, latencyMs: Date.now() - started };
+  } catch (err) {
+    // A provider may echo part of the key it rejected — never keep that.
+    if (err && typeof err.message === 'string') err.message = redactKey(err.message, key);
+    throw err;
+  }
+}
 
-  return { ...raw, latencyMs: Date.now() - started };
+/** Remove the caller's own key value from any text we keep or show. */
+export function redactKey(text, key) {
+  const s = String(text || '');
+  const k = String(key || '').trim();
+  if (!k || k.length < 6) return s;
+  return s.split(k).join('***');
+}
+
+/**
+ * Which other free members can take over when this one is rate limited (429).
+ * Only enabled API members whose key is in sessionStorage are candidates.
+ * @returns {Array<object>} members in fallback order (never the current one)
+ */
+export function fallbackCandidates({ member, team, hasKey }) {
+  const current = member ? providerOf(member) : null;
+  const usable = (team || []).filter(
+    (m) =>
+      m &&
+      m.id !== (member && member.id) &&
+      m.enabled !== false &&
+      isApiMember(m) &&
+      providerOf(m).id !== (current && current.id) &&
+      (typeof hasKey === 'function' ? hasKey(m.id) : true),
+  );
+  const rank = (m) => {
+    const i = FALLBACK_ORDER.indexOf(providerOf(m).id);
+    return i === -1 ? FALLBACK_ORDER.length : i;
+  };
+  return usable.sort((a, b) => rank(a) - rank(b));
+}
+
+/**
+ * The badge a connection test shows.
+ * 200 OK / 401 키 / 402 결제 / 429 한도 / CORS 차단 — 그 밖에는 실제 상태 코드.
+ */
+export function connectionBadge({ status, code, statusCode }) {
+  if (status === 'CONNECTED') return { badge: '200', label: '200 OK (연결 정상)', short: '연결 정상', tone: 'ok' };
+  if (code === 'AUTH' || statusCode === 401) {
+    return {
+      badge: '401',
+      label: statusCode && statusCode !== 401 ? `401 (API 키 오류/만료 · 응답 ${statusCode})` : '401 (API 키 오류/만료)',
+      short: 'API 키 오류/만료',
+      tone: 'err',
+    };
+  }
+  if (code === 'PAYMENT' || statusCode === 402) {
+    return { badge: '402', label: '402 (결제/크레딧 필요 — 무료 키 결제 함정)', short: '결제/크레딧 필요', tone: 'warn' };
+  }
+  if (code === 'RATE_LIMIT' || statusCode === 429) {
+    return { badge: '429', label: '429 (요청 한도 초과 — 무료 티어 일시 제한)', short: '요청 한도 초과', tone: 'warn' };
+  }
+  if (code === 'NETWORK' || code === 'TIMEOUT') {
+    return { badge: 'CORS', label: 'CORS/네트워크 차단 (브라우저 직접 호출 불가)', short: '브라우저 직접 호출 불가', tone: 'skip' };
+  }
+  return { badge: statusCode ? String(statusCode) : 'ERR', label: '', short: '', tone: 'err' };
 }
 
 /**
@@ -544,6 +776,7 @@ export async function testLLMConnection({ member, provider, endpoint, apiKey, mo
       maxTokens: 32,
       timeoutMs,
     });
+    const badge = connectionBadge({ status: 'CONNECTED', code: 'OK', statusCode: 200 });
     return {
       status: 'CONNECTED',
       provider: out.provider,
@@ -553,17 +786,28 @@ export async function testLLMConnection({ member, provider, endpoint, apiKey, mo
       message: `${label} 연결됨 — ${out.model} 응답 "${snippet(out.text, 60)}"`,
       code: 'OK',
       status_code: 200,
+      badge: badge.badge,
+      badgeLabel: badge.label,
+      badgeShort: badge.short,
+      tone: badge.tone,
     };
   } catch (err) {
+    const code = (err && err.code) || 'ERROR';
+    const statusCode = (err && err.status) || null;
+    const badge = connectionBadge({ status: 'ERROR', code, statusCode });
     return {
       status: 'ERROR',
       provider: p ? p.id : '',
       providerLabel: label,
       model: chosen,
       latencyMs: Date.now() - started,
-      message: err && err.message ? err.message : '알 수 없는 오류',
-      code: (err && err.code) || 'ERROR',
-      status_code: (err && err.status) || null,
+      message: redactKey(err && err.message ? err.message : '알 수 없는 오류', apiKey),
+      code,
+      status_code: statusCode,
+      badge: badge.badge,
+      badgeLabel: badge.label,
+      badgeShort: badge.short,
+      tone: badge.tone,
     };
   }
 }
@@ -578,7 +822,7 @@ export function apiRunSummary(step) {
   ]
     .filter(Boolean)
     .join(' · ');
-  return [run.providerLabel || run.provider || '', run.model, run.latencyMs ? `${(run.latencyMs / 1000).toFixed(1)}s` : '', tokens]
+  return [run.providerLabel || run.provider || '', run.model, run.latencyMs ? `${(run.latencyMs / 1000).toFixed(1)}s` : '', tokens, run.fallbacks && run.fallbacks.length ? `429 폴백 ${run.fallbacks.length}회` : '']
     .filter(Boolean)
     .join(' · ');
 }

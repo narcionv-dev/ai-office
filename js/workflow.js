@@ -20,7 +20,7 @@ import {
   uniqueTaskId,
   memberById,
   projectById,
-} from './data.js?v=1.3.2';
+} from './data.js?v=1.4.0';
 
 export { STEP_STATUS, TASK_STATUS, QA_VERDICT };
 

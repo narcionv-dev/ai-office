@@ -21,7 +21,7 @@
 | `#/command` | 커맨드 센터 | 자연어 요청 → 9단계 계획 → START TASK |
 | `#/projects` | 프로젝트 | 시드 프로젝트 6개(까비오피스·만화뷰어·밈 키보드·갤럭시 워치페이스·AI OFFICE·단초점 렌즈 가이드)의 메모리·`AI/*.md` 연결 |
 | `#/tasks` | 작업·파이프라인 | 작업 목록·필터, 9단계 스테퍼, AI Task Card, GitHub 트래커, QA 요약 |
-| `#/team` | AI 팀·커넥터 | AI 멤버 추가(프리셋·이름 감지), 연결 방식(MANUAL/API/MCP/WEBHOOK)·endpoint·model·지시문·바로가기 |
+| `#/team` | AI 팀·커넥터 | AI 멤버 추가(프리셋·이름 감지), 연결 방식(MANUAL/API/MCP/WEBHOOK)·endpoint·model·지시문·바로가기, **0원 무료 팀 세팅**, **무료 API CORS/인증 제약 안내**, 연결 확인 배지 |
 | `#/qa` | QA 시스템 | 15항목 체크리스트·판정·이슈 로거·수정 작업 생성 |
 | `#/github` | GitHub·문서 | 저장소·브랜치·커밋·PR·이슈·릴리스·Actions, `AI/*.md` 뷰어/에디터, **워크플로(PR)** 탭 |
 | `#/activity` | 활동 로그 | 유형별 필터 타임라인 |
@@ -42,7 +42,8 @@
 | **GitHub** | 소스·버전 관리, PR/커밋, Pages 배포 |
 
 - 두 피클이 함께 만든다. 새 기능은 **한쪽이 구현하고 다른 쪽이 검토·검증**한다. 까바 측 PR은 까비가 검수·병합하고, 병합 뒤 라이브를 확인한다.
-- API 커넥터(Claude·Gemini·Groq·OpenRouter·OpenAI·xAI)는 **실제 API만** 호출한다. 응답이 없으면 그 프로바이더의 실제 오류를 보여 주고 **가짜 결과를 만들지 않는다.**
+- API 커넥터(Claude·Gemini·Groq·OpenRouter·OpenAI·xAI·Z.ai·Cohere)는 **실제 API만** 호출한다. 응답이 없으면 그 프로바이더의 실제 오류를 보여 주고 **가짜 결과를 만들지 않는다.**
+- 무료 티어가 실제로 막히는 지점(CORS·402·429)은 화면에 그대로 표시한다. **429는 키가 있는 다른 무료 멤버로 연결**해 작업을 이어가고, 브라우저에서 직접 못 부르는 무료 API(NVIDIA NIM·HASA·Cloudflare Workers AI·SambaNova)는 호출 버튼 대신 **제약 안내**로만 둔다.
 
 ---
 

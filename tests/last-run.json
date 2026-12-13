@@ -1,11 +1,11 @@
 {
-  "at": "2026-12-13T06:53:07",
+  "at": "2026-12-14T08:24:49",
   "ok": true,
   "results": [
     {
       "name": "app boots and modules load",
       "ok": true,
-      "detail": "window.AIOffice.version=1.3.2"
+      "detail": "window.AIOffice.version=1.4.0"
     },
     {
       "name": "all 8 ES modules import cleanly",
@@ -36,6 +36,36 @@
       "name": "seed members carry their official web links (ChatGPT·Kling·GitHub)",
       "ok": true,
       "detail": "{\"chatgpt\": \"https://chatgpt.com\", \"muse\": \"\", \"pickle1\": \"\", \"pickle2\": \"\", \"kling\": \"https://app.klingai.com\", \"github\": \"https://github.com\"}"
+    },
+    {
+      "name": "무료 API CORS/인증 제약 안내 4장 (NVIDIA·HASA·Cloudflare·SambaNova) + 이유·키 링크",
+      "ok": true,
+      "detail": "cards=4 ids=['nvidia', 'hasa', 'cloudflare', 'sambanova']"
+    },
+    {
+      "name": "402 결제 함정(Mistral·SambaNova)이 안내 영역과 오류 분류에 함께 있다",
+      "ok": true,
+      "detail": "무료 API — 브라우저 직접 호출 제약 4 2026-12-14 직접 측정  아래 서비스는 무료 키가 있어도 정적 웹앱(브라우저)에서 직접 호출하면 CORS/인증 문제로 막힙니다. 깨지는 호출 버튼 대신 이유와 키 "
+    },
+    {
+      "name": "CORS 막힌 주소는 API 멤버로 인정하지 않는다(깨지는 호출 버튼 없음)",
+      "ok": true,
+      "detail": "constrained=not API · supported=API"
+    },
+    {
+      "name": "0원 무료 AI 팀 세팅 모달: 역할별 5명 미리보기",
+      "ok": true,
+      "detail": "rows=5"
+    },
+    {
+      "name": "0원 무료 AI 팀 세팅: 5명 추가 · 기존 멤버 유지 · 프로바이더 중복 없음 · 키는 여전히 비어 있음",
+      "ok": true,
+      "detail": "{\"count\": 11, \"members\": [{\"name\": \"Gemini (무료 리드)\", \"ep\": \"https://generativelanguage.googleapis.com/v1beta\", \"model\": \"gemini-2.5-flash\", \"roles\": [\"PROJECT MANAGER\", \"PLANNER\"], \"keyed\": false}, {\"name\": \"Groq GPT-OSS (무료 개발)\", \"ep\": \"https://api.groq.com/openai/v1/chat/completions\", \"model\": \"openai/gpt-oss-120b\", "
+    },
+    {
+      "name": "무료 팀 세팅을 다시 눌러도 추가되는 멤버가 없다(중복 방지)",
+      "ok": true,
+      "detail": "team=11"
     },
     {
       "name": "js/diff.js: LCS 라인 diff가 추가/삭제/유지를 구분",
@@ -110,7 +140,7 @@
     {
       "name": "START TASK opens Task Detail",
       "ok": true,
-      "detail": "TASK-20261213-001"
+      "detail": "TASK-20261214-001"
     },
     {
       "name": "Task Detail shows 9 pipeline steps",
@@ -125,7 +155,7 @@
     {
       "name": "GitHub workflow metadata attached",
       "ok": true,
-      "detail": "{\"stage\": \"task\", \"branch\": \"feat/task-20261213-001\"}"
+      "detail": "{\"stage\": \"task\", \"branch\": \"feat/task-20261214-001\"}"
     },
     {
       "name": "COPY PROMPT puts the full structured card on the clipboard",
@@ -190,7 +220,7 @@
     {
       "name": "Create Fix Task builds the fix loop (ChatGPT → Pickle 1 → QA)",
       "ok": true,
-      "detail": "{\"id\": \"TASK-20261213-002\", \"parent\": \"TASK-20261213-001\", \"steps\": 4, \"type\": \"FIX\"}"
+      "detail": "{\"id\": \"TASK-20261214-002\", \"parent\": \"TASK-20261214-001\", \"steps\": 4, \"type\": \"FIX\"}"
     },
     {
       "name": "new project can be added",
@@ -210,7 +240,7 @@
     {
       "name": "a v1.0 saved state gains the seed web links on load (never-set only)",
       "ok": true,
-      "detail": "{\"chatgpt\": \"https://chatgpt.com\", \"muse\": \"\", \"pickle1\": \"\", \"pickle2\": \"\", \"kling\": \"https://app.klingai.com\", \"github\": \"https://github.com\"}"
+      "detail": "{\"chatgpt\": \"https://chatgpt.com\", \"muse\": \"\", \"pickle1\": \"\", \"pickle2\": \"\", \"kling\": \"https://app.klingai.com\", \"github\": \"https://github.com\", \"ai-gemini\": \"\", \"ai-groq-gpt-oss\": \"\", \"ai-openrouter-free\": \"\", \"ai-z-ai-glm-flash\": \"\", \"ai-cohere-command-a-trial\": \"\"}"
     },
     {
       "name": "an old saved state gains the new seed projects + AI docPaths on load",
@@ -250,7 +280,7 @@
     {
       "name": "담당 AI selector offers every team member and reassigns the step",
       "ok": true,
-      "detail": "options=7, step4 role=ai-member"
+      "detail": "options=12, step4 role=ai-member"
     },
     {
       "name": "COPY PROMPT carries the reassigned AI's name, roles, model and instructions",
@@ -275,7 +305,7 @@
     {
       "name": "deleting a custom AI asks first, reassigns its steps and keeps task history",
       "ok": true,
-      "detail": "{\"team\": 6, \"exists\": false, \"teamIds\": [\"chatgpt\", \"muse\", \"pickle1\", \"pickle2\", \"kling\", \"github\"], \"role\": \"chatgpt\", \"has\": true}"
+      "detail": "{\"team\": 11, \"exists\": false, \"teamIds\": [\"chatgpt\", \"muse\", \"pickle1\", \"pickle2\", \"kling\", \"github\", \"ai-gemini\", \"ai-groq-gpt-oss\", \"ai-openrouter-free\", \"ai-z-ai-glm-flash\", \"ai-cohere-command-a-trial\"], \"role\": \"chatgpt\", \"has\": true}"
     },
     {
       "name": "Claude preset fills name · provider · roles · model · webUrl",
@@ -390,7 +420,7 @@
     {
       "name": "Gemini 연결 테스트가 실제 키 오류를 인증 오류로 보여준다 (400 → AUTH 분류)",
       "ok": true,
-      "detail": "✕ 인증 오류(400) — Google Gemini API 키가 올바르지 않습니다. (API key not valid. Please pass a valid API key.) 설정에서 키를 다시 넣으세요. (0.1s)"
+      "detail": "401\nAPI 키 오류/만료\n인증 오류(400) — Google Gemini API 키가 올바르지 않습니다. (API key not valid. Please pass a valid API key.) 설정에서 키를 다시 넣으세요.\ngemini-2.5-f"
     },
     {
       "name": "다른 멤버의 테스트 결과 상자가 섞이지 않는다",
@@ -410,17 +440,67 @@
     {
       "name": "API 응답에 프로바이더·모델·토큰 메타가 기록된다",
       "ok": true,
-      "detail": "[{\"provider\": \"anthropic\", \"providerLabel\": \"Anthropic (Claude)\", \"model\": \"claude-sonnet-4-20250514\", \"requestedModel\": \"claude-sonnet-4-20250514\", \"latencyMs\": 14, \"at\": \"2026-12-12T21:52:36.395Z\", \"stopReason\": \"end_turn\", \"inputTokens\": 10, \"outputTokens\": 5}, {\"provider\": \"gemini\", \"providerLab"
+      "detail": "[{\"provider\": \"anthropic\", \"providerLabel\": \"Anthropic (Claude)\", \"memberId\": \"ai-claude-api\", \"memberName\": \"Claude (API)\", \"model\": \"claude-sonnet-4-20250514\", \"requestedModel\": \"claude-sonnet-4-20250514\", \"latencyMs\": 16, \"at\": \"2026-12-13T23:24:00.565Z\", \"stopReason\": \"end_turn\", \"inputTokens\": "
     },
     {
       "name": "작업 화면에 API 응답 결과와 프로바이더/모델 메타가 보인다",
       "ok": true,
-      "detail": "작업 / TASK-20261213-004 렌즈 비교 화면에 API 실행 단계를 붙여 검증 RUNNING MEDIUM FEATURE 까비오피스 C"
+      "detail": "작업 / TASK-20261214-004 렌즈 비교 화면에 API 실행 단계를 붙여 검증 RUNNING MEDIUM FEATURE 까비오피스 C"
     },
     {
       "name": "6개 키를 넣어도 localStorage에는 키 값이 없다",
       "ok": true,
-      "detail": "105099 chars"
+      "detail": "108112 chars"
+    },
+    {
+      "name": "Cohere v2 실제 요청 형식(모델·messages·max_tokens·Bearer)으로 연결 테스트",
+      "ok": true,
+      "detail": "{\"url\": \"https://api.cohere.com/v2/chat\", \"body\": {\"model\": \"command-a-03-2025\", \"messages\": [{\"role\": \"user\", \"content\": \"Reply with OK\"}], \"max_tokens\": 32, \"stream\": false}}"
+    },
+    {
+      "name": "연결 테스트 200 OK — 배지 200 + 정상 메시지",
+      "ok": true,
+      "detail": "{\"badge\": \"200\", \"badgeLabel\": \"200 OK (연결 정상)\", \"short\": \"연결 정상\", \"tone\": \"ok\", \"code\": \"OK\", \"status\": 200, \"message\": \"Cohere (Trial) 연결됨 — command-a-03-2025 응답 \\\"OK\\\"\", \"model\": \"command-a-03-2025"
+    },
+    {
+      "name": "연결 테스트 401 — 키 오류 배지 · 응답에 반영된 키 값은 *** 로 지운다",
+      "ok": true,
+      "detail": "{\"badge\": \"401\", \"badgeLabel\": \"401 (API 키 오류/만료)\", \"short\": \"API 키 오류/만료\", \"tone\": \"err\", \"code\": \"AUTH\", \"status\": 401, \"message\": \"인증 오류(401) — Cohere (Trial) API 키가 유효하지 않거나 만료됐습니다. (Incorrect API key provided: ***. "
+    },
+    {
+      "name": "연결 테스트 402 — 결제/크레딧 배지 + Mistral·SambaNova 함정 안내",
+      "ok": true,
+      "detail": "{\"badge\": \"402\", \"badgeLabel\": \"402 (결제/크레딧 필요 — 무료 키 결제 함정)\", \"short\": \"결제/크레딧 필요\", \"tone\": \"warn\", \"code\": \"PAYMENT\", \"status\": 402, \"message\": \"결제 필요(402) — Cohere (Trial) 계정에 API 사용량·크레딧이 없어 호출이 막혔습니다. (You need a su"
+    },
+    {
+      "name": "연결 테스트 429 — 요청 한도 배지 + 폴백 안내",
+      "ok": true,
+      "detail": "{\"badge\": \"429\", \"badgeLabel\": \"429 (요청 한도 초과 — 무료 티어 일시 제한)\", \"short\": \"요청 한도 초과\", \"tone\": \"warn\", \"code\": \"RATE_LIMIT\", \"status\": 429, \"message\": \"요청 한도 초과(429) — Cohere (Trial) 무료 티어 한도에 닿았습니다. (ra"
+    },
+    {
+      "name": "연결 테스트 CORS/네트워크 차단 — CORS 배지로 구분",
+      "ok": true,
+      "detail": "{\"badge\": \"CORS\", \"badgeLabel\": \"CORS/네트워크 차단 (브라우저 직접 호출 불가)\", \"short\": \"브라우저 직접 호출 불가\", \"tone\": \"skip\", \"code\": \"NETWORK\", \"status\": null, \"message\": \"네트워크 오류 또는 CORS 차단 — Cohere (Trial)에 연결하지 못했습니다"
+    },
+    {
+      "name": "#/team 카드에도 마지막 연결 확인 배지(CORS)와 이유가 남는다",
+      "ok": true,
+      "detail": "CORS"
+    },
+    {
+      "name": "429 자동 폴백: Gemini 한도 → Groq로 이어서 성공, 결과 저장",
+      "ok": true,
+      "detail": "{\"calls\": [\"gemini\", \"groq\"], \"run\": {\"provider\": \"groq\", \"providerLabel\": \"Groq\", \"memberId\": \"ai-groq-gpt-oss\", \"memberName\": \"Groq GPT-OSS (무료 개발)\", \"model\": \"openai/gpt-oss-120b\", \"requestedModel\": \"openai/gpt-oss-120b\", \"latencyMs\": 13, \"at\": \"2026-12-13T23:24:06.076Z\", \"stopReason\": \"stop\", \"inputTokens\": 9, \"out"
+    },
+    {
+      "name": "폴백 이력이 응답 메타·활동 로그·화면에 남는다",
+      "ok": true,
+      "detail": "acts=1"
+    },
+    {
+      "name": "자동 폴백을 끄면 429에서 멈추고 다른 API를 부르지 않는다(실패를 숨기지 않음)",
+      "ok": true,
+      "detail": "{\"calls\": [\"gemini\"], \"err\": {\"message\": \"요청 한도 초과(429) — Google Gemini 무료 티어 한도에 닿았습니다. (Resource has been exhausted (e.g. check quota).) 잠시 뒤 다시 시도하거나, 팀의 다른 무료 API로 자동 폴백하세요(설정에서 끌 수 있음).\", \"code\": \"RATE_LIMIT\", \"stat"
     },
     {
       "name": "키 삭제 버튼이 sessionStorage 슬롯을 지우고 멤버는 남긴다",
@@ -480,12 +560,12 @@
     {
       "name": "수정안 입력 → diff +2 / -1 즉시 갱신(색상 라인·단계 표시)",
       "ok": true,
-      "detail": "{\"stats\": [\"+2\", \"-1\"], \"add\": 2, \"del\": 1, \"stages\": [true, true, true, false], \"commitDisabled\": false, \"branch\": \"feature/update-app-20261213-0652\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
+      "detail": "{\"stats\": [\"+2\", \"-1\"], \"add\": 2, \"del\": 1, \"stages\": [true, true, true, false], \"commitDisabled\": false, \"branch\": \"feature/update-app-20261214-0824\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
     },
     {
       "name": "새 브랜치·커밋 메시지·PR 제목 자동 제안",
       "ok": true,
-      "detail": "{\"branch\": \"feature/update-app-20261213-0652\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
+      "detail": "{\"branch\": \"feature/update-app-20261214-0824\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
     },
     {
       "name": "원본 복원 → '변경 없음' + 커밋 비활성",
@@ -548,6 +628,21 @@
       "detail": "0"
     },
     {
+      "name": "작업 결과 영역에 [GitHub PR 워크플로로 보내기] 버튼이 있다",
+      "ok": true,
+      "detail": "result=281 chars"
+    },
+    {
+      "name": "작업 결과 → 워크플로 이동: 대상 저장소 프로젝트·수정 의도·PR 문구 프리필",
+      "ok": true,
+      "detail": "{\"hash\": \"#/github\", \"source\": \"TASK-20261210-001::1\", \"pending\": 281, \"prTitle\": \"[TASK-20261210-001] 렌즈 설계 탭 DBL 슬라이더 마감 — 요구사항 분석\"}"
+    },
+    {
+      "name": "파일을 고르면 작업 결과가 수정안(diff)으로 들어가고 브랜치·PR 제목이 작업 기준으로 채워진다",
+      "ok": true,
+      "detail": "{\"branch\": \"feature/app-task-20261210-001-20261214-0824\", \"title\": \"[TASK-20261210-001] 렌즈 설계 탭 DBL 슬라이더 마감 — 요구사항 분석\", \"diffRows\": 22}"
+    },
+    {
       "name": "overflow @390 · GitHub 워크플로(파일·에디터·diff)",
       "ok": true,
       "detail": "overflow=0px diffLines=10"
@@ -608,6 +703,11 @@
       "detail": "overflow=0px"
     },
     {
+      "name": "overflow @390 · 0원 무료 팀 모달",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
       "name": "overflow @390 · task detail with 담당 AI selector",
       "ok": true,
       "detail": "overflow=0px"
@@ -633,14 +733,29 @@
       "detail": "overflow=0px"
     },
     {
+      "name": "overflow @390 · 무료 API 제약 안내 + 무료 팀 버튼",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "overflow @390 · 작업 결과 + PR 워크플로 버튼",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.4.0이다",
+      "ok": true,
+      "detail": "{\"html\": [\"1.4.0\", \"1.4.0\"], \"versions\": [\"1.4.0\"]}"
+    },
+    {
       "name": "localStorage holds no token-like secret",
       "ok": true,
-      "detail": "116204 chars"
+      "detail": "139108 chars"
     },
     {
       "name": "sessionStorage only holds optional key slots (empty here)",
       "ok": true,
-      "detail": "(empty)"
+      "detail": "ai_office_key_ai-groq-gpt-oss,ai_office_key_ai-cohere-command-a-trial,ai_office_key_ai-gemini"
     },
     {
       "name": "0 console errors (GitHub 403 · 의도한 API 키 오류 리소스 로그 제외)",

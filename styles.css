@@ -2448,6 +2448,38 @@ pre,
   color: var(--text);
 }
 
+/* 0원 무료 API 안내 · 모델·이유·링크가 긴 카드 */
+.connector-box[data-constrained] {
+  align-content: start;
+}
+
+.connector-box[data-constrained] .hint {
+  overflow-wrap: anywhere;
+}
+
+/* #/tasks 결과에서 #/github 워크플로로 넘어올 때의 배너 */
+.notice.wf-intent {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--text);
+  margin-bottom: 12px;
+}
+
+.notice.wf-intent .hint {
+  color: var(--text-2);
+}
+
+/* 연결 테스트 상태 코드(200/401/402/429/CORS)는 배지로 읽힌다 */
+[data-api-badge],
+.test-result .badge {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.data-list .dr-sub .mono {
+  overflow-wrap: anywhere;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

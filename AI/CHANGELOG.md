@@ -32,7 +32,7 @@
 - **변경 파일**: `js/llm.js`, `js/data.js`, `js/app.js`, `styles.css`, `index.html`, `tests/verify.py`, `README.md`, `AI/*.md`
 - **변경 이유**: 사용자(까바)와 @joomingyun7 님 피클(까비) 합의 — `@scal_kim` 무료 AI API 정리 글을 바탕으로
   무료 API 지원과 실무 흐름(연결 테스트·한도 폴백·무료 팀·PR 연결)을 고도화
-- **테스트 결과**: `python3 tests/verify.py` **153/153 통과** — 1440×900·390×844 가로 넘침 0px,
+- **테스트 결과**: `python3 tests/verify.py` **155/155 통과** — 1440×900·390×844 가로 넘침 0px,
   콘솔/페이지 오류 0건. 스크린샷 `/workspace/work/ai-office-free-api-shots/`
 - **주의사항**: `?v=` 1.3.2 → **1.4.0**. CORS 판정은 2026-12-14 실측(Chromium)이며, Z.ai는 HTTP/2에서만
   preflight 통과(HTTP/1.1 강제 환경은 `CORS` 배지 안내). 키·토큰은 여전히 코드·문서·localStorage에 넣지 않음.

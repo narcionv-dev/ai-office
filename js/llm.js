@@ -19,7 +19,7 @@
  * this module dispatches to it and implements the others.
  */
 
-import * as ANTHROPIC from './claude.js?v=1.4.0';
+import * as ANTHROPIC from './claude.js?v=1.5.0';
 
 export const MAX_TOKENS = 4096;
 
@@ -711,8 +711,7 @@ export function redactKey(text, key) {
  * Which other free members can take over when this one is rate limited (429).
  * Only enabled API members whose key is in sessionStorage are candidates.
  * @returns {Array<object>} members in fallback order (never the current one)
- */
-export function fallbackCandidates({ member, team, hasKey }) {
+ */export function fallbackCandidates({ member, team, hasKey }) {
   const current = member ? providerOf(member) : null;
   const usable = (team || []).filter(
     (m) =>
@@ -728,6 +727,34 @@ export function fallbackCandidates({ member, team, hasKey }) {
     return i === -1 ? FALLBACK_ORDER.length : i;
   };
   return usable.sort((a, b) => rank(a) - rank(b));
+}
+
+/**
+ * Members offered by 병렬 모드 / 토론 모드.
+ * Every enabled API member is listed (so the user can see why one is grayed out),
+ * but the ones with a key in sessionStorage come first — free tier before paid.
+ * @returns {Array<{member: object, hasKey: boolean, free: boolean, provider: object|null}>}
+ */
+export function parallelCandidates({ team, hasKey } = {}) {
+  const rank = (m) => {
+    const i = FALLBACK_ORDER.indexOf(providerOf(m).id);
+    return i === -1 ? FALLBACK_ORDER.length : i;
+  };
+  return (team || [])
+    .filter((m) => m && m.enabled !== false && isApiMember(m))
+    .map((m) => {
+      const p = providerOf(m);
+      return {
+        member: m,
+        provider: p,
+        hasKey: typeof hasKey === 'function' ? Boolean(hasKey(m.id)) : true,
+        free: Boolean(p && p.freeTier),
+      };
+    })
+    .sort(
+      (a, b) =>
+        Number(b.hasKey) - Number(a.hasKey) || Number(b.free) - Number(a.free) || rank(a.member) - rank(b.member),
+    );
 }
 
 /**

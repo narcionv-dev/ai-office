@@ -9,7 +9,7 @@
 - HTML5 + CSS3 + **Vanilla JS ES modules**. 번들러·npm·서버 코드 없음. `file://`로는 동작하지 않는다(정적 서버 필요).
 - 실행: `python3 -m http.server 8080` → `http://localhost:8080`
 - 배포: GitHub Pages(`main` 루트) → `https://narcionv-dev.github.io/ai-office/`
-- 캐시: `index.html`의 `styles.css?v=`·`js/app.js?v=`와 `js/*.js`의 import `?v=`를 같은 값으로 유지한다(현재 `1.4.0`).
+- 캐시: `index.html`의 `styles.css?v=`·`js/app.js?v=`와 `js/*.js`의 import `?v=`를 같은 값으로 유지한다(현재 `1.5.0`).
 
 ## 2. 파일 구조
 
@@ -58,10 +58,20 @@ ai-office/
 ```js
 { id, title, goal, priority, type, projectId, status,
   requirements[], doNot[], acceptance[], scopeFiles[], needsMotion,
-  steps: [{ index, key, name, role, optional, status, prompt, result, startedAt, completedAt }],
+  steps: [{ index, key, name, role, optional, status, prompt, result, startedAt, completedAt,
+            revisions: [{ attempt, at, comment, source, providerLabel, model, previousLength, length }],
+            parallel: { mode, memberIds[], demo, at, results[], rounds[{ round, kind, entries[] }], consensus, consensusFailed } }],
   github: { stage, branch, commit, pr, history[] },
-  qa: { verdict, checklist[15], issues[] } }
+  qa: { verdict, checklist[15], personas[4], issues[] } }
 ```
+
+- `revisions` — 단계별 피드백 재실행 이력. 재실행은 `applyRevisedResult()`가 결과만 갱신하고 **단계 순서(다음 READY)는 건드리지 않는다**
+  (첫 결과면 `applyParallelResult()`가 `applyResult()`로 넘겨 다음 단계를 연다).
+- `parallel` — 병렬(`mode: 'PARALLEL'`, results 1라운드) / 토론(`mode: 'DEBATE'`, rounds 3개: ANSWER→CRITIQUE→CONSENSUS).
+  `demo: true` 는 모의 미리보기로, **단계 결과로 저장할 수 없다**(`par-apply` 차단).
+- `qa.personas` — 모바일 페르소나 4종(`large_text`·`small_360`·`dark`·`first_visit`) 판정·메모. 기존 저장 상태에는 `qaEnsure()`가 빠진 항목만 더한다.
+- 이슈: `{ problem, severity, file, description, steps, suggestedFix, createdAt }` — `steps`(재현 경로)는 수정 작업의
+  `issueDigest`·`reproSteps`와 카드의 `FIX ISSUES` 섹션으로 넘어간다.
 
 ## 4. 워크플로·QA
 
@@ -69,7 +79,11 @@ ai-office/
 - 단계 상태: `WAITING · READY · WORKING · WAITING FOR INPUT · COMPLETED · FAILED · SKIPPED`.
 - `COPY PROMPT` → WORKING, `PASTE RESULT` → COMPLETED + 다음 단계 READY + 알림.
 - `▶ API 실행`은 `connectionType: 'API'` 멤버만. Task Card 전체를 보내고 응답을 `result`에 기록, 메타(프로바이더·모델·지연·토큰)를 남긴다.
-- QA 15항목 + 판정 + 이슈 → 수정 작업 생성.
+- QA 15항목 + 판정 + 이슈 → 수정 작업 생성. 카드의 PROJECT MEMORY에는 프로젝트 `rules`와 `doNot`(하지 말 것)이 함께 들어간다.
+- **병렬/토론 실행** — `LLM.parallelCandidates()`가 키가 있는 무료 API 멤버를 앞에 두고 목록을 만든다.
+  병렬은 선택 멤버에게 같은 카드를 `Promise.all`로 동시에 보내고(멤버당 1회), 토론은 `2N+1`회
+  (1차 답변 N + 상호 비평 N + 합의안 1)를 순서대로 보낸다. 실패는 멤버별 실제 오류로만 남는다.
+- **프로젝트 메모리 승격** — `promoteToProjectMemory(project, 'rules'|'doNot', text)`가 공백 정규화 후 중복을 막고 추가한다.
 
 ## 5. 외부 연동
 
@@ -102,7 +116,10 @@ ai-office/
 python3 tests/verify.py     # 로컬 서버 기동 → 헤드리스 검증 → 서버 종료
 ```
 
-- 1440×900·390×844에서 9개 라우트 가로 넘침 0px, 콘솔/페이지 오류 0건, ES 모듈 8개 로드.
+- 1440×900·390×844(신규 v1.5.0 화면은 360×640 추가)에서 9개 라우트 가로 넘침 0px, 콘솔/페이지 오류 0건, ES 모듈 8개 로드.
+- v1.5.0: 병렬 실행(두 프로바이더 동시 호출·같은 카드·나란히 표시·답변 채택), 모의 미리보기(실제 호출 0건·적용 버튼 없음),
+  토론 3라운드와 합의안, 재실행(API 실제 호출 본문에 지시·직전 결과 포함 / MANUAL 복사·붙여넣기), 메모리 승격과 중복 방지,
+  페르소나 4종 판정 저장, 재현 경로 → Create Fix Task 전달(총 174항목).
 - 핵심 흐름: 커맨드 센터 → PLAN → START → 카드 복사 → 결과 붙여넣기 → 다음 카드에 결과 주입, 새로고침 후 상태 유지.
 - QA·프로젝트 추가·메모리 편집·커넥터·AI 멤버 추가/삭제·이름 감지·알림·diff 단위 검증.
 - GitHub 워크플로 쓰기는 `api.github.com` **모킹**으로 검증(실제 브랜치/PR을 만들지 않음), 시크릿 차단은 요청 0건으로 확인.

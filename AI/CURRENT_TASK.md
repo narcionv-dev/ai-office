@@ -5,75 +5,94 @@
 ---
 
 ## Task
-- **2026-12-14 · v1.4.0 — 무료 AI API 확장 + 실무 개선 4종** (까바 측 구현 PR)
-  - 원본 참고: `@scal_kim` 스레드 — 카드 등록 없이 0원으로 쓰는 무료 AI API 정리
+- **2026-12-15 · v1.5.0 — 병렬·토론 모드 + 단계별 피드백 재실행 + 페르소나 QA** (까바 측 구현 PR)
+  - 원본 참고: LobeHub(병렬·토론 실행, 프로젝트 메모리), mobile-agent-testers(모바일 페르소나 · 재현 경로)
 
 ## Goal
-- 카드 없이 쓸 수 있는 무료 AI를 **실제로 호출되는 커넥터**로 늘리고, 무료 티어에서 실제로 부딪히는 문제
-  (CORS 차단 · 402 결제 함정 · 429 한도)를 화면에서 구분해 보여 주며, 한도에 닿아도 작업이 멈추지 않고
-  이어지도록 한다. 작업 결과를 GitHub PR 워크플로까지 한 번에 넘겨 "AI 응답 → 커밋/PR" 왕복을 줄인다.
+- 한 단계를 **여러 무료 API 멤버에게 동시에** 보내 결과를 비교하고(병렬), 서로의 답을 비평하게 한 뒤
+  **합의안 1개**로 정리하는(토론) 실행 흐름을 작업 화면에 붙인다.
+- 한 번 낸 결과를 **한 줄 지시로 다시 실행**해 고치고(다음 단계 순서는 유지), 검수에서 확인한 규칙·교정 사항을
+  **프로젝트 메모리(rules / doNot)에 1클릭 저장**한다.
+- QA에 **모바일 페르소나 4종**과 **재현 경로(Steps to Reproduce)** 를 추가하고, 수정 작업이 그대로 물려받게 한다.
 
 ## Requirements
-- **A1. 무료 프로바이더 커넥터** — 엔드포인트·CORS를 직접 측정하고, 브라우저에서 실제로 호출되는 것만 커넥터로 추가
-  - Z.ai GLM Flash(`glm-4.7-flash` 기본·`glm-4.5-flash`·`glm-4.6v-flash`), Cohere Trial(`command-a-03-2025` 등)
-  - CORS가 막힌 곳(NVIDIA NIM · HASA · Cloudflare Workers AI · SambaNova)은 깨지는 버튼 대신 제약 안내 카드
-- **A2. CORS/인증 제약 안내** — `#/team`·설정에 이유·키 발급 링크·프록시 방법 표시
-- **A3. 402 결제 함정** — Mistral(코드 2314)·SambaNova(PAYMENT_METHOD_REQUIRED)를 402 오류 문구와 안내에 명시
-- **B1. 연결 테스트 세분화** — `200 OK / 401 / 402 / 429 / CORS`를 배지·메시지로 구분(카드에 유지)
-- **B2. 429 자동 폴백** — 무료 한도 시 키 있는 다른 무료 멤버로 재시도(토글, 기본 켜짐), 이력 기록, 전부 실패 시 실제 오류만
-- **B3. 0원 무료 팀 프리셋** — 역할별 무료 멤버 5명을 한 번에, 기존 멤버 보존·중복 방지
-- **B4. 작업 결과 → `#/github` 워크플로** — 저장소·수정 의도·PR 문구 프리필, 파일 선택 시 결과가 수정안 초안으로
+- **A1. 병렬 모드** — 선택 단계의 작업 카드를 키가 있는 API 멤버 여럿에게 **동시에** 보내고 결과를 나란히 표시.
+  멤버 선택(키 없는 멤버는 비활성), [병렬 실행]·[토론 실행]·[모의 미리보기(데모)] 버튼, 답변 채택 1클릭.
+  - 토론 모드: 라운드 1 병렬 답변 → 라운드 2 상호 비평 → 라운드 3 최종 합의안(1명).
+  - 실패한 호출은 그 프로바이더의 실제 오류만 그 자리에 남고, 다른 답변으로 대신 채우지 않음.
+  - 키가 없거나 오프라인일 때는 **모의 미리보기**로 흐름만 확인(실제 응답 아님 표시, 단계 결과로 저장 불가).
+- **A2. 429 자동 폴백·키 격리 유지** — `llm.js`의 429 폴백과 `sessionStorage` 키 슬롯 로직은 그대로.
+- **B1. 단계별 피드백 재실행** — 각 단계 결과 아래 `한 줄 수정 지시 → 재실행`. 이전 단계 결과 + 이 단계 직전 결과 +
+  지시를 프롬프트에 넣고, API 키가 있으면 즉시 재호출, 없으면 수정 카드 복사 + 결과 붙여넣기. 재실행 이력 표시.
+- **B2. 프로젝트 메모리 1클릭 승격** — 검수(작업 상세·QA)에서 규칙/하지 말 것 중 골라 저장. 미리 채우고, 중복은 추가하지 않음.
+  저장 즉시 프로젝트 메모리와 모든 작업 카드 PROJECT MEMORY에 반영.
+- **C1. 모바일 페르소나 4종** — `#/qa`에 `큰 글자 200%`·`360px 작은 화면`·`다크모드`·`첫 방문 초보 사용자`
+  판정(PASS/FAIL/WARN/N/A)·메모 저장. 기존 15항목 체크리스트는 유지.
+- **C2. 재현 경로 고정** — 이슈 로거에 `재현 경로(Steps to Reproduce)` 입력, `Create Fix Task`가 재현 경로와
+  테스트 기준(수용 기준)을 작업 설명·단계·카드(FIX ISSUES)까지 넘김.
+- **D. 캐시 버전** — HTML/CSS/JS `?v=`를 **1.5.0**으로 통일. `tests/verify.py` 전 항목 통과.
 
 ## Do Not
 - API 키·GitHub PAT를 코드·문서·`localStorage`·백업 JSON에 넣기 금지
 - 기본 브랜치 직접 커밋·PR 자동 merge 금지
-- 확인되지 않은 수치·제품명·API 응답 생성 금지 (CORS는 실측, 실패는 실제 오류로)
-- 기존 10개 라우트·화면 구조 임의 변경 금지, 기존 `ai_office_state_v1` 데이터 손상 금지
+- 확인되지 않은 수치·제품명·API 응답 생성 금지 — 모의 결과를 실제 응답처럼 표시하거나 단계 결과로 저장 금지
+- 기존 10개 라우트·화면 구조 임의 변경 금지, 기존 `ai_office_state_v1` 데이터(15항목 체크리스트·작업 결과) 손상 금지
 - 요청 범위 밖 대규모 리팩터링·외부 프레임워크 도입 금지
 
 ## Files to modify
-- `js/llm.js` — 프로바이더 8종·CORS 제약 목록·Cohere v2 어댑터·402 분류·연결 테스트 배지·폴백 후보·키 마스킹
-- `js/data.js` — `FREE_TEAM_PRESET`·`applyFreeTeamPreset`·`settings.autoFallback` 기본값
-- `js/app.js` — `#/team`(무료 팀·제약 안내·배지), 설정 토글, `runApiStep` 폴백, 작업 결과 → 워크플로 프리필
-- `styles.css` — 제약 카드·의도 배너·배지 미세 조정
+- `js/workflow.js` — `PARALLEL_MODES`, 비평/합의안 프롬프트, `applyRevisedResult`·`applyParallelResult`,
+  카드 재실행(REVISION REQUEST)·FIX ISSUES 섹션·프로젝트 메모리 doNot, `qaPersonaSet`/`qaPersonaTotals`/`qaEnsure`
+- `js/llm.js` — `parallelCandidates`(키 있음/무료 우선 정렬)
+- `js/data.js` — `QA_PERSONAS`, `makeQA().personas`, `makeSteps()`의 `revisions`/`parallel`, `promoteToProjectMemory`
+- `js/app.js` — 병렬·토론 패널, 재실행 폼, 메모리 승격 모달, 페르소나 QA·재현 경로 필드, 실행 함수
+- `styles.css` — 병렬 카드·재실행 폼·페르소나 행(390/360 넘침 0)
 - `index.html` — 캐시 버전
-- `tests/verify.py` — 신규 검증 25개 항목(총 154~155)
-- `AI/CHANGELOG.md` · `AI/CURRENT_TASK.md` · `README.md` · `AI/TECHNICAL.md`
+- `tests/verify.py` — 신규 검증 20개 항목(총 174)
+- `AI/CHANGELOG.md` · `AI/CURRENT_TASK.md` · `AI/TECHNICAL.md` · `README.md`
 
 ## Acceptance Criteria
-- [x] `python3 tests/verify.py` 전 항목 통과(154~155 · GitHub contents 한도 시 AI/ 문서 2개 SKIP, 앱은 빈 상태 표시 · 1440×900·390×844 넘침 0px · 콘솔/페이지 오류 0건)
-- [x] 기존 `localStorage` 상태가 마이그레이션 후에도 유지(`autoFallback` 기본값만 병합)
-- [x] `?v=` 캐시 버전이 `index.html`·`styles.css`·`js/*.js`에서 1.4.0으로 일치
-- [x] GitHub 읽기/쓰기 경계(브랜치+PR, 자동 merge 없음, 시크릿 차단) 유지
+- [x] `python3 tests/verify.py` 전 항목 통과(174/174 · 1440×900·390×844 가로 넘침 0px · 콘솔/페이지 오류 0건)
+- [x] 두 무료 API에 **같은 작업 카드**가 전송되고 결과가 나란히 표시됨(모킹 응답으로 요청 본문 비교)
+- [x] 토론 모드가 ANSWER → CRITIQUE → CONSENSUS 3라운드를 순서대로 수행하고 합의안 1개를 남김
+- [x] 기존 429 폴백·키 격리(`sessionStorage`)·시크릿 차단 유지
+- [x] 재실행이 다음 단계 순서를 건드리지 않음(이미 결과가 있는 단계)
+- [x] 메모리 승격이 중복 없이 rules/doNot에 저장되고 카드 PROJECT MEMORY에 반영
+- [x] 페르소나 4종 판정·메모가 새로고침 뒤에도 남고 15항목 체크리스트는 그대로
+- [x] `Create Fix Task`가 재현 경로·테스트 기준을 설명·단계·카드에 넣음
+- [x] `?v=` 캐시 버전이 1.5.0으로 일치
 - [ ] 라이브(`https://narcionv-dev.github.io/ai-office/`) 확인 — 병합·배포는 주민균 님 측 담당
 
 ## Test Result
-- `cd repos/ai-office && python3 tests/verify.py` → **ALL PASS (154/154 — 직전 실데이터 실행 155/155)**
-  - 신규: 무료 API 제약 안내 4장·402 함정 문구·CORS 주소는 API 멤버 아님·0원 무료 팀(5명 추가/중복 방지)·
-    Cohere v2 요청 형식·연결 테스트 200/401/402/429/CORS 배지·키 에코 마스킹·`#/team` 배지 유지·
-    429 폴백 성공/끄기·작업 결과→워크플로 프리필·캐시 버전 일치·390 화면 넘침
-- 스크린샷: `/workspace/work/ai-office-free-api-shots/`
-  (`ai-office-free-team-modal-1440.png`, `ai-office-free-team-1440.png`, `ai-office-cors-guide-1440.png`,
-  `ai-office-conn-test-429-1440.png`, `ai-office-fallback-result-1440.png`, `ai-office-workflow-from-task-1440.png`,
-  `ai-office-free-team-390.png`, `ai-office-cors-guide-390.png`, `ai-office-fallback-result-390.png`)
-- 측정 근거(CORS, 2026-12-14 Chromium): Z.ai ✅(HTTP/2), Cohere ✅, Mistral ✅(단 402), NVIDIA ❌, SambaNova ❌,
-  Cloudflare ❌, HASA ❌(`OPTIONS` 405)
+- `cd repos/ai-office && python3 tests/verify.py` → **ALL PASS (174/174)**
+  - 신규: 병렬 모드 UI·모의 미리보기(호출 0건)·두 프로바이더 동시 호출(같은 카드)·답변 채택·토론 3라운드·합의안 채택·
+    재실행(API)·재실행(MANUAL)·메모리 승격/중복 방지/카드 반영·페르소나 4종 저장·재현 경로 저장·Create Fix Task 전달·
+    390/360 넘침 0px·캐시 버전 1.5.0
+- 스크린샷: `/workspace/work/ai-office-v150-shots/`
+  (`ai-office-v150-parallel-panel-1440.png`, `ai-office-v150-parallel-demo-1440.png`, `ai-office-v150-debate-panel-1440.png`,
+  `ai-office-v150-debate-1440.png`, `ai-office-v150-revision-block-1440.png`, `ai-office-v150-qa-personas-1440.png`,
+  `ai-office-v150-qa-issue-form-1440.png`, `ai-office-v150-qa-persona-1440.png`, `ai-office-v150-panel-390.png`,
+  `ai-office-v150-qa-personas-390.png`, `ai-office-v150-qa-persona-390.png`, `ai-office-v150-qa-issue-390.png`)
+- API 호출은 실제 네트워크 대신 `page.route` 모킹으로 **요청 본문·헤더·동시 호출 수**만 검증(실제 키 없음)
 
 ## Final Result
-- 브랜치 `feat/free-api-and-workflow-ux`, PR `narcionv-dev/ai-office` (자동 merge 없음 — 까비 검수 후 병합)
+- 브랜치 `feat/v1.5.0-parallel-debate-qa`, PR `narcionv-dev/ai-office` (자동 merge 없음 — 까비 검수 후 병합)
 - 병합·Pages 배포·라이브 확인은 주민균 님 측 담당
 
 ---
 
-## 마지막 완료 작업 (2026-12-13)
+## 마지막 완료 작업 (2026-12-14)
 
-### Task 1 — 6개 공동 프로젝트 연결 + `AI/` 문서
-- **내용**: `SEED_PROJECTS`를 6개로 정리(까비오피스·만화뷰어·밈 키보드·갤럭시 워치페이스·AI OFFICE·단초점 렌즈 가이드), 4개 저장소에 `AI/*.md` 6종 신설, `docPaths` 6종 연결. 기존 사용자 상태에 새 시드 프로젝트와 `docPaths`가 자동으로 채워지는 `migrate()` 병합 추가(사용자 메모·작업은 유지)
-- **변경 파일**: `js/data.js`, `tests/verify.py`(시드 수 기대값), `README.md`, `index.html`·`js/*.js`(캐시 버전), `AI/*.md`
-- **Test Result**: `tests/verify.py` 통과, 라이브 `#/projects`에서 6개 표시
+### Task — v1.4.0 무료 AI API 확장 + 실무 개선 4종
+- **내용**: Z.ai GLM Flash·Cohere Trial 커넥터, CORS/인증 제약 안내 4종, 연결 테스트 200/401/402/429/CORS 배지,
+  429 자동 폴백, 0원 무료 AI 팀 프리셋, 작업 결과 → `#/github` 워크플로 프리필
+- **변경 파일**: `js/llm.js`, `js/data.js`, `js/app.js`, `styles.css`, `index.html`, `tests/verify.py`, `AI/*.md`
+- **Test Result**: 154~155/155 통과, 병합 `bc3233d`
+- **주의사항**: Z.ai CORS는 HTTP/2에서만 통과(2026-12-14 Chromium 실측)
+
+### Task 1 — 6개 공동 프로젝트 연결 + `AI/` 문서 (2026-12-13, v1.3.2)
+- **내용**: `SEED_PROJECTS` 6개, 4개 저장소에 `AI/*.md` 6종, `docPaths` 6종, `migrate()` 병합
 - **주의사항**: `단초점 렌즈 가이드`(`narcion-spec/option-pro`)는 까바 측 관리 저장소라 `docPaths`를 비워 둔다
 
 ### Task 2 — GitHub 연동 고도화 (까바 PR #1, v1.3.1)
 - **내용**: 파일 확인 → 수정안 → diff → 새 브랜치 커밋 → PR 생성, 시크릿 차단, 기본 브랜치 직접 커밋 금지
-- **커밋**: `061222d`
-- **Test Result**: 130/130 통과(쓰기 경로는 `api.github.com` 모킹 — 실제 브랜치/PR을 만들지 않음)
+- **커밋**: `061222d` · **Test Result**: 130/130 통과(쓰기 경로는 `api.github.com` 모킹)

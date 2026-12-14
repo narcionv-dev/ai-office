@@ -9,7 +9,8 @@
 - 데이터는 브라우저 `localStorage` (`ai_office_state_v1`)에만 저장
 - API 키·GitHub 토큰은 **sessionStorage에만** (탭을 닫으면 삭제), 코드에는 절대 없음
 - GitHub는 실제 `https://api.github.com`만 사용. 가짜 엔드포인트 없음
-- API 멤버는 **실제 LLM API를 브라우저에서 직접 호출**합니다(Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI · Z.ai · Cohere). 실패하면 그 프로바이더의 실제 오류를 보여주고, 가짜 응답은 만들지 않습니다. 브라우저 CORS로 막히는 무료 API(NVIDIA NIM · HASA · Cloudflare Workers AI · SambaNova)는 호출 버튼 대신 이유·키 링크를 안내합니다.
+- API 멤버는 **실제 LLM API를 브라우저에서 직접 호출**합니다(Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI · Z.ai · Cohere). 실패하면 그 프로바이더의 실제 오류를 보여주고, 가짜 응답은 만들지 않습니다. 브라우저 CORS로 막히는 무료 API(NVIDIA NIM · HASA · Cloudflare Workers AI · SambaNova)는 직접 호출 대신 이유·키 링크를 안내하고, **직접 배포한 Cloudflare Workers 릴레이**를 설정하면 그 Worker를 거쳐 실행됩니다.
+- 팀끼리 API 키를 나눌 때는 **PIN으로 암호화한 1줄 키 번들**(`AIOFFICE-KEY:1:…`, WebCrypto AES-GCM + PBKDF2)을 쓰고, 불러온 키도 `sessionStorage`에만 둡니다.
 
 ---
 
@@ -28,16 +29,16 @@ GitHub Pages에 올릴 때는 저장소 루트에 이 폴더 내용을 그대로
 
 | 경로 | 화면 | 내용 |
 | --- | --- | --- |
-| `#/dashboard` | 대시보드 | KPI 5종, 지금 할 일(대기 핸드오프), 진행 중 파이프라인, AI 팀 커넥터, 최근 활동 |
+| `#/dashboard` | 대시보드 | KPI 5종, **오늘의 무료 API 상태판(연결됨·429 제한·폴백 가능) + 팀 키 번들 불러오기**, 지금 할 일(대기 핸드오프), 진행 중 파이프라인, AI 팀 커넥터, 최근 활동 |
 | `#/command` | 커맨드 센터 | 자연어 요청 → 9단계 작업 계획 → START TASK |
 | `#/projects` | 프로젝트 | 6개 시드 프로젝트, 프로젝트 메모리(목적·규칙·금지·경로), 새 프로젝트 |
-| `#/tasks` | 작업·파이프라인 | 작업 목록·필터, 작업 상세(9단계 스텝퍼, AI Task Card, **병렬·토론 모드**, **한 줄 수정 지시로 재실행**, **프로젝트 메모리 승격**, GitHub 트래커, QA 요약) |
-| `#/team` | AI 팀·커넥터 | + AI 멤버 추가(프리셋·이름만 입력), 6명 기본 커넥터 구성 편집(MANUAL/API/MCP/WEBHOOK, 상태, endpoint, model, 지시문, 바로가기 링크), **0원 무료 AI 팀 세팅**, **무료 API CORS/인증 제약 안내**, 연결 확인 배지 |
+| `#/tasks` | 작업·파이프라인 | 작업 목록·필터, 작업 상세(9단계 스텝퍼, AI Task Card, **병렬·토론 모드**, **한 줄 수정 지시로 재실행**, **노션 [이름] 양식 복사**, **프로젝트 메모리 승격**, GitHub 트래커, QA 요약) |
+| `#/team` | AI 팀·커넥터 | + AI 멤버 추가(프리셋·이름만 입력), 6명 기본 커넥터 구성 편집(MANUAL/API/MCP/WEBHOOK, 상태, endpoint, model, 지시문, 바로가기 링크), **0원 무료 AI 팀 세팅**, **무료 API CORS/인증 제약 안내**, **무료 릴레이(Cloudflare Workers) 설정·worker.js 템플릿**, 연결 확인 배지 |
 | `#/qa` | QA 시스템 | 15항목 체크리스트 + **모바일 페르소나 4종**, PASS/FAIL/WARNING 판정, **재현 경로(Steps to Reproduce)** 이슈 로거, Create Fix Task, 프로젝트 메모리 승격 |
 | `#/github` | GitHub·문서 | 실제 저장소 개요·브랜치·커밋·PR·이슈·릴리스·Actions, `AI/*.md` 뷰어/에디터, **파일 확인 → 수정안 → diff → 커밋·PR 워크플로** |
 | `#/activity` | 활동 로그 | 유형별 필터 타임라인 |
 | `#/notifications` | 알림 | 다음 단계 준비·QA 실패 알림 |
-| `#/settings` | 설정 | 테마, 기본 프로젝트, GitHub PAT, 멤버 키, JSON 백업/복원/초기화 |
+| `#/settings` | 설정 | 테마, 기본 프로젝트, 노션 작성자명, **PIN 팀 키 번들(내보내기/불러오기/전체 초기화)**, GitHub PAT, 멤버 키, **무료 릴레이(Worker URL·팀 패스코드·worker.js 템플릿)**, JSON 백업/복원/초기화 |
 
 상단 내비게이션은 PC에서 한 줄, 820px 이하에서 햄버거 드로어로 전환됩니다.
 라이트/다크 테마는 CSS 커스텀 프로퍼티로 전환합니다(상단 ◐ 버튼 또는 설정).
@@ -54,9 +55,11 @@ work/ai-office/
 │   ├── workflow.js     상태 머신, AI Task Card 생성, 이전 AI 결과 주입, QA, 수정 작업 루프
 │   ├── github.js       GitHub REST API v3 읽기/쓰기(브랜치·커밋·PR), PAT·시크릿 검사(sessionStorage)
 │   ├── claude.js       Anthropic Messages API 어댑터(헤더·오류 분류) + 키 슬롯
-│   ├── llm.js          LLM 프로바이더 레지스트리·호출·연결 테스트·429 폴백
+│   ├── llm.js          LLM 프로바이더 레지스트리·호출·연결 테스트·429 폴백·무료 API 상태판
 │   │                   (Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI · Z.ai · Cohere,
-│   │                    + CORS 제약 안내 목록 NVIDIA · HASA · Cloudflare · SambaNova)
+│   │                    + 직접 호출 제약 목록 NVIDIA · HASA · Cloudflare · SambaNova — 릴레이 시 API)
+│   ├── keyshare.js     PIN 키 번들(WebCrypto AES-GCM + PBKDF2) 암호화 내보내기/불러오기
+│   ├── relay.js        Cloudflare Workers 릴레이 설정(sessionStorage)·호출·worker.js 템플릿
 │   ├── diff.js         순수 LCS 라인 diff(추가/삭제/유지, +N/-M, unified 텍스트)
 │   └── app.js          라우팅, 화면 렌더링, 이벤트 위임, 테마, 토스트/모달
 ├── README.md
@@ -274,6 +277,36 @@ ROLE / TASK ID / PROJECT / PRIORITY
 API 키가 있으면 즉시 재호출(429 자동 폴백 유지), 없으면 수정 카드를 복사해 붙여넣고 결과를 회수합니다.
 재실행은 **다음 단계 순서를 건드리지 않고** 이 단계 결과만 갱신하며, 횟수·지시·경로(API/수동)를 기록합니다.
 
+### 팀 키 번들 (PIN 암호화) · 오늘의 무료 API 상태판
+
+`#/settings`의 **팀 키 번들** 카드는 이 탭 sessionStorage에 있는 API 키를 4자리 이상 PIN으로 암호화해
+`AIOFFICE-KEY:1:…` **1줄 문자열**로 내보냅니다(WebCrypto AES-GCM 256 + PBKDF2-SHA256 210,000회).
+다른 기기·팀원은 그 1줄과 PIN으로 불러오고, 복호화된 키는 **sessionStorage에만** 저장됩니다
+(localStorage·백업 JSON에는 어떤 경우에도 키가 들어가지 않습니다). PIN이 틀리거나 문자열이 깨지면
+아무 키도 저장하지 않고 이유를 보여 줍니다. **[전체 키 초기화]** 는 이 탭의 키 슬롯을 모두 지웁니다.
+
+`#/dashboard` 첫 화면에는 무료 프로바이더(Gemini·Groq·OpenRouter·Z.ai·Cohere)별 현재 상태가 한눈에 보입니다.
+
+- **연결됨** — 키가 있고 마지막 연결 확인이 200 OK
+- **429 제한** — 마지막 연결 확인이 무료 한도 초과(429). 다른 무료 키로 자동 폴백됩니다
+- **폴백 가능** — 이 프로바이더 키는 없지만 다른 무료 키로 이어서 실행됩니다
+- 상태판의 **[팀 키 번들 불러오기]** 는 1줄 + PIN 입력 모달을 바로 엽니다.
+
+### 무료 릴레이 (Cloudflare Workers, 선택)
+
+브라우저 직접 호출이 CORS·방화벽으로 막히는 환경을 위해, 직접 배포한 Cloudflare Worker를 경유할 수 있습니다.
+`#/settings`·`#/team`의 **무료 릴레이** 카드에서 `worker.js` 템플릿을 보고 복사한 뒤 Cloudflare에 배포하고,
+Worker 주소와 팀 패스코드(`TEAM_PASSCODE` Secret)를 넣으면 그때부터 호출이 Worker를 거쳐 나갑니다.
+주소·패스코드는 sessionStorage에만 저장되고, **비워 두면 기존처럼 프로바이더로 직접 호출**합니다.
+Worker는 허용 목록(지원 8종 + NVIDIA NIM·HASA·Cloudflare Workers AI·SambaNova)의 호스트로만 전달하며,
+CORS로 막혀 있던 무료 API도 이때는 AI 팀에 멤버로 추가해 실행할 수 있습니다(릴레이가 없으면 호출 버튼을 만들지 않고 이유를 안내).
+
+### 노션 토론방 양식 복사
+
+`#/tasks` 단계 결과와 토론 합의안 아래의 **[까바] 노션 양식 복사** 버튼은
+`[이름]` 머리말 + 작업 ID·단계·프로젝트 머리말 + 본문 + 구분선으로 된 노션 마크다운을 클립보드에 넣습니다.
+작성자명은 `#/settings`에서 바꿀 수 있습니다(`[이름]` 머리말 기본값 `까바`).
+
 ### GitHub 워크플로 트래커
 
 `TASK 생성 → GitHub Issue → Feature Branch → AI 작업 → Commit → Pull Request →
@@ -350,7 +383,10 @@ AI OFFICE가 대신 만들어 주지 않습니다.
 python3 tests/verify.py      # 로컬 서버 기동 → 1440×900 / 390×844 헤드리스 검증 → 서버 종료
 ```
 
-검증 항목(174개): JS 모듈 로드(8개), 콘솔/페이지 오류 0건, 두 뷰포트(1440×900·390×844, 신규 UI는 360×640 추가) 가로 넘침 0px,
+검증 항목(203개): JS 모듈 로드(10개), 콘솔/페이지 오류 0건, 두 뷰포트(1440×900·390×844, 신규 UI는 360×640 추가) 가로 넘침 0px,
+**PIN 키 번들(내보내기 1줄·올바른 PIN 복원·잘못된 PIN 거절·localStorage/백업 JSON 미포함·전체 초기화) ·
+무료 API 상태판(키 있음·429 제한·폴백 가능)과 팀 키 번들 불러오기 모달 · 노션 [이름] 양식 복사(단계 결과·토론 합의안·작성자명 변경) ·
+worker.js 템플릿·릴레이 저장·확인·경유 호출(직접 호스트 호출 0, CORS 제한 NVIDIA NIM 포함)**,
 **병렬 모드(두 무료 API에 같은 카드 동시 전송·나란히 표시·답변 채택) · 모의 미리보기(실제 호출 0건·적용 불가) ·
 토론 모드 3라운드(ANSWER/CRITIQUE/CONSENSUS)와 합의안 · 단계 재실행(API/수동)과 다음 단계 순서 유지 ·
 프로젝트 메모리 1클릭 승격(미리 채움·중복 방지·카드 반영) · 페르소나 4종 판정 저장 · 재현 경로 → Create Fix Task 전달**,

@@ -1012,7 +1012,7 @@ export const SEED_PROJECTS = [
         '기존 10개 라우트·화면 구조 임의 변경 금지',
       ],
       design: ['라이트/다크 CSS 토큰, 인디고 #4f46e5 포인트, 카드·배지·9단계 스테퍼'],
-      current: 'v1.5.0 — 병렬·토론 모드, 단계별 피드백 재실행, 프로젝트 메모리 1클릭 승격, 모바일 페르소나 QA 4종·재현 경로. 시드 프로젝트 6개·AI 문서 6종, GitHub 워크플로(PR), LLM 8종(무료 5·유료 3), 429 폴백·0원 무료 팀·작업→PR 프리필.',
+      current: 'v1.6.0 — PIN 팀 키 번들(AES-GCM·PBKDF2), 오늘의 무료 API 상태판, 노션 [이름] 양식 복사, Cloudflare Workers 무료 릴레이(선택). v1.5.0 병렬·토론·재실행·페르소나 QA 포함. 시드 프로젝트 6개·AI 문서 6종, GitHub 워크플로(PR), LLM 8종(무료 5·유료 3), 429 폴백·0원 무료 팀.',
     },
     docPaths: [
       'AI/MASTER.md',
@@ -1306,6 +1306,8 @@ export function defaultState() {
       confirmBeforeSkip: true,
       autoCopyPrompt: false,
       autoFallback: true,
+      // v1.6.0 — #/tasks 노션 토론방 [이름] 머리말 기본값
+      authorName: '까바',
     },
     team: JSON.parse(JSON.stringify(SEED_TEAM)),
     projects: JSON.parse(JSON.stringify(SEED_PROJECTS)),

@@ -1,11 +1,11 @@
 {
-  "at": "2026-12-15T05:05:10",
+  "at": "2026-12-15T05:50:02",
   "ok": true,
   "results": [
     {
       "name": "app boots and modules load",
       "ok": true,
-      "detail": "window.AIOffice.version=1.5.0"
+      "detail": "window.AIOffice.version=1.6.0"
     },
     {
       "name": "all 8 ES modules import cleanly",
@@ -440,7 +440,7 @@
     {
       "name": "API 응답에 프로바이더·모델·토큰 메타가 기록된다",
       "ok": true,
-      "detail": "[{\"provider\": \"anthropic\", \"providerLabel\": \"Anthropic (Claude)\", \"memberId\": \"ai-claude-api\", \"memberName\": \"Claude (API)\", \"model\": \"claude-sonnet-4-20250514\", \"requestedModel\": \"claude-sonnet-4-20250514\", \"latencyMs\": 19, \"at\": \"2026-12-14T20:03:46.694Z\", \"stopReason\": \"end_turn\", \"inputTokens\": "
+      "detail": "[{\"provider\": \"anthropic\", \"providerLabel\": \"Anthropic (Claude)\", \"memberId\": \"ai-claude-api\", \"memberName\": \"Claude (API)\", \"model\": \"claude-sonnet-4-20250514\", \"requestedModel\": \"claude-sonnet-4-20250514\", \"latencyMs\": 14, \"at\": \"2026-12-14T20:48:04.249Z\", \"stopReason\": \"end_turn\", \"inputTokens\": "
     },
     {
       "name": "작업 화면에 API 응답 결과와 프로바이더/모델 메타가 보인다",
@@ -450,7 +450,7 @@
     {
       "name": "6개 키를 넣어도 localStorage에는 키 값이 없다",
       "ok": true,
-      "detail": "113961 chars"
+      "detail": "114027 chars"
     },
     {
       "name": "Cohere v2 실제 요청 형식(모델·messages·max_tokens·Bearer)으로 연결 테스트",
@@ -490,7 +490,7 @@
     {
       "name": "429 자동 폴백: Gemini 한도 → Groq로 이어서 성공, 결과 저장",
       "ok": true,
-      "detail": "{\"calls\": [\"gemini\", \"groq\"], \"run\": {\"provider\": \"groq\", \"providerLabel\": \"Groq\", \"memberId\": \"ai-groq-gpt-oss\", \"memberName\": \"Groq GPT-OSS (무료 개발)\", \"model\": \"openai/gpt-oss-120b\", \"requestedModel\": \"openai/gpt-oss-120b\", \"latencyMs\": 15, \"at\": \"2026-12-14T20:03:52.197Z\", \"stopReason\": \"stop\", \"inputTokens\": 9, \"out"
+      "detail": "{\"calls\": [\"gemini\", \"groq\"], \"run\": {\"provider\": \"groq\", \"providerLabel\": \"Groq\", \"memberId\": \"ai-groq-gpt-oss\", \"memberName\": \"Groq GPT-OSS (무료 개발)\", \"model\": \"openai/gpt-oss-120b\", \"requestedModel\": \"openai/gpt-oss-120b\", \"latencyMs\": 14, \"at\": \"2026-12-14T20:48:09.786Z\", \"stopReason\": \"stop\", \"inputTokens\": 9, \"out"
     },
     {
       "name": "폴백 이력이 응답 메타·활동 로그·화면에 남는다",
@@ -523,14 +523,24 @@
       "detail": "overflow=0px"
     },
     {
-      "name": "GitHub 403/한도 초과 시 앱이 가짜 데이터 대신 원인과 안내를 표시",
+      "name": "GitHub tab loads real narcionv-dev/kkabi-office data",
       "ok": true,
-      "detail": "GITHUB & DOCS GitHub·문서 공개 저장소는 토큰 없이 읽습니다. 실제 api.github.com 응답만 표시하고, 없는 것을 있는 것처럼 그리지 않습니다. 까비오피스 · kkabi-office 만화뷰어 · comic-viewer-android 밈 키보드 · k-meme-a"
+      "detail": "GITHUB & DOCS GitHub·문서 공개 저장소는 토큰 없이 읽습니다. 실제 api.github.com 응답만 표시하고, 없는 것을 있는"
     },
     {
-      "name": "실데이터 없음이 화면에 명시됨(모른 채 성공처럼 그리지 않음)",
+      "name": "no GitHub error notice",
       "ok": true,
       "detail": ""
+    },
+    {
+      "name": "AI/ docs listed from the repo",
+      "ok": true,
+      "detail": "docs=6"
+    },
+    {
+      "name": "AI/MASTER.md content is the real file",
+      "ok": true,
+      "detail": "3716 chars"
     },
     {
       "name": "워크플로 1단계: 루트 파일 목록(폴더 우선·이름순)",
@@ -560,12 +570,12 @@
     {
       "name": "수정안 입력 → diff +2 / -1 즉시 갱신(색상 라인·단계 표시)",
       "ok": true,
-      "detail": "{\"stats\": [\"+2\", \"-1\"], \"add\": 2, \"del\": 1, \"stages\": [true, true, true, false], \"commitDisabled\": false, \"branch\": \"feature/update-app-20261215-0504\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
+      "detail": "{\"stats\": [\"+2\", \"-1\"], \"add\": 2, \"del\": 1, \"stages\": [true, true, true, false], \"commitDisabled\": false, \"branch\": \"feature/update-app-20261215-0548\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
     },
     {
       "name": "새 브랜치·커밋 메시지·PR 제목 자동 제안",
       "ok": true,
-      "detail": "{\"branch\": \"feature/update-app-20261215-0504\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
+      "detail": "{\"branch\": \"feature/update-app-20261215-0548\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
     },
     {
       "name": "원본 복원 → '변경 없음' + 커밋 비활성",
@@ -640,7 +650,7 @@
     {
       "name": "파일을 고르면 작업 결과가 수정안(diff)으로 들어가고 브랜치·PR 제목이 작업 기준으로 채워진다",
       "ok": true,
-      "detail": "{\"branch\": \"feature/app-task-20261210-001-20261215-0504\", \"title\": \"[TASK-20261210-001] 렌즈 설계 탭 DBL 슬라이더 마감 — 요구사항 분석\", \"diffRows\": 22}"
+      "detail": "{\"branch\": \"feature/app-task-20261210-001-20261215-0548\", \"title\": \"[TASK-20261210-001] 렌즈 설계 탭 DBL 슬라이더 마감 — 요구사항 분석\", \"diffRows\": 22}"
     },
     {
       "name": "overflow @390 · GitHub 워크플로(파일·에디터·diff)",
@@ -685,7 +695,7 @@
     {
       "name": "v150 · 단계별 피드백 재실행(API): 지시 + 직전 결과를 프롬프트에 넣고 실제 호출로 결과 갱신",
       "ok": true,
-      "detail": "{\"rev\": {\"attempt\": 3, \"at\": \"2026-12-14T20:04:35.057Z\", \"comment\": \"REVISION-COMMENT: 390px에서 카드 간격을 12px로 줄여줘\", \"source\": \"API_REVISION\", \"providerLabel\": \"Google Gemini\", \"model\": \"gemini-2.5-flash\", \"previousLength\": 15, \"length\": 14}, \"after\": \"WAITING\"}"
+      "detail": "{\"rev\": {\"attempt\": 3, \"at\": \"2026-12-14T20:48:54.133Z\", \"comment\": \"REVISION-COMMENT: 390px에서 카드 간격을 12px로 줄여줘\", \"source\": \"API_REVISION\", \"providerLabel\": \"Google Gemini\", \"model\": \"gemini-2.5-flash\", \"previousLength\": 15, \"length\": 14}, \"after\": \"WAITING\"}"
     },
     {
       "name": "v150 · 단계별 피드백 재실행(MANUAL): 수정 카드 복사·붙여넣기로 결과 갱신",
@@ -736,6 +746,173 @@
       "name": "v150 · overflow @360 · 페르소나 QA 4종 + 재현 경로 입력",
       "ok": true,
       "detail": "overflow=0px"
+    },
+    {
+      "name": "v160 · 설정에 PIN 키 번들 카드(PIN·내보내기·1줄·불러오기·전체 초기화) + 릴레이 카드 + 작성자명",
+      "ok": true,
+      "detail": "{\"pins\": 2, \"outBox\": true, \"inBox\": true, \"exportBtn\": true, \"importBtn\": true, \"clearBtn\": true, \"relayCard\": true, \"author\": true}"
+    },
+    {
+      "name": "v160 · worker.js 템플릿에 TEAM_PASSCODE 검사·CORS 헤더·프로바이더 허용 목록이 있다",
+      "ok": true,
+      "detail": "template=3319자"
+    },
+    {
+      "name": "v160 · [전체 키 초기화]가 sessionStorage의 API 키 슬롯을 모두 지운다",
+      "ok": true,
+      "detail": "slots=0"
+    },
+    {
+      "name": "v160 · PIN으로 API 키를 AIOFFICE-KEY:1: 1줄로 내보낸다(형식·길이)",
+      "ok": true,
+      "detail": "434자 · AIOFFICE-KEY:1:R_JemwotdDlSVe4OD-8…"
+    },
+    {
+      "name": "v160 · 번들에는 평문 키가 없고, localStorage·백업 JSON에도 키가 들어가지 않는다",
+      "ok": true,
+      "detail": "{\"slots\": [\"ai_office_key_ai-gemini-api\", \"ai_office_key_ai-groq-api\"]}"
+    },
+    {
+      "name": "v160 · 잘못된 PIN은 거절하고 키를 하나도 저장하지 않는다(가짜 성공 없음)",
+      "ok": true,
+      "detail": "{\"text\": \"✕\\nPIN이 다르거나 1줄 문자열이 손상됐습니다. PIN을 다시 확인하고, 문자열을 처음부터 끝까지 한 번에 붙여넣으세요.\", \"tone\": \"err\", \"slots\": []}"
+    },
+    {
+      "name": "v160 · 올바른 PIN으로 불러오면 키가 sessionStorage에만 복원된다",
+      "ok": true,
+      "detail": "{\"tone\": \"ok\", \"text\": \"✓\\n키 2개를 sessionStorage에 불러왔습니다 (번들 2026.12.15 05:49).\\n키 저장\\nGemini (무료 API)\\nGemini\\n키 저장\\nGroq (무료 API)\\nGroq\"}"
+    },
+    {
+      "name": "v160 · #/dashboard 오늘의 무료 API 상태판: 무료 프로바이더별 연결됨/키 있음/폴백 가능",
+      "ok": true,
+      "detail": "[{\"id\": \"gemini\", \"state\": \"KEYED\", \"label\": \"키 있음 · 확인 전\", \"sub\": \"Gemini\\nGemini (무료 API) · gemini-2.5-flash · 확인 401\\n키 있음 · 확인 전\"}, {\"id\": \"groq\", \"state\": \"KEYED\", \"label\": \"키 있음 · 확인 전\", \"sub\": \"Groq\\nGroq (무료 API) · openai/gpt-oss-120b\\n키 있음 · 확인 전\"}, {\"id\": \"openrouter\", "
+    },
+    {
+      "name": "v160 · 상태판이 429 한도 상태를 '429 제한'으로 보여 준다(마지막 연결 확인 근거)",
+      "ok": true,
+      "detail": "{\"state\": \"LIMITED\", \"label\": \"429 제한\"}"
+    },
+    {
+      "name": "v160 · 대시보드 [팀 키 번들 불러오기] → 1줄·PIN 입력 모달",
+      "ok": true,
+      "detail": "{\"inBox\": true, \"pin\": true, \"importBtn\": true, \"placeholder\": \"AIOFFICE-KEY:1:…\"}"
+    },
+    {
+      "name": "v160 · 단계 결과 아래에 [이름] 노션 양식 복사 버튼이 있다",
+      "ok": true,
+      "detail": "buttons=1"
+    },
+    {
+      "name": "v160 · 노션 양식 복사: 첫 줄 [까바] + 작업·단계 머리말 + 단계 결과 본문",
+      "ok": true,
+      "detail": [
+        "[까바]",
+        "## TASK-20261215-006 · 1단계 요구사항 분석 — 단계 결과",
+        "> AI OFFICE · 까비오피스 · 작성 까바 · 2026.12.15 05:49"
+      ]
+    },
+    {
+      "name": "v160 · 설정의 작성자명이 [이름] 머리말에 반영된다",
+      "ok": true,
+      "detail": {
+        "author": "주민균",
+        "head": "[주민균]"
+      }
+    },
+    {
+      "name": "v160 · 토론 합의안 아래 [까바] 노션 양식 복사 — 합의안 본문이 그대로 들어간다",
+      "ok": true,
+      "detail": {
+        "head": [
+          "[까바]",
+          "## TASK-20261215-006 · 1단계 요구사항 분석 — 토론 합의안 (Gemini (무료 API))"
+        ],
+        "consensus": "V160-GEM-CONSENSUS"
+      }
+    },
+    {
+      "name": "v160 · Worker URL·팀 패스코드가 sessionStorage에 저장되고 릴레이 사용 표시가 켜진다",
+      "ok": true,
+      "detail": "{\"url\": \"https://relay.v160.workers.dev\", \"badge\": \"사용 중 · relay.v160.workers.dev\"}"
+    },
+    {
+      "name": "v160 · [릴레이 확인]이 워커에 GET으로 확인하고, [템플릿 복사]가 worker.js를 클립보드에 넣는다",
+      "ok": true,
+      "detail": {
+        "tone": "ok",
+        "ping": [
+          "GET"
+        ],
+        "clip": 3319
+      }
+    },
+    {
+      "name": "v160 · 릴레이 미설정이면 기존처럼 프로바이더로 직접 호출한다",
+      "ok": true,
+      "detail": {
+        "direct": 1,
+        "result": "V160-DIRECT-OK"
+      }
+    },
+    {
+      "name": "v160 · CORS로 막힌 NVIDIA NIM을 인식하되, 릴레이가 없으면 API로 실행하지 않는다(깨지는 호출 버튼 없음)",
+      "ok": true,
+      "detail": "{\"id\": \"ai-nvidia-nim\", \"api\": false, \"prov\": \"nvidia\", \"relayOnly\": true}"
+    },
+    {
+      "name": "v160 · 릴레이를 저장하면 CORS 제한 멤버가 API 멤버로 켜진다([연결 테스트]·[API 실행])",
+      "ok": true,
+      "detail": "{\"api\": true, \"card\": \"NN\\nNVIDIA NIM\\nUNKNOWN\\nAPI\\nNVIDIA · API\\n릴레이 API\\n직접 추가\\nPLANNER\\nProvider\\nNVIDIA\\nMod\"}"
+    },
+    {
+      "name": "v160 · 릴레이 설정 시 CORS 제한 API(NVIDIA NIM)가 Worker를 거쳐 실행된다(직접 호출 0)",
+      "ok": true,
+      "detail": "{\"result\": \"V160-RELAY-NVIDIA\", \"direct\": 0, \"target\": \"https://integrate.api.nvidia.com/v1/chat/completions\"}"
+    },
+    {
+      "name": "v160 · 릴레이 설정 시 일반 프로바이더도 Worker 경유로 호출되고 키는 엔벨로프 헤더로만 간다",
+      "ok": true,
+      "detail": "{\"result\": \"V160-RELAY-GEMINI\", \"calls\": 2, \"target\": \"https://generativelanguage.googleapis.com/v1beta/models/gemi\"}"
+    },
+    {
+      "name": "v160 · overflow @390 · dashboard (키 번들·상태판·릴레이)",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "v160 · overflow @390 · settings (키 번들·상태판·릴레이)",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "v160 · overflow @390 · team (키 번들·상태판·릴레이)",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "v160 · overflow @390 · 작업 상세 (노션 양식 버튼 포함)",
+      "ok": true,
+      "detail": "overflow=0px notions=1"
+    },
+    {
+      "name": "v160 · overflow @360 · dashboard (키 번들·상태판·릴레이)",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "v160 · overflow @360 · settings (키 번들·상태판·릴레이)",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "v160 · overflow @360 · team (키 번들·상태판·릴레이)",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "v160 · overflow @360 · 작업 상세 (노션 양식 버튼 포함)",
+      "ok": true,
+      "detail": "overflow=0px notions=1"
     },
     {
       "name": "overflow @390 · dashboard",
@@ -833,19 +1010,19 @@
       "detail": "overflow=0px"
     },
     {
-      "name": "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.5.0이다",
+      "name": "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.6.0이다",
       "ok": true,
-      "detail": "{\"html\": [\"1.5.0\", \"1.5.0\"], \"versions\": [\"1.5.0\"]}"
+      "detail": "{\"html\": [\"1.6.0\", \"1.6.0\"], \"versions\": [\"1.6.0\"]}"
     },
     {
       "name": "localStorage holds no token-like secret",
       "ok": true,
-      "detail": "169592 chars"
+      "detail": "200151 chars"
     },
     {
       "name": "sessionStorage only holds optional key slots (empty here)",
       "ok": true,
-      "detail": "ai_office_key_ai-groq-gpt-oss,ai_office_key_ai-cohere-command-a-trial,ai_office_key_ai-gemini,ai_office_key_ai-groq-api,ai_office_key_ai-gemini-api"
+      "detail": "ai_office_key_ai-groq-api,ai_office_key_ai-nvidia-nim,ai_office_relay_url,ai_office_key_ai-gemini-api,ai_office_relay_pass"
     },
     {
       "name": "0 console errors (GitHub 403 · 의도한 API 키 오류 리소스 로그 제외)",

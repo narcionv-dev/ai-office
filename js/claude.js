@@ -12,7 +12,12 @@
  * `anthropic-dangerous-direct-browser-access: true` header for CORS. That header
  * means the key is present in the browser tab; AI OFFICE therefore keeps it in
  * sessionStorage only (gone when the tab closes).
+ *
+ * v1.6.0 — 설정에 Cloudflare Workers 릴레이가 있으면 같은 요청을 릴레이로 보낸다
+ * (방화벽·프록시 환경에서 브라우저 직접 호출이 막힐 때). 없으면 기존 직접 호출.
  */
+
+import { relayConfigured, relayFetch } from './relay.js?v=1.6.0';
 
 export const ANTHROPIC_ENDPOINT = 'https://api.anthropic.com/v1/messages';
 export const ANTHROPIC_VERSION = '2023-06-01';
@@ -206,20 +211,28 @@ export async function callClaude({
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), Math.max(1000, timeoutMs)) : null;
   const started = Date.now();
+  const requestHeaders = {
+    'content-type': 'application/json',
+    'x-api-key': key,
+    'anthropic-version': ANTHROPIC_VERSION,
+    'anthropic-dangerous-direct-browser-access': 'true',
+  };
 
   let res;
   try {
-    res = await fetch(ANTHROPIC_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-api-key': key,
-        'anthropic-version': ANTHROPIC_VERSION,
-        'anthropic-dangerous-direct-browser-access': 'true',
-      },
-      body: JSON.stringify(payload),
-      signal: controller ? controller.signal : undefined,
-    });
+    res = relayConfigured()
+      ? await relayFetch({
+          target: ANTHROPIC_ENDPOINT,
+          headers: requestHeaders,
+          body: JSON.stringify(payload),
+          signal: controller ? controller.signal : undefined,
+        })
+      : await fetch(ANTHROPIC_ENDPOINT, {
+          method: 'POST',
+          headers: requestHeaders,
+          body: JSON.stringify(payload),
+          signal: controller ? controller.signal : undefined,
+        });
   } catch (err) {
     if (timer) clearTimeout(timer);
     if (err && err.name === 'AbortError') {
@@ -227,6 +240,9 @@ export async function callClaude({
         code: 'TIMEOUT',
         retryable: true,
       });
+    }
+    if (err && err.relay) {
+      throw new ClaudeError(err.message, { code: 'RELAY_NETWORK', retryable: true });
     }
     throw new ClaudeError(
       '네트워크 오류 — api.anthropic.com에 연결하지 못했습니다. 인터넷 연결·방화벽·광고 차단 확장을 확인하세요.',

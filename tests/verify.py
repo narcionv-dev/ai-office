@@ -30,6 +30,7 @@ WORKSPACE = APP_DIR.parent.parent
 SHOTS = WORKSPACE / "downloads"
 WF_SHOTS = WORKSPACE / "work" / "ai-office-shots"
 FREE_SHOTS = WORKSPACE / "work" / "ai-office-free-api-shots"
+V150_SHOTS = WORKSPACE / "work" / "ai-office-v150-shots"
 
 results = []
 
@@ -283,7 +284,7 @@ def run(headed=False):
             page.goto(f"{base}/#/dashboard", wait_until="load")
             page.wait_for_selector(".hero h1", timeout=15000)
             version = page.evaluate("() => window.AIOffice && window.AIOffice.version")
-            check("app boots and modules load", version == "1.4.0", f"window.AIOffice.version={version}")
+            check("app boots and modules load", version == "1.5.0", f"window.AIOffice.version={version}")
             asset_v = page.evaluate(
                 "() => { const s = document.querySelector('script[type=module]'); return s ? (s.getAttribute('src') || '').split('v=')[1] || '1' : '1'; }"
             )
@@ -596,7 +597,7 @@ def run(headed=False):
             page.wait_for_selector(".check-row", timeout=8000)
             page.select_option('[data-change="qa-task"]', task_id)
             page.wait_for_timeout(400)
-            rows = page.locator(".check-row").count()
+            rows = page.locator(".check-row:not(.persona-row)").count()
             check("QA view renders 15 checklist items", rows == 15, f"rows={rows}")
             page.locator('[data-action="qa-set"][data-status="PASS"]').first.click()
             page.wait_for_timeout(200)
@@ -2164,6 +2165,544 @@ def run(headed=False):
             )
             wf_shot(mwpage, "ai-office-workflow-mobile.png")
 
+            # ── 9e. v1.5.0 — 병렬/토론 모드 · 단계 재실행 · 메모리 승격 · 페르소나 QA ──
+            V150_SHOTS.mkdir(parents=True, exist_ok=True)
+
+            def v150_shot(pg, name):
+                try:
+                    pg.wait_for_function("() => document.querySelectorAll('.toast').length === 0", timeout=6000)
+                except Exception:
+                    pass
+                pg.evaluate("() => window.scrollTo(0, 0)")
+                pg.wait_for_timeout(320)
+                pg.screenshot(path=str(V150_SHOTS / name))
+
+            def v150_el_shot(pg, selector, name):
+                """Element capture without the sticky header covering the panel."""
+                try:
+                    pg.evaluate(
+                        """() => {
+                            const t = document.querySelector('.topbar');
+                            if (t) t.style.setProperty('position', 'static', 'important');
+                            const tr = document.getElementById('toast-root');
+                            if (tr) tr.style.setProperty('display', 'none', 'important');
+                            window.scrollTo(0, 0);
+                        }"""
+                    )
+                    pg.wait_for_timeout(150)
+                    pg.locator(selector).first.screenshot(path=str(V150_SHOTS / name))
+                except Exception:
+                    pass
+
+            page.goto(f"{base}/#/command")
+            page.wait_for_selector("#command-input", timeout=8000)
+            page.fill("#command-input", "까비오피스 렌즈 비교 화면 병렬·토론 실행 검증")
+            page.click('[data-action="plan-task"]')
+            page.wait_for_selector("text=생성된 작업 계획", timeout=8000)
+            page.click('[data-action="start-task"]')
+            page.wait_for_selector(".pipeline .step", timeout=8000)
+            v150_task = page.evaluate("() => { const m = location.hash.match(/tasks\\/([^\\/?]+)/); return m ? m[1] : ''; }")
+            gid, qid = api_ids["gemini-api"], api_ids["groq-api"]
+            page.wait_for_selector('[data-change="step-assignee"]', timeout=8000)
+            page.select_option('[data-change="step-assignee"]', gid)
+            page.wait_for_timeout(350)
+            page.evaluate(
+                "(a) => { sessionStorage.setItem('ai_office_key_' + a[0], a[1]); sessionStorage.setItem('ai_office_key_' + a[2], a[3]); }",
+                [gid, "v150-gemini-key", qid, "v150-groq-key"],
+            )
+            page.reload(wait_until="load")
+            page.wait_for_selector("#parallel-panel", timeout=12000)
+            page.wait_for_timeout(250)
+            # pin step 1 (the panel follows the selected step, and the pipeline
+            # pointer moves to step 2 after the first result is applied)
+            page.locator('[data-action="select-step"]').first.click()
+            page.wait_for_timeout(250)
+
+            # keep exactly two members selected so the number of calls is deterministic
+            for mid in page.evaluate("() => Array.from(document.querySelectorAll('[data-par-member]:checked')).map((e) => e.dataset.member)"):
+                if mid not in (gid, qid):
+                    page.click(f'[data-par-member][data-member="{mid}"]')
+                    page.wait_for_timeout(120)
+            for mid in (gid, qid):
+                box = page.locator(f'[data-par-member][data-member="{mid}"]')
+                if not box.is_checked():
+                    box.check()
+                    page.wait_for_timeout(150)
+
+            panel_text = page.locator("#parallel-panel").inner_text()
+            par_default = page.evaluate(
+                """(ids) => ids.map((id) => { const el = document.querySelector(`[data-par-member][data-member="${id}"]`);
+                    const noKey = Array.from(document.querySelectorAll('[data-par-member]:disabled')).length;
+                    return el ? {checked: el.checked, disabled: el.disabled, noKeyDisabled: noKey} : null; })""",
+                [gid, qid],
+            )
+            check(
+                "v150 · 병렬 모드 UI: [병렬 실행]·[토론 실행]·[모의 미리보기] + 멤버 선택 + 동시 호출 안내",
+                page.locator('[data-action="par-mode"]').count() == 2
+                and page.locator('[data-action="par-run"]').count() == 2
+                and page.locator('[data-action="par-demo"]').count() == 1
+                and page.locator('[data-par-member]').count() >= 2
+                and "병렬 모드" in panel_text
+                and "토론 모드" in panel_text
+                and "동시" in panel_text
+                and all(r["checked"] and not r["disabled"] for r in par_default),
+                json.dumps(par_default, ensure_ascii=False)[:200],
+            )
+
+            # demo (no network): previewable, clearly not a real answer, not applyable
+            gem_texts, groq_texts = [], []
+            gem_bodies, groq_bodies = [], []
+
+            def gem_stub(route):
+                gem_bodies.append(route.request.post_data or "")
+                text = gem_texts.pop(0) if gem_texts else "EXTRA-CALL-GEMINI"
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps(
+                        {
+                            "candidates": [{"content": {"parts": [{"text": text}]}, "finishReason": "STOP"}],
+                            "usageMetadata": {"promptTokenCount": 9, "candidatesTokenCount": 4},
+                        }
+                    ),
+                )
+
+            def groq_stub(route):
+                groq_bodies.append(route.request.post_data or "")
+                text = groq_texts.pop(0) if groq_texts else "EXTRA-CALL-GROQ"
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps(
+                        {
+                            "model": "openai/gpt-oss-120b",
+                            "choices": [{"message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
+                            "usage": {"prompt_tokens": 9, "completion_tokens": 4},
+                        }
+                    ),
+                )
+
+            page.route("https://generativelanguage.googleapis.com/**", gem_stub)
+            page.route("https://api.groq.com/**", groq_stub)
+            page.click('[data-action="par-demo"]')
+            page.wait_for_selector("#parallel-panel .par-grid", timeout=10000)
+            page.wait_for_timeout(250)
+            demo_state = page.evaluate(
+                """(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id); const p = t.steps[0].parallel;
+                    return { demo: p.demo, cols: document.querySelectorAll('#parallel-panel .par-col').length,
+                             applyButtons: document.querySelectorAll('[data-action="par-apply"]').length,
+                             text: document.querySelector('#parallel-panel').innerText,
+                             ajax: 0 }; }""",
+                v150_task,
+            )
+            check(
+                "v150 · 모의 미리보기: 멤버별 결과를 나란히 보여 주고 '실제 API 호출 아님' 표시 · 단계 결과 저장 버튼 없음",
+                demo_state["demo"] is True
+                and demo_state["cols"] == 2
+                and demo_state["applyButtons"] == 0
+                and "실제 API" in demo_state["text"]
+                and "모의" in demo_state["text"]
+                and not gem_bodies
+                and not groq_bodies,
+                f"cols={demo_state['cols']}, apply={demo_state['applyButtons']}, apiCalls={len(gem_bodies) + len(groq_bodies)}",
+            )
+            v150_shot(page, "ai-office-v150-parallel-demo-1440.png")
+
+            # real parallel run — two providers, one identical card, side by side
+            gem_texts[:] = ["PAR-GEMINI-ANSWER"]
+            groq_texts[:] = ["PAR-GROQ-ANSWER"]
+            del gem_bodies[:]
+            del groq_bodies[:]
+            page.click('[data-action="par-run"][data-mode="PARALLEL"]')
+            page.wait_for_function(
+                """(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id);
+                    const p = t && t.steps[0].parallel; return !!(p && !p.demo && p.mode === 'PARALLEL' && p.results && p.results.length === 2); }""",
+                arg=v150_task,
+                timeout=40000,
+            )
+            page.wait_for_timeout(350)
+            par_state = page.evaluate(
+                """(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id); const p = t.steps[0].parallel;
+                    return { mode: p.mode, demo: p.demo, results: p.results.map((r) => ({ name: r.name, status: r.status, text: r.text })),
+                             cols: document.querySelectorAll('#parallel-panel .par-col').length,
+                             apply: document.querySelectorAll('[data-action="par-apply"]').length,
+                             panel: document.querySelector('#parallel-panel').innerText }; }""",
+                v150_task,
+            )
+            try:
+                gem_card = json.loads(gem_bodies[0])["contents"][0]["parts"][0]["text"]
+                groq_card = json.loads(groq_bodies[0])["messages"][-1]["content"]
+            except Exception:
+                gem_card, groq_card = "", ""
+            check(
+                "v150 · 병렬 실행: 두 무료 API에 같은 작업 카드를 동시에 보내고 결과를 나란히 표시",
+                len(gem_bodies) == 1
+                and len(groq_bodies) == 1
+                and gem_card == groq_card
+                and "AI OFFICE · TASK CARD" in gem_card
+                and par_state["mode"] == "PARALLEL"
+                and par_state["cols"] == 2
+                and par_state["apply"] == 2
+                and "PAR-GEMINI-ANSWER" in par_state["panel"]
+                and "PAR-GROQ-ANSWER" in par_state["panel"]
+                and [r["status"] for r in par_state["results"]] == ["OK", "OK"],
+                json.dumps({"calls": [len(gem_bodies), len(groq_bodies)], "same": gem_card == groq_card, "cols": par_state["cols"]}, ensure_ascii=False),
+            )
+            page.click(f'[data-action="par-apply"][data-member="{gid}"]')
+            page.wait_for_timeout(500)
+            v150_el_shot(page, "#parallel-panel", "ai-office-v150-parallel-panel-1440.png")
+            applied = page.evaluate(
+                """(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id);
+                    return { result: t.steps[0].result, status: t.steps[0].status, next: t.steps[1].status }; }""",
+                v150_task,
+            )
+            check(
+                "v150 · 병렬 결과 채택: 선택한 답변이 단계 결과가 되고 다음 단계가 READY",
+                applied["result"] == "PAR-GEMINI-ANSWER" and applied["status"] == "COMPLETED" and applied["next"] == "READY",
+                json.dumps(applied, ensure_ascii=False),
+            )
+
+            # debate: round 1 → round 2 critiques → round 3 consensus
+            page.locator('[data-action="select-step"]').first.click()
+            page.wait_for_timeout(300)
+            gem_texts[:] = ["D-GEM-ANSWER", "D-GEM-CRITIQUE", "D-GEM-CONSENSUS"]
+            groq_texts[:] = ["D-GROQ-ANSWER", "D-GROQ-CRITIQUE"]
+            del gem_bodies[:]
+            del groq_bodies[:]
+            page.click('[data-action="par-run"][data-mode="DEBATE"]')
+            page.wait_for_function(
+                """(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id);
+                    const p = t && t.steps[0].parallel; return !!(p && p.mode === 'DEBATE' && p.rounds && p.rounds.length === 3); }""",
+                arg=v150_task,
+                timeout=60000,
+            )
+            page.wait_for_timeout(350)
+            debate = page.evaluate(
+                """(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id); const p = t.steps[0].parallel;
+                    return { kinds: p.rounds.map((r) => r.kind), sizes: p.rounds.map((r) => r.entries.length),
+                             consensus: p.consensus ? { name: p.consensus.name, text: p.consensus.text, memberId: p.consensus.memberId } : null,
+                             failed: p.consensusFailed, docs: Array.from(document.querySelectorAll('#parallel-panel .par-round-head')).map((e) => e.innerText) }; }""",
+                v150_task,
+            )
+            critique_prompt = gem_bodies[1] if len(gem_bodies) > 1 else ""
+            consensus_prompt = gem_bodies[2] if len(gem_bodies) > 2 else ""
+            try:
+                critique_body = json.loads(critique_prompt)["contents"][0]["parts"][0]["text"]
+                consensus_body = json.loads(consensus_prompt)["contents"][0]["parts"][0]["text"]
+            except Exception:
+                critique_body, consensus_body = "", ""
+            check(
+                "v150 · 토론 모드: 1차 답변 → 상호 비평 → 최종 합의안 3라운드가 순서대로 실행",
+                debate["kinds"] == ["ANSWER", "CRITIQUE", "CONSENSUS"]
+                and debate["sizes"] == [2, 2, 1]
+                and len(gem_bodies) == 3
+                and len(groq_bodies) == 2
+                and "D-GROQ-ANSWER" in critique_body
+                and "상호 비평" in critique_body
+                and "D-GEM-ANSWER" in consensus_body
+                and "D-GROQ-ANSWER" in consensus_body
+                and "D-GROQ-CRITIQUE" in consensus_body
+                and any("라운드 1" in d for d in debate["docs"])
+                and any("라운드 2" in d for d in debate["docs"])
+                and any("라운드 3" in d for d in debate["docs"]),
+                json.dumps({"kinds": debate["kinds"], "sizes": debate["sizes"], "gem": len(gem_bodies), "groq": len(groq_bodies)}, ensure_ascii=False),
+            )
+            check(
+                "v150 · 토론 합의안 1개를 남기고, 실패·미합의는 그대로 표시",
+                debate["consensus"] is not None
+                and debate["consensus"]["text"] == "D-GEM-CONSENSUS"
+                and debate["consensus"]["memberId"] == gid
+                and not debate["failed"],
+                json.dumps(debate["consensus"], ensure_ascii=False)[:200],
+            )
+            v150_shot(page, "ai-office-v150-debate-1440.png")
+            v150_el_shot(page, "#parallel-panel", "ai-office-v150-debate-panel-1440.png")
+            page.click('[data-action="par-apply"][data-consensus="1"]')
+            page.wait_for_timeout(500)
+            cons_applied = page.evaluate(
+                """(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id); const s = t.steps[0];
+                    return { result: s.result, revs: s.revisions.length, lastSource: (s.revisions[s.revisions.length - 1] || {}).source, next: t.steps[1].status, status: s.status }; }""",
+                v150_task,
+            )
+            check(
+                "v150 · 합의안 채택: 이미 결과가 있는 단계는 결과만 갱신(다음 단계 순서 유지)",
+                cons_applied["result"] == "D-GEM-CONSENSUS"
+                and cons_applied["revs"] == 2
+                and cons_applied["lastSource"] == "DEBATE"
+                and cons_applied["next"] == "READY"
+                and cons_applied["status"] == "COMPLETED",
+                json.dumps(cons_applied, ensure_ascii=False),
+            )
+
+            # step feedback re-run — API member with a key: real call with the comment in the prompt
+            gem_texts[:] = ["REV-API-ANSWER"]
+            del gem_bodies[:]
+            del groq_bodies[:]
+            rev_comment = "REVISION-COMMENT: 390px에서 카드 간격을 12px로 줄여줘"
+            page.fill("#rev-input", rev_comment)
+            page.click('[data-action="rev-run"]')
+            page.wait_for_function(
+                """(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id);
+                    return t.steps[0].revisions && t.steps[0].revisions.length >= 3
+                      && t.steps[0].revisions[t.steps[0].revisions.length - 1].source === 'API_REVISION'; }""",
+                arg=v150_task,
+                timeout=40000,
+            )
+            page.wait_for_timeout(300)
+            rev_state = page.evaluate(
+                """(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id); const s = t.steps[0];
+                    const last = s.revisions[s.revisions.length - 1];
+                    return { result: s.result, status: s.status, rev: last, next: t.steps[1].status, after: t.steps[2].status,
+                             ui: document.querySelector('#parallel-panel') ? 'ok' : '', hist: document.querySelectorAll('.rev-item').length }; }""",
+                v150_task,
+            )
+            try:
+                rev_body = json.loads(gem_bodies[0])["contents"][0]["parts"][0]["text"]
+            except Exception:
+                rev_body = ""
+            check(
+                "v150 · 단계별 피드백 재실행(API): 지시 + 직전 결과를 프롬프트에 넣고 실제 호출로 결과 갱신",
+                len(gem_bodies) == 1
+                and rev_comment in rev_body
+                and "REVISION REQUEST" in rev_body
+                and "D-GEM-CONSENSUS" in rev_body
+                and rev_state["result"] == "REV-API-ANSWER"
+                and rev_state["rev"]["comment"] == rev_comment
+                and rev_state["rev"]["source"] == "API_REVISION"
+                and rev_state["next"] == "READY"
+                and rev_state["after"] == "WAITING"
+                and rev_state["hist"] >= 1,
+                json.dumps({"rev": rev_state["rev"], "after": rev_state["after"]}, ensure_ascii=False)[:260],
+            )
+            v150_shot(page, "ai-office-v150-revision-1440.png")
+            v150_el_shot(page, "#rev-block", "ai-office-v150-revision-block-1440.png")
+
+            # step feedback re-run — MANUAL AI: revised card + paste box
+            page.locator('[data-action="select-step"]').nth(1).click()
+            page.wait_for_timeout(300)
+            manual_comment = "MANUAL-REV-COMMENT: 표를 두 줄로 나눠줘"
+            page.fill("#rev-input", manual_comment)
+            page.click('[data-action="rev-run"]')
+            page.wait_for_selector("#rev-paste", timeout=10000)
+            modal_card = page.locator(".modal .prompt-box pre").first.inner_text()
+            page.fill("#rev-paste", "MANUAL-REVISED-RESULT")
+            page.click('[data-action="rev-save"]')
+            page.wait_for_timeout(500)
+            manual_rev = page.evaluate(
+                """(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id); const s = t.steps[1];
+                    const last = s.revisions[s.revisions.length - 1]; return { result: s.result, source: last && last.source, comment: last && last.comment, status: s.status }; }""",
+                v150_task,
+            )
+            check(
+                "v150 · 단계별 피드백 재실행(MANUAL): 수정 카드 복사·붙여넣기로 결과 갱신",
+                "REVISION REQUEST" in modal_card
+                and manual_comment in modal_card
+                and manual_rev["result"] == "MANUAL-REVISED-RESULT"
+                and manual_rev["source"] == "MANUAL_REVISION"
+                and manual_rev["comment"] == manual_comment
+                and manual_rev["status"] == "COMPLETED",
+                json.dumps(manual_rev, ensure_ascii=False)[:220],
+            )
+
+            # project memory promotion — one click from the step, prefilled, deduped
+            page.locator('[data-action="select-step"]').first.click()
+            page.wait_for_timeout(300)
+            page.click('[data-action="promote-memory"]')
+            page.wait_for_selector("#mem-text", timeout=8000)
+            mem_prefill = page.input_value("#mem-text")
+            mem_kind = page.input_value("#mem-kind")
+            page.fill("#mem-text", "V150-RULE: 390px에서는 카드 간격을 12px로 유지한다")
+            page.click('[data-action="do-promote-memory"]')
+            page.wait_for_timeout(450)
+            rules_1 = page.evaluate("() => window.AIOffice.getState().projects.find((p) => p.id === 'kkabi-office').memory.rules")
+            page.click('[data-action="promote-memory"]')
+            page.wait_for_selector("#mem-text", timeout=8000)
+            page.fill("#mem-text", "V150-RULE: 390px에서는 카드 간격을 12px로 유지한다")
+            page.click('[data-action="do-promote-memory"]')
+            page.wait_for_timeout(450)
+            rules_2 = page.evaluate("() => window.AIOffice.getState().projects.find((p) => p.id === 'kkabi-office').memory.rules")
+            dup_toast = page.evaluate("() => Array.from(document.querySelectorAll('.toast')).map((t) => t.innerText).join(' | ')")
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(250)
+            # doNot path
+            page.click('[data-action="promote-memory"]')
+            page.wait_for_selector("#mem-kind", timeout=8000)
+            page.select_option("#mem-kind", "doNot")
+            page.fill("#mem-text", "V150-DONOT: 확인되지 않은 렌즈 가격을 임의로 만들지 않는다")
+            page.click('[data-action="do-promote-memory"]')
+            page.wait_for_timeout(450)
+            mem_after = page.evaluate(
+                """() => { const p = window.AIOffice.getState().projects.find((x) => x.id === 'kkabi-office');
+                    return { rules: p.memory.rules, doNot: p.memory.doNot, acts: window.AIOffice.getState().activity.filter((a) => a.type === 'MEMORY_PROMOTED').length }; }"""
+            )
+            card_with_memory = page.evaluate("(id) => window.AIOffice.card(id, 1)", v150_task)
+            check(
+                "v150 · 프로젝트 메모리 1클릭 승격: 수정 지시에서 미리 채우고 rules/doNot에 저장 · 중복은 추가하지 않음 · 카드에 즉시 반영",
+                rev_comment in mem_prefill
+                and mem_kind == "rules"
+                and "V150-RULE: 390px에서는 카드 간격을 12px로 유지한다" in rules_1
+                and rules_2.count("V150-RULE: 390px에서는 카드 간격을 12px로 유지한다") == 1
+                and "이미 같은 내용" in dup_toast
+                and "V150-DONOT: 확인되지 않은 렌즈 가격을 임의로 만들지 않는다" in mem_after["doNot"]
+                and mem_after["acts"] >= 2
+                and "PROJECT MEMORY" in card_with_memory
+                and "V150-DONOT: 확인되지 않은 렌즈 가격을 임의로 만들지 않는다" in card_with_memory,
+                json.dumps({"prefill": mem_prefill[:60], "rules": len(rules_2), "doNot": len(mem_after["doNot"]), "toast": dup_toast[:80], "cardDoNot": "V150-DONOT" in card_with_memory}, ensure_ascii=False)[:320],
+            )
+
+            # persona QA 4종 + Steps to Reproduce → Create Fix Task
+            page.goto(f"{base}/#/qa")
+            page.wait_for_selector("#qa-personas", timeout=10000)
+            page.select_option('[data-change="qa-task"]', v150_task)
+            page.wait_for_timeout(450)
+            persona_keys = page.evaluate("() => Array.from(document.querySelectorAll('.persona-row')).map((e) => e.dataset.persona)")
+            persona_text = page.locator("#qa-personas").inner_text()
+            check(
+                "v150 · 모바일 페르소나 4종이 #/qa에 있다 (큰 글자 200%·360px·다크모드·첫 방문)",
+                persona_keys == ["large_text", "small_360", "dark", "first_visit"]
+                and "큰 글자 200%" in persona_text
+                and "360px" in persona_text
+                and "다크모드" in persona_text
+                and "첫 방문" in persona_text
+                and page.locator('[data-action="qa-persona"]').count() == 16,
+                json.dumps(persona_keys, ensure_ascii=False),
+            )
+            page.click('[data-action="qa-persona"][data-key="large_text"][data-status="PASS"]')
+            page.wait_for_timeout(150)
+            page.click('[data-action="qa-persona"][data-key="small_360"][data-status="FAIL"]')
+            page.wait_for_timeout(150)
+            page.click('[data-action="qa-persona"][data-key="dark"][data-status="WARNING"]')
+            page.wait_for_timeout(150)
+            page.click('[data-action="qa-persona"][data-key="first_visit"][data-status="N/A"]')
+            page.wait_for_timeout(200)
+            page.fill('[data-input="qa-persona-note"][data-key="small_360"]', "버튼 두 개가 한 줄에서 잘림")
+            page.wait_for_timeout(300)
+            page.reload(wait_until="load")
+            page.wait_for_selector("#qa-personas", timeout=10000)
+            page.select_option('[data-change="qa-task"]', v150_task)
+            page.wait_for_timeout(400)
+            persona_state = page.evaluate(
+                """(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id);
+                    return { rows: t.qa.personas.map((p) => ({ k: p.key, s: p.status, n: p.note })),
+                             checklist: t.qa.checklist.length }; }""",
+                v150_task,
+            )
+            check(
+                "v150 · 페르소나 판정·메모가 작업에 저장되고 새로고침 뒤에도 남음(15항목 체크리스트 유지)",
+                [r["s"] for r in persona_state["rows"]] == ["PASS", "FAIL", "WARNING", "N/A"]
+                and persona_state["rows"][1]["n"] == "버튼 두 개가 한 줄에서 잘림"
+                and persona_state["checklist"] == 15,
+                json.dumps(persona_state["rows"], ensure_ascii=False)[:240],
+            )
+            v150_shot(page, "ai-office-v150-qa-persona-1440.png")
+            v150_el_shot(page, "#qa-personas", "ai-office-v150-qa-personas-1440.png")
+
+            repro_text = "1) #/qa에서 작업 선택\n2) 360px로 줄이기\n3) 하단 버튼이 잘리는 것을 확인"
+            page.fill("#iss-problem", "v150 · 360px에서 버튼 잘림")
+            page.fill("#iss-steps", repro_text)
+            page.fill("#iss-file", "styles.css")
+            page.fill("#iss-fix", "버튼 폭 100% + flex-wrap")
+            page.select_option("#iss-severity", "HIGH")
+            page.click('[data-action="add-issue"]')
+            page.wait_for_timeout(400)
+            issue_state = page.evaluate(
+                """(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id); const i = t.qa.issues[t.qa.issues.length - 1];
+                    return { problem: i.problem, steps: i.steps, severity: i.severity, count: t.qa.issues.length }; }""",
+                v150_task,
+            )
+            check(
+                "v150 · 이슈 로거에 재현 경로(Steps to Reproduce) 입력이 저장되고 화면에 보인다",
+                issue_state["steps"] == repro_text
+                and issue_state["count"] == 1
+                and "재현 경로" in page.locator("#view").inner_text()
+                and "#/qa에서 작업 선택" in page.locator("#view").inner_text(),
+                json.dumps(issue_state, ensure_ascii=False)[:200],
+            )
+            v150_shot(page, "ai-office-v150-qa-issue-steps-1440.png")
+            v150_el_shot(page, 'div.card:has(#iss-steps)', "ai-office-v150-qa-issue-form-card-1440.png")
+            page.locator("[data-issue-check]").first.check()
+            page.click('[data-action="create-fix"]')
+            page.wait_for_timeout(700)
+            fix_v150 = page.evaluate(
+                """(id) => { const st = window.AIOffice.getState(); const t = st.tasks.find((x) => x.parentTaskId === id);
+                    if (!t) return null;
+                    return { id: t.id, goal: t.goal, reqs: t.requirements, focus: t.steps[0].focus, digest: t.issueDigest,
+                             repro: t.reproSteps, tests: t.testCriteria, steps: t.steps.length, card: window.AIOffice.card(t.id, 1) }; }""",
+                v150_task,
+            )
+            check(
+                "v150 · Create Fix Task: 재현 경로와 테스트 기준이 작업 설명·단계·카드로 넘어간다",
+                bool(fix_v150)
+                and fix_v150["steps"] == 4
+                and any("재현 경로" in r for r in fix_v150["reqs"])
+                and any("테스트 기준" in r for r in fix_v150["reqs"])
+                and "재현 경로" in fix_v150["focus"]
+                and "#/qa에서 작업 선택" in fix_v150["digest"]
+                and "#/qa에서 작업 선택" in (fix_v150["repro"] or "")
+                and "#/qa에서 작업 선택" in fix_v150["card"]
+                and "테스트 기준" in fix_v150["card"],
+                json.dumps(
+                    {
+                        "id": (fix_v150 or {}).get("id"),
+                        "steps": (fix_v150 or {}).get("steps"),
+                        "reqRepro": any("재현 경로" in r for r in (fix_v150 or {}).get("reqs", [])),
+                        "reqTest": any("테스트 기준" in r for r in (fix_v150 or {}).get("reqs", [])),
+                        "focus": (fix_v150 or {}).get("focus", "")[:40],
+                        "digest": "#/qa에서 작업 선택" in (fix_v150 or {}).get("digest", ""),
+                        "repro": "#/qa에서 작업 선택" in ((fix_v150 or {}).get("repro") or ""),
+                        "cardRepro": "#/qa에서 작업 선택" in (fix_v150 or {}).get("card", ""),
+                        "cardTest": "테스트 기준" in (fix_v150 or {}).get("card", ""),
+                        "cardLen": len((fix_v150 or {}).get("card", "")),
+                    },
+                    ensure_ascii=False,
+                )[:400],
+            )
+
+            # 390 / 360 overflow with the new panels on screen
+            v150_state = page.evaluate("() => localStorage.getItem('ai_office_state_v1') || ''")
+            for vw, vh in ((390, 844), (360, 640)):
+                vctx = browser.new_context(
+                    viewport={"width": vw, "height": vh},
+                    device_scale_factor=2,
+                    is_mobile=True,
+                    has_touch=True,
+                    locale="ko-KR",
+                )
+                vpage = vctx.new_page()
+                vpage.on("pageerror", lambda e: page_errors.append("[v150-mobile] " + str(e)))
+                vpage.goto(f"{base}/#/dashboard", wait_until="load")
+                vpage.evaluate("s => { try { localStorage.setItem('ai_office_state_v1', s); } catch (e) {} }", v150_state)
+                vpage.goto(f"{base}/index.html#/tasks/{v150_task}", wait_until="load")
+                vpage.wait_for_selector("#parallel-panel", timeout=12000)
+                vpage.locator('[data-action="select-step"]').first.click()
+                vpage.wait_for_timeout(450)
+                ov = vpage.evaluate(OVERFLOW_JS)
+                cols = vpage.locator("#parallel-panel .par-col").count()
+                v150_el_shot(vpage, "#parallel-panel", f"ai-office-v150-panel-{vw}.png")
+                check(
+                    f"v150 · overflow @{vw} · 병렬·토론 결과 + 재실행 폼",
+                    ov["overflow"] <= 0 and cols >= 1,
+                    f"overflow={ov['overflow']}px cols={cols}" + (f" offenders={ov['offenders']}" if ov["overflow"] > 0 else ""),
+                )
+                vpage.goto(f"{base}/index.html#/qa", wait_until="load")
+                vpage.wait_for_selector("#qa-personas", timeout=12000)
+                if vw == 390:
+                    v150_shot(vpage, f"ai-office-v150-qa-persona-{vw}.png")
+                vpage.select_option('[data-change="qa-task"]', v150_task)
+                vpage.wait_for_timeout(400)
+                ovq = vpage.evaluate(OVERFLOW_JS)
+                check(
+                    f"v150 · overflow @{vw} · 페르소나 QA 4종 + 재현 경로 입력",
+                    ovq["overflow"] <= 0 and vpage.locator("#iss-steps").count() == 1 and vpage.locator(".persona-row").count() == 4,
+                    f"overflow={ovq['overflow']}px" + (f" offenders={ovq['offenders']}" if ovq["overflow"] > 0 else ""),
+                )
+                if vw == 390:
+                    v150_shot(vpage, "ai-office-v150-qa-issue-390.png")
+                    v150_el_shot(vpage, "#qa-personas", "ai-office-v150-qa-personas-390.png")
+                vctx.close()
+            page.unroute("https://generativelanguage.googleapis.com/**")
+            page.unroute("https://api.groq.com/**")
+
             # ── 10. desktop screenshot + console error gate ────────────────
             page.goto(f"{base}/#/dashboard")
             page.wait_for_selector(".hero h1")
@@ -2329,8 +2868,8 @@ def run(headed=False):
             for vs in version_report["mods"].values():
                 versions |= set(vs)
             check(
-                "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.4.0이다",
-                versions == {"1.4.0"} and len(version_report["html"]) >= 2 and set(version_report["mods"]["app"]) == {"1.4.0"},
+                "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.5.0이다",
+                versions == {"1.5.0"} and len(version_report["html"]) >= 2 and set(version_report["mods"]["app"]) == {"1.5.0"},
                 json.dumps({"html": version_report["html"], "versions": sorted(versions)}, ensure_ascii=False),
             )
 

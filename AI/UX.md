@@ -23,11 +23,14 @@ AI OFFICE는 **"한 사람이 여러 AI를 지휘해 프로젝트 하나를 끝�
 2. 단계마다 **AI Task Card**(GOAL·PROJECT MEMORY·REQUIREMENTS·DO NOT·SCOPE FILES·PREVIOUS AI RESULT·이번 단계 작업·EXPECTED OUTPUT·ACCEPTANCE·OUTPUT FORMAT)를 **COPY PROMPT**로 복사해 해당 AI에 붙여넣고, 결과를 **PASTE RESULT**로 회수한다. 이전 결과는 다음 카드에 자동 주입된다.
 3. API 커넥터(Anthropic·Gemini·Groq·OpenRouter·OpenAI·xAI)는 **▶ API 실행**으로 바로 호출한다. 키가 없으면 발급 안내만 띄우고 호출하지 않으며, 실패하면 실제 오류(401/429/CORS)를 카드에 보여 주고 결과를 쓰지 않는다(단계는 WORKING 유지 → 재시도).
 4. 모션이 필요 없는 작업은 6단계를 자동 SKIPPED. 단계는 건너뛰기·되살리기가 가능하다.
+5. **병렬·토론 모드** — 같은 단계 카드를 키가 있는 API 멤버 여럿에게 동시에 보낸다. 병렬은 답변을 나란히 비교해 1클릭 채택, 토론은 1차 답변 → 상호 비평 → 합의안 1개. 키가 없으면 **모의 미리보기**로 흐름만 확인한다(실제 응답 아님·단계 결과 저장 불가).
+6. **한 줄 수정 지시 → 재실행** — 지시와 직전 결과를 프롬프트에 넣어 이 단계만 다시 실행한다(다음 단계 순서 유지). 완료·검수 때는 **[프로젝트 메모리로 승격]** 으로 규칙·금지 사항을 1클릭 저장한다.
 
 ## 4. QA (`#/qa`)
 
 1. 15항목(기존 기능·새 기능·모바일·PC·반응형·버튼·입력·링크·이미지·애니메이션·콘솔·성능·접근성·기존 URL·기존 데이터)을 PASS/FAIL/WARNING/N/A로 채점한다.
-2. 이슈 로거에 Problem·Severity·File·Description·Suggested Fix를 남기고, 고른 이슈로 **수정 작업**(분석 → 수정 → QA 재검증 → 최종 검수)을 만든다.
+2. **모바일 페르소나 4종**(큰 글자 200% · 360px 작은 화면 · 다크모드 · 첫 방문 초보 사용자)을 확인 방법과 함께 같은 방식으로 판정한다.
+3. 이슈 로거에 Problem·Severity·File·Description·**재현 경로(Steps to Reproduce)**·Suggested Fix를 남기고, 고른 이슈로 **수정 작업**(분석 → 수정 → QA 재검증 → 최종 검수)을 만든다. 재현 경로와 테스트 기준은 작업 설명·단계·카드로 함께 넘어간다.
 3. 종합 판정이 FAIL이면 완료로 넘기지 않는다.
 
 ## 5. GitHub 저장 (`#/github`)

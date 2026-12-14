@@ -19,6 +19,7 @@ import {
   GITHUB_STAGES,
   WORKFLOW_STEPS,
   QA_CHECKLIST,
+  QA_PERSONAS,
   PRIORITY,
   ISSUE_SEVERITY,
   API_STATUS,
@@ -28,16 +29,17 @@ import {
   AI_PRESETS,
   FREE_TEAM_PRESET,
   applyFreeTeamPreset,
+  promoteToProjectMemory,
   suggestInitials,
   normalizeInitials,
   uniqueMemberId,
   nowIso,
-} from './data.js?v=1.4.0';
-import { planTask, PLAN_SAMPLES } from './planner.js?v=1.4.0';
-import * as W from './workflow.js?v=1.4.0';
-import * as GH from './github.js?v=1.4.0';
-import * as LLM from './llm.js?v=1.4.0';
-import * as D from './diff.js?v=1.4.0';
+} from './data.js?v=1.5.0';
+import { planTask, PLAN_SAMPLES } from './planner.js?v=1.5.0';
+import * as W from './workflow.js?v=1.5.0';
+import * as GH from './github.js?v=1.5.0';
+import * as LLM from './llm.js?v=1.5.0';
+import * as D from './diff.js?v=1.5.0';
 
 /* ── State ───────────────────────────────────────────────────────────────── */
 
@@ -58,6 +60,10 @@ const ui = {
   ghProjectId: state.ui.ghProjectId || (state.projects[0] && state.projects[0].id) || '',
   wf: null,
   notice: null,
+  // v1.5.0 — 병렬/토론 멤버 선택(세션 메모리), 실행 중 표시, 수정 재실행 초안
+  parSel: {}, // `${taskId}:${stepIndex}` -> [memberId]
+  parRun: null, // { taskId, stepIndex, mode, phase, done, total }
+  rev: null, // { taskId, stepIndex, comment, card, source }
 };
 
 /* ── Utilities ───────────────────────────────────────────────────────────── */
@@ -418,7 +424,7 @@ function viewDashboard() {
     <section class="hero">
       <div class="hero-top">
         <div>
-          <div class="eyebrow">AI OFFICE · v1.4 MVP</div>
+          <div class="eyebrow">AI OFFICE · v1.5 MVP</div>
           <h1>여러 AI를 한 팀처럼 굴리는 작업실</h1>
           <p>기획(ChatGPT) → 디자인(Muse) → 개발(Pickle 1) → QA(Pickle 2) → 모션(Kling) → 저장(GitHub).
           각 단계의 결과가 다음 AI의 작업 카드에 자동으로 이어집니다.</p>
@@ -833,12 +839,181 @@ function viewTasks() {
 
 /* ── Task detail ─────────────────────────────────────────────────────────── */
 
+/** v1.5.0 — 병렬/토론 멤버 선택 기억 키 */
+function parSelKey(task, step) {
+  return `${task.id}:${step.index}`;
+}
+
+function parallelSelection(task, step, cands) {
+  const key = parSelKey(task, step);
+  const ids = cands.map((c) => c.member.id);
+  if (Array.isArray(ui.parSel[key])) return ui.parSel[key].filter((id) => ids.includes(id));
+  const remembered = (step.parallel && Array.isArray(step.parallel.memberIds) ? step.parallel.memberIds : []).filter((id) =>
+    ids.includes(id),
+  );
+  const def = remembered.length ? remembered : cands.filter((c) => c.hasKey).slice(0, 3).map((c) => c.member.id);
+  ui.parSel[key] = def;
+  return def;
+}
+
+const PAR_TOKENS = { answer: 1600, critique: 900, consensus: 1600 };
+const PAR_TEXT_CAP = 6000;
+
+function clipText(text, max = PAR_TEXT_CAP) {
+  const s = String(text || '').trim();
+  return s.length > max ? `${s.slice(0, max)}… (전문은 저장하지 않음)` : s;
+}
+
+const PAR_STATUS_LABEL = { OK: 'OK', ERROR: '오류', NO_KEY: '키 없음' };
+
+/**
+ * 프로젝트 메모리 승강 기본값 — 마지막 수정 지시/QA 제안/판정 메모에서 한 줄을 고른다.
+ * 결과 전체를 규칙으로 넣지 않는다(카드가 쓸모없이 길어짐).
+ */
+function memorySuggestion(task, step) {
+  const issues = (task.qa && task.qa.issues) || [];
+  const revs = step && Array.isArray(step.revisions) ? step.revisions : [];
+  const first =
+    [
+      revs.length ? String(revs[revs.length - 1].comment || '').trim() : '',
+      issues.length ? String(issues[issues.length - 1].suggestedFix || issues[issues.length - 1].problem || '').trim() : '',
+      task.qa ? String(task.qa.verdictNote || '').trim() : '',
+    ].find(Boolean) || '';
+  return first.length > 160 ? `${first.slice(0, 160)}…` : first;
+}
+
+function defaultMemoryKind(task, step) {
+  const issues = (task.qa && task.qa.issues) || [];
+  const revs = step && Array.isArray(step.revisions) ? step.revisions : [];
+  if (revs.length) return 'rules';
+  if (issues.length) return 'doNot';
+  return 'rules';
+}
+
+function parEntryHtml(entry, task, step, { demo, kind }) {
+  const ok = entry.status === 'OK';
+  const tone = ok ? 'ok' : entry.status === 'NO_KEY' ? 'skip' : 'fail';
+  const canApply = ok && !demo;
+  const applyAttr = kind === 'CONSENSUS' ? 'data-consensus="1"' : `data-member="${esc(entry.memberId || '')}"`;
+  return `<div class="par-col ${ok ? '' : 'is-err'} ${demo ? 'is-demo' : ''}" data-par-col="${esc(entry.memberId || '')}">
+    <div class="par-head">
+      <span class="par-name">${esc(entry.name || 'AI')}</span>
+      <span class="badge badge-${tone}">${esc(PAR_STATUS_LABEL[entry.status] || entry.status)}</span>
+    </div>
+    <div class="par-meta">${esc(entry.providerLabel || 'API')} · ${esc(entry.model || '')}${
+      entry.latencyMs ? ` · ${(entry.latencyMs / 1000).toFixed(1)}s` : ''
+    }${entry.httpStatus ? ` · HTTP ${esc(entry.httpStatus)}` : ''}</div>
+    ${
+      ok
+        ? `<div class="par-text">${esc(clipText(entry.text, 1600))}</div>`
+        : `<div class="par-text par-err">${esc(entry.message || '실제 오류 메시지 없음')}</div>`
+    }
+    ${
+      canApply
+        ? `<button class="btn btn-sm" type="button" data-action="par-apply" data-task="${esc(task.id)}" data-step="${step.index}" ${applyAttr}>${
+            kind === 'CONSENSUS' ? '합의안을 단계 결과로' : '이 답변을 단계 결과로'
+          }</button>`
+        : demo
+          ? `<span class="hint">모의 결과는 단계 결과로 저장하지 않습니다.</span>`
+          : ''
+    }
+  </div>`;
+}
+
+function parallelPanel(task, step) {
+  const cands = LLM.parallelCandidates({ team: state.team, hasKey: LLM.getMemberKey });
+  const sel = parallelSelection(task, step, cands);
+  const par = step.parallel;
+  const mode = ui.parSel[`${parSelKey(task, step)}:mode`] || (par && par.mode) || 'PARALLEL';
+  const running = Boolean(ui.parRun && ui.parRun.taskId === task.id && ui.parRun.stepIndex === step.index);
+  const modeDef = W.PARALLEL_MODES.find((m) => m.key === mode) || W.PARALLEL_MODES[0];
+  const keyed = cands.filter((c) => c.hasKey).length;
+  const demo = Boolean(par && par.demo);
+
+  const memberRows = cands.length
+    ? `<div class="par-members">${cands
+        .map(
+          (c) => `<label class="par-member ${c.hasKey ? '' : 'is-nokey'}">
+            <input type="checkbox" data-par-member="1" data-task="${esc(task.id)}" data-step="${step.index}" data-member="${esc(
+              c.member.id,
+            )}" ${sel.includes(c.member.id) ? 'checked' : ''} ${c.hasKey ? '' : 'disabled'} />
+            <span class="par-member-body">
+              <span class="par-member-name">${esc(c.member.name)}</span>
+              <span class="par-member-sub">${esc(c.provider ? c.provider.short : 'API')} · ${esc(
+                LLM.resolveModel(c.member),
+              )}${c.free ? ' · 무료' : ''}</span>
+            </span>
+            <span class="badge badge-${c.hasKey ? 'ok' : 'skip'}">${c.hasKey ? '키 있음' : '키 없음'}</span>
+          </label>`,
+        )
+        .join('')}</div>`
+    : `<div class="empty small">API로 연결된 AI 멤버가 없습니다. <a href="#/team">AI 팀</a>에서 <strong>0원 무료 AI 팀</strong>을 만들고 키를 넣으면 병렬·토론 실행이 가능합니다.</div>`;
+
+  const results = (() => {
+    if (!par) return '';
+    if (par.mode === 'PARALLEL') {
+      if (!par.results || !par.results.length) return '';
+      return `<div class="par-round"><div class="par-round-head">1차 답변 ${par.results.length}개 · 나란히 비교${demo ? ' · 모의' : ''}</div><div class="par-grid">${par.results
+        .map((e) => parEntryHtml(e, task, step, { demo }))
+        .join('')}</div></div>`;
+    }
+    const rounds = par.rounds || [];
+    if (!rounds.length) return '';
+    return `<div class="stack" style="gap:10px">${rounds
+      .map((r, i) => {
+        const title =
+          r.kind === 'ANSWER'
+            ? '라운드 1 — 1차 병렬 답변'
+            : r.kind === 'CRITIQUE'
+              ? '라운드 2 — 상호 비평·보완'
+              : '라운드 3 — 최종 합의안';
+        return `<div class="par-round"><div class="par-round-head">${esc(title)}${
+          r.entries && r.entries.length ? ` · ${r.entries.length}개` : ''
+        }${demo ? ' · 모의' : ''}</div><div class="par-grid">${(r.entries || [])
+          .map((e) => parEntryHtml(e, task, step, { demo, kind: r.kind }))
+          .join('')}</div>${i === rounds.length - 1 && par.consensusFailed ? `<div class="notice err"><span class="n-icon">✕</span><div>${esc(par.consensusFailed)}</div></div>` : ''}</div>`;
+      })
+      .join('')}</div>`;
+  })();
+
+  return `
+    <div class="card" id="parallel-panel">
+      <div class="card-head">
+        <h2>병렬·토론 모드 <span class="count">${esc(modeDef.short)}</span></h2>
+        <span class="hint">같은 작업 카드 · 동시 호출 ${keyed}명 키 있음</span>
+      </div>
+      <div class="card-body stack" style="gap:10px">
+        <div class="chip-row">
+          ${W.PARALLEL_MODES.map(
+            (m) =>
+              `<button class="chip ${mode === m.key ? 'is-on' : ''}" type="button" data-action="par-mode" data-task="${esc(
+                task.id,
+              )}" data-step="${step.index}" data-mode="${esc(m.key)}">${esc(m.label)}</button>`,
+          ).join('')}
+        </div>
+        <div class="hint">${esc(modeDef.hint)} 선택한 멤버에게 이 단계의 작업 카드를 <strong>같은 내용으로</strong> 보냅니다. 429 등으로 실패한 멤버는 그 실제 오류가 그 자리에 남고, 다른 멤버 결과를 대신 채우지 않습니다.</div>
+        ${memberRows}
+        ${par ? `<div class="notice ${demo ? 'warn' : ''}"><span class="n-icon">${demo ? '🧪' : 'ℹ️'}</span><div>${
+          demo
+            ? '<strong>모의 미리보기</strong> — 실제 API를 호출하지 않은 데모 결과입니다. 키를 넣으면 같은 흐름이 실제 호출로 바뀝니다.'
+            : `<strong>${esc(par.mode === 'DEBATE' ? '토론' : '병렬')} 실행 기록</strong> — ${esc(fmtDate(par.at))} · ${(par.results || []).length}명 응답`
+        }</div></div>` : ''}
+        <div class="page-actions">
+          <button class="btn btn-sm btn-primary" type="button" data-action="par-run" data-task="${esc(task.id)}" data-step="${step.index}" data-mode="PARALLEL" ${running || !cands.length ? 'disabled' : ''}>∥ 병렬 실행</button>
+          <button class="btn btn-sm" type="button" data-action="par-run" data-task="${esc(task.id)}" data-step="${step.index}" data-mode="DEBATE" ${running || !cands.length ? 'disabled' : ''}>💬 토론 실행</button>
+          <button class="btn btn-sm btn-ghost" type="button" data-action="par-demo" data-task="${esc(task.id)}" data-step="${step.index}" data-mode="${esc(mode)}" ${running || !cands.length ? 'disabled' : ''}>🧪 모의 미리보기 (데모)</button>
+        </div>
+        ${running ? `<div class="notice"><span class="n-icon">⏳</span><div><strong>${esc(ui.parRun.mode === 'DEBATE' ? '토론' : '병렬')} 실행 중…</strong> ${esc(ui.parRun.phase || '')} · ${ui.parRun.done || 0}/${ui.parRun.total || 0} 응답</div></div>` : ''}
+        ${results}
+      </div>
+    </div>`;
+}
+
 function viewTaskDetail(taskId) {
   const task = taskById(state, taskId);
   if (!task) {
     return `<div class="card"><div class="card-body"><h1>작업을 찾을 수 없습니다</h1><p class="muted">${esc(taskId)}</p><a class="btn" href="#/tasks">목록으로</a></div></div>`;
-  }
-  const p = projectById(state, task.projectId);
+  }  const p = projectById(state, task.projectId);
   const current = W.currentStep(task);
   const selectedIndex = ui.stepIndex[task.id] || (current ? current.index : 1);
   const step = task.steps.find((s) => s.index === selectedIndex) || task.steps[0];
@@ -854,6 +1029,9 @@ function viewTaskDetail(taskId) {
     : '';
   const qa = task.qa || { verdict: null, issues: [], checklist: [] };
   const qaT = W.qaTotals(task);
+  const revisions = Array.isArray(step.revisions) ? step.revisions : [];
+  const revApi = apiMember && Boolean(LLM.getMemberKey(aiMember.id));
+  const memKind = defaultMemoryKind(task, step);
 
   const stepChip = (s) => {
     const tone = W.statusTone(s.status);
@@ -1016,12 +1194,42 @@ function viewTaskDetail(taskId) {
                   </div>`
                 : ''
             }
+
+            <div class="rev-block" id="rev-block">
+              <div class="section-title">한 줄 수정 지시 → 재실행 ${revisions.length ? `<span class="count">재실행 ${revisions.length}회</span>` : ''}</div>
+              <div class="rev-form">
+                <input class="input" id="rev-input" data-task="${esc(task.id)}" data-step="${step.index}" placeholder="예: 390px에서 카드가 잘리니 카드 간격을 12px로 줄여줘" />
+                <button class="btn btn-sm btn-primary" type="button" data-action="rev-run" data-task="${esc(task.id)}" data-step="${step.index}">재실행</button>
+              </div>
+              <span class="hint">이전 단계 결과 · 이 단계의 직전 결과 · 이 지시를 합쳐 프롬프트를 다시 만듭니다. ${
+                revApi
+                  ? `${esc(LLM.providerLabel(aiMember))} 키가 있어 바로 실제 API로 재실행합니다.`
+                  : `${esc(roleName(step.role))}에 붙여넣을 수정 카드를 만들고, 받은 결과를 저장하면 이 단계 결과가 갱신됩니다.`
+              } 다음 단계 순서는 건드리지 않습니다.</span>
+              ${revisions.length ? `<div class="rev-history">${revisions
+                .slice(-3)
+                .reverse()
+                .map(
+                  (r) => `<div class="rev-item"><span class="badge badge-${r.source === 'API_REVISION' ? 'api' : 'ready'}">${esc(
+                    r.source === 'API_REVISION' ? 'API' : '수동',
+                  )}</span> <strong>${r.attempt}회차</strong> · ${esc(r.comment || '(지시 없음)')} <span class="muted small">${esc(fmtDate(r.at))} · ${
+                    (r.length || 0).toLocaleString()
+                  }자</span></div>`,
+                )
+                .join('')}</div>` : ''}
+            </div>
+
+            <div class="page-actions">
+              <button class="btn btn-sm btn-ghost" type="button" data-action="promote-memory" data-task="${esc(task.id)}" data-step="${step.index}" data-kind="${esc(memKind)}">프로젝트 메모리로 승격</button>
+              <span class="hint">이 단계에서 확인된 규칙·교정 사항을 이 프로젝트의 메모리(rules / doNot)에 바로 저장합니다.</span>
+            </div>
           </div>
           <div class="card-foot">
             <span class="hint">${esc(task.source)} · 생성 ${esc(fmtDate(task.createdAt))}</span>
             <button class="btn btn-sm btn-ghost" type="button" data-action="delete-task" data-task="${esc(task.id)}">작업 삭제</button>
           </div>
         </div>
+        ${parallelPanel(task, step)}
       </div>
 
       <div class="stack">
@@ -1454,6 +1662,7 @@ function viewQA() {
   ui.qaTaskId = task.id;
   const qa = W.qaEnsure(task);
   const totals = W.qaTotals(task);
+  const pTotals = W.qaPersonaTotals(task);
   const p = projectById(state, task.projectId);
 
   const rows = QA_CHECKLIST.map((item, i) => {
@@ -1498,6 +1707,11 @@ function viewQA() {
           <span>${esc(fmtDate(i.createdAt))}</span>
         </div>
         <div class="small">${esc(i.description || '')}</div>
+        ${
+          i.steps
+            ? `<div class="small muted rev-echo" style="white-space:pre-wrap">재현 경로: ${esc(i.steps)}</div>`
+            : `<div class="small muted">재현 경로: 미기재</div>`
+        }
         ${i.suggestedFix ? `<div class="small muted">제안: ${esc(i.suggestedFix)}</div>` : ''}
       </div>`,
     )
@@ -1511,7 +1725,7 @@ function viewQA() {
         <div class="sub">15항목 체크리스트 → PASS/FAIL/WARNING 판정 → 이슈 기록 → 수정 작업(ChatGPT 분석 → Pickle 1 수정) 생성.</div>
       </div>
       <div class="page-actions">
-        <select class="select" style="width:auto;min-width:220px" data-change="qa-task">
+        <select class="select qa-task-select" data-change="qa-task">
           ${state.tasks.map((t) => `<option value="${esc(t.id)}" ${t.id === task.id ? 'selected' : ''}>${esc(t.id)} · ${esc(t.title)}</option>`).join('')}
         </select>
       </div>
@@ -1546,8 +1760,57 @@ function viewQA() {
               <button class="btn btn-sm" type="button" data-action="qa-verdict" data-task="${esc(task.id)}" data-verdict="PASS">PASS</button>
               <button class="btn btn-sm" type="button" data-action="qa-verdict" data-task="${esc(task.id)}" data-verdict="WARNING">WARNING</button>
               <button class="btn btn-sm btn-danger" type="button" data-action="qa-verdict" data-task="${esc(task.id)}" data-verdict="FAIL">FAIL</button>
+              <button class="btn btn-sm btn-ghost" type="button" data-action="promote-memory" data-task="${esc(task.id)}" data-kind="auto">프로젝트 메모리로 승격</button>
             </div>
             <span class="hint">${qa.checkedAt ? `최근 판정 ${esc(fmtDate(qa.checkedAt))}` : '아직 판정 없음'}</span>
+          </div>
+        </div>
+
+        <div class="card" id="qa-personas">
+          <div class="card-head">
+            <h2>모바일 페르소나 4종 <span class="count">${pTotals.PASS}/${qa.personas.length} PASS</span></h2>
+            <span class="hint">${esc(p ? p.name : '')} · 판정은 이 작업에 저장됩니다</span>
+          </div>
+          <div class="card-body stack" style="gap:6px">
+            ${qa.personas
+              .map((row, i) => {
+                const def = QA_PERSONAS.find((d) => d.key === row.key) || { label: row.key, hint: '' };
+                const cls =
+                  row.status === 'PASS'
+                    ? 'pass'
+                    : row.status === 'FAIL'
+                      ? 'fail'
+                      : row.status === 'WARNING'
+                        ? 'warning'
+                        : row.status === 'N/A'
+                          ? 'na'
+                          : '';
+                const seg = [
+                  ['PASS', 'on-pass'],
+                  ['FAIL', 'on-fail'],
+                  ['WARNING', 'on-warn'],
+                  ['N/A', 'on-na'],
+                ]
+                  .map(
+                    ([val, on]) =>
+                      `<button type="button" class="${row.status === val ? on : ''}" data-action="qa-persona" data-task="${esc(
+                        task.id,
+                      )}" data-key="${esc(row.key)}" data-status="${esc(val)}">${esc(val === 'WARNING' ? 'WARN' : val)}</button>`,
+                  )
+                  .join('');
+                return `<div class="check-row persona-row ${cls}" data-persona="${esc(row.key)}">
+                  <div class="cr-label"><span class="cr-num">${String(i + 1).padStart(2, '0')}</span>
+                    <span class="persona-label">${esc(def.label)}
+                      <input class="input" style="padding:4px 8px;font-size:11.5px;flex:0 1 150px;width:auto;min-width:80px" data-input="qa-persona-note" data-task="${esc(
+                        task.id,
+                      )}" data-key="${esc(row.key)}" placeholder="확인 메모" value="${esc(row.note || '')}" />
+                    </span>
+                  </div>
+                  <div class="seg">${seg}</div>
+                  <div class="hint persona-hint">${esc(def.hint)}</div>
+                </div>`;
+              })
+              .join('')}
           </div>
         </div>
       </div>
@@ -1564,6 +1827,7 @@ function viewQA() {
               <div class="field"><label>File</label><input class="input mono" id="iss-file" placeholder="fx/index.css" /></div>
             </div>
             <div class="field"><label>Description</label><textarea class="textarea" id="iss-desc" placeholder="증상·재현 조건" style="min-height:60px"></textarea></div>
+            <div class="field"><label for="iss-steps">재현 경로 (Steps to Reproduce)</label><textarea class="textarea" id="iss-steps" placeholder="1) #/qa에서 이 작업 선택&#10;2) 390px로 화면을 좀힘&#10;3) 비교 카드가 잘리는 것을 확인" style="min-height:88px"></textarea><span class="hint">이 순서와 테스트 기준(수용 기준)이 Create Fix Task로 만든 작업의 설명·단계·카드에 함께 넘어갑니다.</span></div>
             <div class="field"><label>Suggested Fix</label><input class="input" id="iss-fix" placeholder="min-width:0 + overflow-wrap 적용" /></div>
             <button class="btn btn-block" type="button" data-action="add-issue" data-task="${esc(task.id)}">이슈 추가</button>
           </div>
@@ -2569,7 +2833,7 @@ function viewSettings() {
         <div class="card">
           <div class="card-head"><h2>이 앱에 대해</h2></div>
           <div class="card-body stack" style="gap:10px">
-            <p class="small">AI OFFICE v1.4 MVP — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). Claude API 연동 포함. GitHub Pages에 그대로 올릴 수 있습니다.</p>
+            <p class="small">AI OFFICE v1.5 MVP — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). Claude API 연동 포함. GitHub Pages에 그대로 올릴 수 있습니다.</p>
             <div class="kv">
               <dt>파일</dt><dd class="mono small">index.html · styles.css · js/data.js · js/planner.js · js/workflow.js · js/github.js · js/claude.js · js/llm.js · js/app.js</dd>
               <dt>워크플로</dt><dd>9단계 · 선택 단계 1개(모션)</dd>
@@ -3398,11 +3662,12 @@ const actions = {
       severity: val('iss-severity') || 'MEDIUM',
       file: val('iss-file'),
       description: val('iss-desc'),
+      steps: val('iss-steps'),
       suggestedFix: val('iss-fix'),
     });
     save();
     render();
-    toast('이슈를 기록했습니다.');
+    toast(val('iss-steps') ? '이슈를 재현 경로와 함께 기록했습니다.' : '이슈를 기록했습니다. 재현 경로를 함께 적으면 수정 작업에 그대로 넘어갑니다.', val('iss-steps') ? 'ok' : 'warn');
   },
   'del-issue'(node) {
     const task = taskById(state, node.dataset.task);
@@ -3436,6 +3701,209 @@ const actions = {
     state.ui.qaTaskId = ui.qaTaskId;
     save();
     go('qa');
+  },
+  'qa-persona'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    W.qaPersonaSet(task, node.dataset.key, node.dataset.status);
+    save();
+    render();
+  },
+
+  /* ── v1.5.0 · 병렬 / 토론 모드 ───────────────────────────────────── */
+  'par-mode'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    if (!task || !step) return;
+    ui.parSel[`${parSelKey(task, step)}:mode`] = node.dataset.mode === 'DEBATE' ? 'DEBATE' : 'PARALLEL';
+    render();
+  },
+  async 'par-run'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    if (!task || !step) return;
+    if (ui.parRun) {
+      toast('이미 병렬·토론 실행이 진행 중입니다.', 'warn');
+      return;
+    }
+    const cands = LLM.parallelCandidates({ team: state.team, hasKey: LLM.getMemberKey });
+    const sel = parallelSelection(task, step, cands).filter((id) => cands.some((c) => c.member.id === id && c.hasKey));
+    const members = sel.map((id) => memberById(state, id)).filter(Boolean);
+    const modeKey = node.dataset.mode === 'DEBATE' ? 'DEBATE' : 'PARALLEL';
+    if (modeKey === 'DEBATE' && members.length < 2) {
+      toast('토론 모드는 키가 있는 API 멤버를 2명 이상 골라야 합니다.', 'warn');
+      return;
+    }
+    if (!members.length) {
+      toast('키가 있는 API 멤버를 1명 이상 고르세요. 키가 없으면 [모의 미리보기]로 흐름만 확인할 수 있습니다.', 'warn');
+      return;
+    }
+    await runParallelStep(task, step, members, modeKey);
+  },
+  'par-demo'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    if (!task || !step) return;
+    if (ui.parRun) return;
+    const cands = LLM.parallelCandidates({ team: state.team, hasKey: LLM.getMemberKey });
+    let sel = parallelSelection(task, step, cands).map((id) => memberById(state, id)).filter(Boolean);
+    if (!sel.length) sel = cands.slice(0, 2).map((c) => c.member);
+    if (!sel.length) {
+      toast('데모를 보여줄 API 멤버가 없습니다. AI 팀에서 무료 팀을 먼저 세팅하세요.', 'warn');
+      return;
+    }
+    runDemoParallel(task, step, sel, node.dataset.mode === 'DEBATE' ? 'DEBATE' : 'PARALLEL');
+  },
+  'par-apply'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    const par = step && step.parallel;
+    if (!task || !step || !par) return;
+    if (par.demo) {
+      toast('모의(데모) 결과는 단계 결과로 저장하지 않습니다. 실제 API로 바꿔 다시 실행하세요.', 'warn');
+      return;
+    }
+    let entry = null;
+    if (node.dataset.consensus) entry = par.consensus;
+    else entry = (par.results || []).find((e) => e.memberId === node.dataset.member) || null;
+    if (!entry || entry.status !== 'OK' || !String(entry.text || '').trim()) {
+      toast('반영할 수 있는 답변이 없습니다.', 'warn');
+      return;
+    }
+    const label = `${par.mode === 'DEBATE' ? '토론' : '병렬'} 모드 — ${entry.name}${node.dataset.consensus ? ' 합의안' : ' 답변'} 채택`;
+    try {
+      const out = W.applyParallelResult(task, step, entry.text, state, {
+        comment: label,
+        source: par.mode === 'DEBATE' ? 'DEBATE' : 'PARALLEL',
+        providerLabel: entry.providerLabel,
+        model: entry.model,
+        memberId: entry.memberId,
+      });
+      save();
+      render();
+      toast(
+        out.applied === 'RESULT'
+          ? `${entry.name} 답변을 ${step.index}단계 결과로 저장했습니다${out.next ? ` → ${out.next.index}단계 ${out.next.name} 준비됨` : ''}.`
+          : `${entry.name} 답변으로 ${step.index}단계 결과를 갱신했습니다 (다음 단계 순서 유지).`,
+      );
+    } catch (err) {
+      toast(err.message || '반영 실패', 'err');
+    }
+  },
+
+  /* ── v1.5.0 · 단계별 피드백 재실행 ───────────────────────────────── */
+  async 'rev-run'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    if (!task || !step) return;
+    const input = document.getElementById('rev-input');
+    const comment = input ? input.value.trim() : '';
+    if (!comment) {
+      toast('한 줄 수정 지시를 먼저 적어 주세요.', 'warn');
+      if (input) input.focus();
+      return;
+    }
+    if (ui.apiRun) {
+      toast('API 실행이 진행 중입니다. 끝난 뒤 다시 시도하세요.', 'warn');
+      return;
+    }
+    await runRevision(task, step, comment);
+  },
+  async 'rev-copy'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    if (!task || !step) return;
+    const comment = (ui.rev && ui.rev.comment) || '';
+    const attempt = (Array.isArray(step.revisions) ? step.revisions.length : 0) + 1;
+    const card = W.buildTaskCard(task, step, state, { revision: { comment, attempt, previousResult: step.result || '' } });
+    const ok = await copyText(card);
+    toast(ok ? '수정 지시가 반영된 카드를 복사했습니다.' : '클립보드에 복사하지 못했습니다.', ok ? 'ok' : 'err');
+  },
+  'rev-save'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    const box = document.getElementById('rev-paste');
+    if (!task || !step || !box) return;
+    const text = box.value.trim();
+    if (!text) {
+      toast('재실행 결과를 붙여넣어 주세요.', 'warn');
+      return;
+    }
+    try {
+      const out = W.applyParallelResult(task, step, text, state, {
+        comment: (ui.rev && ui.rev.comment) || '',
+        source: 'MANUAL_REVISION',
+      });
+      save();
+      closeModal();
+      ui.rev = null;
+      render();
+      toast(
+        out.applied === 'REVISION'
+          ? `${step.index}단계 결과를 ${out.attempt}회차 재실행으로 갱신했습니다 (다음 단계 순서 유지).`
+          : `${step.index}단계 결과로 저장했습니다${out.next ? ` → ${out.next.index}단계 ${out.next.name} 준비됨` : ''}.`,
+      );
+    } catch (err) {
+      toast(err.message || '저장 실패', 'err');
+    }
+  },
+
+  /* ── v1.5.0 · 프로젝트 메모리 1클릭 승격 ──────────────────────────── */
+  'promote-memory'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    const p = projectById(state, task.projectId);
+    if (!p) {
+      toast('이 작업에는 연결된 프로젝트가 없습니다. 프로젝트를 먼저 고르세요.', 'warn');
+      return;
+    }
+    const step = node.dataset.step ? task.steps.find((s) => s.index === Number(node.dataset.step)) : W.currentStep(task) || task.steps[0];
+    const auto = node.dataset.kind === 'auto' ? defaultMemoryKind(task, step) : node.dataset.kind === 'doNot' ? 'doNot' : 'rules';
+    const suggestion = memorySuggestion(task, step);
+    ui.rev = { ...(ui.rev || {}), promote: { taskId: task.id, stepIndex: step ? step.index : null } };
+    openModal({
+      title: `${p.name} · 프로젝트 메모리로 승격`,
+      wide: true,
+      body: `
+        <div class="notice"><span class="n-icon">🧠</span><div>여기 저장하면 앞으로 이 프로젝트의 <strong>모든 작업 카드 PROJECT MEMORY</strong>에 바로 들어갑니다. 규칙(rules)은 “지켜야 할 것”, 하지 말 것(doNot)은 “하면 안 되는 것”입니다.</div></div>
+        <div class="field"><label>저장 위치</label>
+          <select class="select" id="mem-kind">
+            <option value="rules" ${auto === 'rules' ? 'selected' : ''}>rules — 작업 규칙</option>
+            <option value="doNot" ${auto === 'doNot' ? 'selected' : ''}>doNot — 하지 말 것</option>
+          </select>
+        </div>
+        <div class="field"><label for="mem-text">내용 (한 줄)</label>
+          <input class="input" id="mem-text" value="${esc(suggestion)}" placeholder="예: 390px에서는 카드 간격을 12px로 유지한다" />
+          <span class="hint">${suggestion ? '검수 기록에서 한 줄을 미리 채웠습니다. 필요하면 고치세요.' : '이 작업에 남은 수정 지시·QA 제안이 없어 직접 적습니다.'}</span>
+        </div>
+        <div class="hint">현재 ${esc(p.name)} 메모리 — rules ${(p.memory.rules || []).length}개 · doNot ${(p.memory.doNot || []).length}개</div>`,
+      footer: `<button class="btn" type="button" data-action="close-modal">취소</button>
+        <button class="btn btn-primary" type="button" data-action="do-promote-memory" data-task="${esc(task.id)}">메모리에 저장</button>`,
+    });
+  },
+  'do-promote-memory'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    const p = projectById(state, task.projectId);
+    const kindEl = document.getElementById('mem-kind');
+    const textEl = document.getElementById('mem-text');
+    if (!p || !textEl) return;
+    const kind = kindEl && kindEl.value === 'doNot' ? 'doNot' : 'rules';
+    const out = promoteToProjectMemory(p, kind, textEl.value);
+    if (!out.added) {
+      toast(out.reason || '저장하지 못했습니다.', 'warn');
+      return;
+    }
+    W.activityPush(state, {
+      type: 'MEMORY_PROMOTED',
+      level: 'success',
+      taskId: task.id,
+      message: `${p.name} 프로젝트 메모리 ${kind}에 추가: ${out.text}`,
+    });
+    save();
+    closeModal();
+    render();
+    toast(`${p.name} ${kind}에 저장했습니다. 다음 작업 카드부터 반영됩니다.`);
   },
   'gh-advance'(node) {
     const task = taskById(state, node.dataset.task);
@@ -3876,6 +4344,293 @@ async function openDoc(projectId, path) {
     ui.doc = { projectId, path, loading: false, error: err.message, hint: err.hint || '' };
   }
   if (routeParts()[0] === 'github') render();
+}
+
+/* ── v1.5.0 · 병렬 / 토론 실행 · 단계 재실행 ─────────────────────────────── */
+
+/** One real API call for a parallel/debate participant — errors stay with that member. */
+async function callMemberOnce(member, prompt, maxTokens) {
+  const p = LLM.providerOf(member);
+  const key = LLM.getMemberKey(member.id);
+  const base = {
+    memberId: member.id,
+    name: member.name,
+    providerId: p ? p.id : '',
+    providerLabel: p ? p.label : 'API',
+    model: LLM.resolveModel(member),
+  };
+  if (!p || !key) {
+    return {
+      ...base,
+      status: 'NO_KEY',
+      code: 'NO_KEY',
+      httpStatus: null,
+      latencyMs: 0,
+      text: '',
+      message: `${base.providerLabel} 키가 없어 호출하지 않았습니다. 설정에서 키를 넣으세요.`,
+    };
+  }
+  const started = Date.now();
+  try {
+    const out = await LLM.callLLM({
+      provider: p,
+      endpoint: member.endpoint,
+      apiKey: key,
+      model: base.model,
+      prompt,
+      system: member.instructions || '',
+      maxTokens,
+    });
+    member.apiStatus = API_STATUS.CONNECTED;
+    return {
+      ...base,
+      status: 'OK',
+      code: 'OK',
+      httpStatus: 200,
+      latencyMs: out.latencyMs || Date.now() - started,
+      text: clipText(out.text),
+      message: '',
+    };
+  } catch (err) {
+    member.apiStatus = API_STATUS.ERROR;
+    return {
+      ...base,
+      status: 'ERROR',
+      code: (err && err.code) || 'ERROR',
+      httpStatus: (err && err.status) || null,
+      latencyMs: Date.now() - started,
+      text: '',
+      message: LLM.redactKey((err && err.message) || '알 수 없는 오류', key),
+    };
+  }
+}
+
+/**
+ * 병렬 모드 / 토론 모드 실행.
+ * 병렬: 선택 멤버에게 같은 카드를 동시에 보내고 결과를 그 자리에 나란히 둔다.
+ * 토론: 1차 답변(동시) → 상호 비평(동시) → 합의안 1개.
+ * 실패한 호출은 그 프로바이더의 실제 오류만 남기고 대신 채우지 않는다.
+ */
+async function runParallelStep(task, step, members, mode) {
+  const prompt = W.buildTaskCard(task, step, state);
+  const total = mode === 'DEBATE' ? members.length * 2 + 1 : members.length;
+  ui.parRun = { taskId: task.id, stepIndex: step.index, mode, phase: '라운드 1 · 1차 병렬 답변', done: 0, total };
+  step.parallel = {
+    mode,
+    memberIds: members.map((m) => m.id),
+    demo: false,
+    at: nowIso(),
+    results: [],
+    rounds: [],
+    consensus: null,
+    consensusFailed: '',
+  };
+  W.activityPush(state, {
+    type: 'PARALLEL_STARTED',
+    level: 'info',
+    actor: 'system',
+    taskId: task.id,
+    message: `${step.index}단계 ${step.name} — ${mode === 'DEBATE' ? '토론' : '병렬'} 모드 시작 (${members.map((m) => m.name).join(', ')}).`,
+  });
+  save();
+  render();
+
+  try {
+    const answers = await Promise.all(members.map((m) => callMemberOnce(m, prompt, PAR_TOKENS.answer)));
+    step.parallel.results = answers;
+    step.parallel.rounds = [{ round: 1, kind: 'ANSWER', at: nowIso(), entries: answers }];
+    const ok = answers.filter((a) => a.status === 'OK' && String(a.text || '').trim());
+    ui.parRun = {
+      ...ui.parRun,
+      done: ok.length,
+      phase: mode === 'DEBATE' ? '라운드 2 · 상호 비평' : '응답 정리',
+    };
+    save();
+    render();
+
+    if (mode === 'DEBATE') {
+      if (!ok.length) {
+        step.parallel.consensusFailed = '답변을 받은 멤버가 없어 토론을 이어가지 못했습니다. 표시된 실제 오류를 확인하고 키·한도를 점검하세요.';
+      } else {
+        const critiques = await Promise.all(
+          ok.map((a) => {
+            const m = memberById(state, a.memberId);
+            return callMemberOnce(m, W.buildParallelCritiqueCard(task, step, state, { member: m, answers: ok }), PAR_TOKENS.critique);
+          }),
+        );
+        step.parallel.rounds.push({ round: 2, kind: 'CRITIQUE', at: nowIso(), entries: critiques });
+        ui.parRun = { ...ui.parRun, done: ok.length * 2, phase: '라운드 3 · 최종 합의안' };
+        save();
+        render();
+        const speakerAnswer = ok.find((a) => a.memberId === step.role) || ok[0];
+        const speaker = memberById(state, speakerAnswer.memberId);
+        const cons = await callMemberOnce(
+          speaker,
+          W.buildParallelConsensusCard(task, step, state, { answers: ok, critiques }),
+          PAR_TOKENS.consensus,
+        );
+        step.parallel.rounds.push({ round: 3, kind: 'CONSENSUS', at: nowIso(), entries: [cons] });
+        if (cons.status === 'OK' && String(cons.text || '').trim()) step.parallel.consensus = cons;
+        else step.parallel.consensusFailed = `합의안을 만들지 못했습니다 — ${cons.message || '응답 없음'}`;
+        ui.parRun = { ...ui.parRun, done: ok.length * 2 + (step.parallel.consensus ? 1 : 0) };
+      }
+    }
+  } catch (err) {
+    step.parallel.consensusFailed = (err && err.message) || '병렬 실행 중 오류가 발생했습니다.';
+  } finally {
+    ui.parRun = null;
+  }
+
+  const results = step.parallel.results || [];
+  const okCount = results.filter((a) => a.status === 'OK').length;
+  const errCount = results.length - okCount;
+  W.activityPush(state, {
+    type: 'PARALLEL_DONE',
+    level: okCount ? 'success' : 'error',
+    actor: 'system',
+    taskId: task.id,
+    message: `${step.index}단계 ${step.name} — ${mode === 'DEBATE' ? '토론' : '병렬'} 결과 ${okCount}명 성공${errCount ? ` · ${errCount}명 실제 오류` : ''}${
+      step.parallel.consensus ? ' · 합의안 1개' : ''
+    }.`,
+  });
+  save();
+  render();
+  toast(
+    okCount
+      ? `${mode === 'DEBATE' ? '토론' : '병렬'} 실행 — ${okCount}명 응답${step.parallel.consensus ? ' · 합의안 정리 완료' : ''}${errCount ? ` (${errCount}명 오류)` : ''}.`
+      : '응답을 받은 멤버가 없습니다. 표시된 실제 오류를 확인하세요.',
+    okCount ? 'ok' : 'err',
+  );
+}
+
+/** 데모(모의) 실행 — 실제 API를 부르지 않는다. 단계 결과로 저장할 수 없다. */
+function runDemoParallel(task, step, members, mode) {
+  const demoEntry = (member, kind) => ({
+    memberId: member.id,
+    name: member.name,
+    providerId: LLM.providerOf(member) ? LLM.providerOf(member).id : '',
+    providerLabel: LLM.providerLabel(member),
+    model: LLM.resolveModel(member),
+    status: 'OK',
+    code: 'DEMO',
+    httpStatus: null,
+    latencyMs: 0,
+    demo: true,
+    text: [
+      '[모의 응답 · 실제 API 호출 아님]',
+      `1) 요약 — ${member.name}(${LLM.providerLabel(member)}) 데모 ${kind}입니다.`,
+      `2) 작업 내용 —「${task.title}」${step.index}단계 ${step.name}의 작업 카드를 받아 처리하는 흐름을 미리 보여 줍니다.`,
+      '3) 검증 — 실제 검증 없음(데모).',
+      '4) NEXT HANDOFF — 키를 넣고 병렬/토론 실행을 누르면 이 자리에 실제 응답이 들어옵니다.',
+    ].join('\n'),
+    message: '',
+  });
+  const answers = members.map((m) => demoEntry(m, '1차 답변'));
+  const rounds = [{ round: 1, kind: 'ANSWER', at: nowIso(), entries: answers }];
+  let consensus = null;
+  if (mode === 'DEBATE') {
+    const critiques = members.map((m) => demoEntry(m, '상호 비평'));
+    rounds.push({ round: 2, kind: 'CRITIQUE', at: nowIso(), entries: critiques });
+    consensus = demoEntry(members[0], '최종 합의안');
+    rounds.push({ round: 3, kind: 'CONSENSUS', at: nowIso(), entries: [consensus] });
+  }
+  step.parallel = {
+    mode,
+    memberIds: members.map((m) => m.id),
+    demo: true,
+    at: nowIso(),
+    results: answers,
+    rounds,
+    consensus,
+    consensusFailed: '',
+  };
+  save();
+  render();
+  toast('모의 미리보기입니다 — 실제 API 응답이 아니며, 단계 결과로 저장되지 않습니다.', 'warn');
+}
+
+/**
+ * 단계별 피드백 재실행.
+ * 지시 + 직전 결과를 넣은 카드를 다시 만들고, API 키가 있으면 바로 호출,
+ * 없으면 복사·붙여넣기 창을 열어 결과를 회수한다. 다음 단계 순서는 그대로 둔다.
+ */
+async function runRevision(task, step, comment) {
+  const member = memberById(state, step.role);
+  const attempt = (Array.isArray(step.revisions) ? step.revisions.length : 0) + 1;
+  const card = W.buildTaskCard(task, step, state, { revision: { comment, attempt, previousResult: step.result || '' } });
+  ui.rev = { taskId: task.id, stepIndex: step.index, comment };
+  const canApi = Boolean(member && LLM.isApiMember(member) && LLM.getMemberKey(member.id));
+
+  if (canApi) {
+    const prov = LLM.providerOf(member);
+    ui.apiRun = { taskId: task.id, stepIndex: step.index, startedAt: Date.now(), model: LLM.resolveModel(member), provider: prov ? prov.id : '' };
+    save();
+    render();
+    const attempts = [];
+    const queue = [member, ...LLM.fallbackCandidates({ member, team: state.team, hasKey: LLM.getMemberKey })];
+    let entry = null;
+    try {
+      for (const cand of queue) {
+        entry = await callMemberOnce(cand, card, PAR_TOKENS.answer);
+        attempts.push(entry);
+        if (entry.status === 'OK') break;
+        const rateLimited = entry.httpStatus === 429 || entry.code === 'RATE_LIMIT';
+        if (!rateLimited || state.settings.autoFallback === false) break;
+      }
+    } finally {
+      ui.apiRun = null;
+    }
+    const winner = attempts[attempts.length - 1];
+    if (winner && winner.status === 'OK' && String(winner.text || '').trim()) {
+      const out = W.applyParallelResult(task, step, winner.text, state, {
+        comment,
+        source: 'API_REVISION',
+        providerLabel: winner.providerLabel,
+        model: winner.model,
+        memberId: winner.memberId,
+      });
+      const applied = out.applied === 'REVISION' ? out.attempt : 1;
+      step.apiRun = {
+        provider: winner.providerId || '',
+        providerLabel: winner.providerLabel,
+        memberId: winner.memberId,
+        memberName: winner.name,
+        model: winner.model,
+        latencyMs: winner.latencyMs,
+        at: nowIso(),
+        revision: applied,
+        fallbacks: attempts.slice(0, -1),
+      };
+      save();
+      render();
+      toast(
+        `${winner.providerLabel} 응답으로 ${step.index}단계를 ${applied}회차 재실행했습니다${
+          attempts.length > 1 ? ` (429 폴백 ${attempts.length - 1}회)` : ''
+        }${out.applied === 'RESULT' && out.next ? ` → ${out.next.index}단계 ${out.next.name} 준비됨` : ' · 다음 단계 순서 유지'}.`,
+      );
+      return;
+    }
+    save();
+    render();
+    toast(`재실행 API 오류: ${winner ? winner.message : '응답 없음'} — 수정 카드를 복사해 수동으로 회수할 수 있습니다.`, 'err');
+  }
+
+  const ok = await copyText(card);
+  openModal({
+    title: `${step.index}단계 ${step.name} · 수정 지시 반영 재실행`,
+    wide: true,
+    body: `
+      <div class="notice"><span class="n-icon">${ok ? '📋' : '⚠️'}</span><div>수정 지시를 반영한 카드${
+        ok ? '를 클립보드에 복사했습니다' : '를 만들었습니다 (복사는 실패 — 아래 카드에서 직접 복사하세요)'
+      }. <strong>${esc(roleName(step.role))}</strong>에 붙여넣고, 받은 수정본을 아래에 붙여넣으세요. 저장하면 이 단계 결과가 갱신되고 <strong>다음 단계 순서는 그대로</strong>입니다.</div></div>
+      <div class="field"><label>이번 수정 지시 (${attempt}회차)</label><div class="rev-echo">${esc(comment)}</div></div>
+      <div class="field"><label for="rev-paste">재실행 결과 텍스트</label><textarea id="rev-paste" class="textarea textarea-prompt" placeholder="AI가 답한 수정본을 그대로 붙여넣기"></textarea></div>
+      <div class="section-title">수정 지시가 반영된 카드 (${card.length.toLocaleString()}자)</div>
+      <div class="prompt-box" style="max-height:220px"><pre>${esc(card)}</pre></div>`,
+    footer: `<button class="btn" type="button" data-action="close-modal">취소</button>
+      <button class="btn" type="button" data-action="rev-copy" data-task="${esc(task.id)}" data-step="${step.index}">카드 다시 복사</button>
+      <button class="btn btn-primary" type="button" data-action="rev-save" data-task="${esc(task.id)}" data-step="${step.index}">결과 저장</button>`,
+  });
 }
 
 /* ── LLM API execution (Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI) ── */
@@ -4416,6 +5171,15 @@ document.addEventListener('input', (ev) => {
     if (row) row.dataset.note = t.value;
     return;
   }
+  if (t.dataset.input === 'qa-persona-note') {
+    const task = taskById(state, t.dataset.task);
+    if (task) {
+      const row = W.qaEnsure(task).personas.find((p) => p.key === t.dataset.key);
+      W.qaPersonaSet(task, t.dataset.key, (row && row.status) || 'PENDING', t.value);
+      save();
+    }
+    return;
+  }
   if (t.dataset.input === 'doc-draft' && ui.doc) {
     ui.doc.draft = t.value;
     return;
@@ -4486,6 +5250,19 @@ document.addEventListener('change', (ev) => {
   }
   if (t.dataset.change === 'plan-priority' && ui.plan) {
     ui.plan.priority = t.value;
+    render();
+    return;
+  }
+  if (t.dataset.parMember) {
+    const task = taskById(state, t.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(t.dataset.step));
+    if (!task || !step) return;
+    const key = parSelKey(task, step);
+    const cands = LLM.parallelCandidates({ team: state.team, hasKey: LLM.getMemberKey });
+    const cur = parallelSelection(task, step, cands).slice();
+    const id = t.dataset.member;
+    const next = t.checked ? [...new Set([...cur, id])] : cur.filter((x) => x !== id);
+    ui.parSel[key] = next;
     render();
     return;
   }
@@ -4566,6 +5343,17 @@ document.addEventListener('keydown', (ev) => {
       actions['plan-task']();
     }
   }
+  if (ev.key === 'Enter' && ev.target && ev.target.id === 'rev-input') {
+    ev.preventDefault();
+    const node = ev.target;
+    const out = actions['rev-run'](node);
+    if (out && typeof out.catch === 'function') {
+      out.catch((err) => {
+        console.error('[AI OFFICE] action error rev-run', err);
+        toast(err && err.message ? err.message : '재실행 중 오류가 발생했습니다.', 'err');
+      });
+    }
+  }
 });
 
 window.addEventListener('hashchange', () => {
@@ -4602,6 +5390,8 @@ if (!window.__AIOFFICE_BOOTED__) {
     llm: LLM,
     apiRunning: () => (ui.apiRun ? { ...ui.apiRun } : null),
     workflowState: () => (ui.wf ? { ...ui.wf } : null),
-    version: '1.4.0',
+    parallelRun: () => (ui.parRun ? { ...ui.parRun } : null),
+    revisionDraft: () => (ui.rev ? { ...ui.rev } : null),
+    version: '1.5.0',
   };
 }

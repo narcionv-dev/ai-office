@@ -1,11 +1,11 @@
 {
-  "at": "2026-12-14T08:24:49",
+  "at": "2026-12-15T05:05:10",
   "ok": true,
   "results": [
     {
       "name": "app boots and modules load",
       "ok": true,
-      "detail": "window.AIOffice.version=1.4.0"
+      "detail": "window.AIOffice.version=1.5.0"
     },
     {
       "name": "all 8 ES modules import cleanly",
@@ -140,7 +140,7 @@
     {
       "name": "START TASK opens Task Detail",
       "ok": true,
-      "detail": "TASK-20261214-001"
+      "detail": "TASK-20261215-001"
     },
     {
       "name": "Task Detail shows 9 pipeline steps",
@@ -155,12 +155,12 @@
     {
       "name": "GitHub workflow metadata attached",
       "ok": true,
-      "detail": "{\"stage\": \"task\", \"branch\": \"feat/task-20261214-001\"}"
+      "detail": "{\"stage\": \"task\", \"branch\": \"feat/task-20261215-001\"}"
     },
     {
       "name": "COPY PROMPT puts the full structured card on the clipboard",
       "ok": true,
-      "detail": "3019 chars, starts: '# AI OFFICE · TASK CARD (v1.0)\\n> 단계 1/9 — 요구사항 분'"
+      "detail": "3186 chars, starts: '# AI OFFICE · TASK CARD (v1.0)\\n> 단계 1/9 — 요구사항 분'"
     },
     {
       "name": "copying moves the step to WORKING",
@@ -175,22 +175,22 @@
     {
       "name": "step 2 (ChatGPT UX) card carries step 1's result",
       "ok": true,
-      "detail": "3235 chars"
+      "detail": "3402 chars"
     },
     {
       "name": "Task Detail renders the injected card in the UI",
       "ok": true,
-      "detail": "3235 chars"
+      "detail": "3402 chars"
     },
     {
       "name": "Muse card (step 3) includes both previous results",
       "ok": true,
-      "detail": "3251 chars"
+      "detail": "3418 chars"
     },
     {
       "name": "step 4 (Pickle 1) card receives Muse's result",
       "ok": true,
-      "detail": "3344 chars"
+      "detail": "3511 chars"
     },
     {
       "name": "activity log + notifications recorded the handoffs",
@@ -220,7 +220,7 @@
     {
       "name": "Create Fix Task builds the fix loop (ChatGPT → Pickle 1 → QA)",
       "ok": true,
-      "detail": "{\"id\": \"TASK-20261214-002\", \"parent\": \"TASK-20261214-001\", \"steps\": 4, \"type\": \"FIX\"}"
+      "detail": "{\"id\": \"TASK-20261215-002\", \"parent\": \"TASK-20261215-001\", \"steps\": 4, \"type\": \"FIX\"}"
     },
     {
       "name": "new project can be added",
@@ -285,7 +285,7 @@
     {
       "name": "COPY PROMPT carries the reassigned AI's name, roles, model and instructions",
       "ok": true,
-      "detail": "3195 chars"
+      "detail": "3362 chars"
     },
     {
       "name": "PASTE RESULT from the custom AI completes the step and readies the next one",
@@ -360,7 +360,7 @@
     {
       "name": "[복사 후 열기 ↗] copies the Claude card and opens its link",
       "ok": true,
-      "detail": "opened=['https://claude.ai/'], step=WORKING, 2903 chars"
+      "detail": "opened=['https://claude.ai/'], step=WORKING, 3070 chars"
     },
     {
       "name": "step whose AI has no link shows no open button",
@@ -440,17 +440,17 @@
     {
       "name": "API 응답에 프로바이더·모델·토큰 메타가 기록된다",
       "ok": true,
-      "detail": "[{\"provider\": \"anthropic\", \"providerLabel\": \"Anthropic (Claude)\", \"memberId\": \"ai-claude-api\", \"memberName\": \"Claude (API)\", \"model\": \"claude-sonnet-4-20250514\", \"requestedModel\": \"claude-sonnet-4-20250514\", \"latencyMs\": 16, \"at\": \"2026-12-13T23:24:00.565Z\", \"stopReason\": \"end_turn\", \"inputTokens\": "
+      "detail": "[{\"provider\": \"anthropic\", \"providerLabel\": \"Anthropic (Claude)\", \"memberId\": \"ai-claude-api\", \"memberName\": \"Claude (API)\", \"model\": \"claude-sonnet-4-20250514\", \"requestedModel\": \"claude-sonnet-4-20250514\", \"latencyMs\": 19, \"at\": \"2026-12-14T20:03:46.694Z\", \"stopReason\": \"end_turn\", \"inputTokens\": "
     },
     {
       "name": "작업 화면에 API 응답 결과와 프로바이더/모델 메타가 보인다",
       "ok": true,
-      "detail": "작업 / TASK-20261214-004 렌즈 비교 화면에 API 실행 단계를 붙여 검증 RUNNING MEDIUM FEATURE 까비오피스 C"
+      "detail": "작업 / TASK-20261215-004 렌즈 비교 화면에 API 실행 단계를 붙여 검증 RUNNING MEDIUM FEATURE 까비오피스 C"
     },
     {
       "name": "6개 키를 넣어도 localStorage에는 키 값이 없다",
       "ok": true,
-      "detail": "108112 chars"
+      "detail": "113961 chars"
     },
     {
       "name": "Cohere v2 실제 요청 형식(모델·messages·max_tokens·Bearer)으로 연결 테스트",
@@ -490,7 +490,7 @@
     {
       "name": "429 자동 폴백: Gemini 한도 → Groq로 이어서 성공, 결과 저장",
       "ok": true,
-      "detail": "{\"calls\": [\"gemini\", \"groq\"], \"run\": {\"provider\": \"groq\", \"providerLabel\": \"Groq\", \"memberId\": \"ai-groq-gpt-oss\", \"memberName\": \"Groq GPT-OSS (무료 개발)\", \"model\": \"openai/gpt-oss-120b\", \"requestedModel\": \"openai/gpt-oss-120b\", \"latencyMs\": 13, \"at\": \"2026-12-13T23:24:06.076Z\", \"stopReason\": \"stop\", \"inputTokens\": 9, \"out"
+      "detail": "{\"calls\": [\"gemini\", \"groq\"], \"run\": {\"provider\": \"groq\", \"providerLabel\": \"Groq\", \"memberId\": \"ai-groq-gpt-oss\", \"memberName\": \"Groq GPT-OSS (무료 개발)\", \"model\": \"openai/gpt-oss-120b\", \"requestedModel\": \"openai/gpt-oss-120b\", \"latencyMs\": 15, \"at\": \"2026-12-14T20:03:52.197Z\", \"stopReason\": \"stop\", \"inputTokens\": 9, \"out"
     },
     {
       "name": "폴백 이력이 응답 메타·활동 로그·화면에 남는다",
@@ -560,12 +560,12 @@
     {
       "name": "수정안 입력 → diff +2 / -1 즉시 갱신(색상 라인·단계 표시)",
       "ok": true,
-      "detail": "{\"stats\": [\"+2\", \"-1\"], \"add\": 2, \"del\": 1, \"stages\": [true, true, true, false], \"commitDisabled\": false, \"branch\": \"feature/update-app-20261214-0824\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
+      "detail": "{\"stats\": [\"+2\", \"-1\"], \"add\": 2, \"del\": 1, \"stages\": [true, true, true, false], \"commitDisabled\": false, \"branch\": \"feature/update-app-20261215-0504\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
     },
     {
       "name": "새 브랜치·커밋 메시지·PR 제목 자동 제안",
       "ok": true,
-      "detail": "{\"branch\": \"feature/update-app-20261214-0824\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
+      "detail": "{\"branch\": \"feature/update-app-20261215-0504\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
     },
     {
       "name": "원본 복원 → '변경 없음' + 커밋 비활성",
@@ -640,12 +640,102 @@
     {
       "name": "파일을 고르면 작업 결과가 수정안(diff)으로 들어가고 브랜치·PR 제목이 작업 기준으로 채워진다",
       "ok": true,
-      "detail": "{\"branch\": \"feature/app-task-20261210-001-20261214-0824\", \"title\": \"[TASK-20261210-001] 렌즈 설계 탭 DBL 슬라이더 마감 — 요구사항 분석\", \"diffRows\": 22}"
+      "detail": "{\"branch\": \"feature/app-task-20261210-001-20261215-0504\", \"title\": \"[TASK-20261210-001] 렌즈 설계 탭 DBL 슬라이더 마감 — 요구사항 분석\", \"diffRows\": 22}"
     },
     {
       "name": "overflow @390 · GitHub 워크플로(파일·에디터·diff)",
       "ok": true,
       "detail": "overflow=0px diffLines=10"
+    },
+    {
+      "name": "v150 · 병렬 모드 UI: [병렬 실행]·[토론 실행]·[모의 미리보기] + 멤버 선택 + 동시 호출 안내",
+      "ok": true,
+      "detail": "[{\"checked\": true, \"disabled\": false, \"noKeyDisabled\": 6}, {\"checked\": true, \"disabled\": false, \"noKeyDisabled\": 6}]"
+    },
+    {
+      "name": "v150 · 모의 미리보기: 멤버별 결과를 나란히 보여 주고 '실제 API 호출 아님' 표시 · 단계 결과 저장 버튼 없음",
+      "ok": true,
+      "detail": "cols=2, apply=0, apiCalls=0"
+    },
+    {
+      "name": "v150 · 병렬 실행: 두 무료 API에 같은 작업 카드를 동시에 보내고 결과를 나란히 표시",
+      "ok": true,
+      "detail": "{\"calls\": [1, 1], \"same\": true, \"cols\": 2}"
+    },
+    {
+      "name": "v150 · 병렬 결과 채택: 선택한 답변이 단계 결과가 되고 다음 단계가 READY",
+      "ok": true,
+      "detail": "{\"result\": \"PAR-GEMINI-ANSWER\", \"status\": \"COMPLETED\", \"next\": \"READY\"}"
+    },
+    {
+      "name": "v150 · 토론 모드: 1차 답변 → 상호 비평 → 최종 합의안 3라운드가 순서대로 실행",
+      "ok": true,
+      "detail": "{\"kinds\": [\"ANSWER\", \"CRITIQUE\", \"CONSENSUS\"], \"sizes\": [2, 2, 1], \"gem\": 3, \"groq\": 2}"
+    },
+    {
+      "name": "v150 · 토론 합의안 1개를 남기고, 실패·미합의는 그대로 표시",
+      "ok": true,
+      "detail": "{\"name\": \"Gemini (무료 API)\", \"text\": \"D-GEM-CONSENSUS\", \"memberId\": \"ai-gemini-api\"}"
+    },
+    {
+      "name": "v150 · 합의안 채택: 이미 결과가 있는 단계는 결과만 갱신(다음 단계 순서 유지)",
+      "ok": true,
+      "detail": "{\"result\": \"D-GEM-CONSENSUS\", \"revs\": 2, \"lastSource\": \"DEBATE\", \"next\": \"READY\", \"status\": \"COMPLETED\"}"
+    },
+    {
+      "name": "v150 · 단계별 피드백 재실행(API): 지시 + 직전 결과를 프롬프트에 넣고 실제 호출로 결과 갱신",
+      "ok": true,
+      "detail": "{\"rev\": {\"attempt\": 3, \"at\": \"2026-12-14T20:04:35.057Z\", \"comment\": \"REVISION-COMMENT: 390px에서 카드 간격을 12px로 줄여줘\", \"source\": \"API_REVISION\", \"providerLabel\": \"Google Gemini\", \"model\": \"gemini-2.5-flash\", \"previousLength\": 15, \"length\": 14}, \"after\": \"WAITING\"}"
+    },
+    {
+      "name": "v150 · 단계별 피드백 재실행(MANUAL): 수정 카드 복사·붙여넣기로 결과 갱신",
+      "ok": true,
+      "detail": "{\"result\": \"MANUAL-REVISED-RESULT\", \"source\": \"MANUAL_REVISION\", \"comment\": \"MANUAL-REV-COMMENT: 표를 두 줄로 나눠줘\", \"status\": \"COMPLETED\"}"
+    },
+    {
+      "name": "v150 · 프로젝트 메모리 1클릭 승격: 수정 지시에서 미리 채우고 rules/doNot에 저장 · 중복은 추가하지 않음 · 카드에 즉시 반영",
+      "ok": true,
+      "detail": "{\"prefill\": \"REVISION-COMMENT: 390px에서 카드 간격을 12px로 줄여줘\", \"rules\": 7, \"doNot\": 5, \"toast\": \"✓2단계 결과로 저장했습니다 → 3단계 디자인 준비됨. | ✓까비오피스 rules에 저장했습니다. 다음 작업 카드부터 반영됩니다. | •이미 같\", \"cardDoNot\": true}"
+    },
+    {
+      "name": "v150 · 모바일 페르소나 4종이 #/qa에 있다 (큰 글자 200%·360px·다크모드·첫 방문)",
+      "ok": true,
+      "detail": "[\"large_text\", \"small_360\", \"dark\", \"first_visit\"]"
+    },
+    {
+      "name": "v150 · 페르소나 판정·메모가 작업에 저장되고 새로고침 뒤에도 남음(15항목 체크리스트 유지)",
+      "ok": true,
+      "detail": "[{\"k\": \"large_text\", \"s\": \"PASS\", \"n\": \"\"}, {\"k\": \"small_360\", \"s\": \"FAIL\", \"n\": \"버튼 두 개가 한 줄에서 잘림\"}, {\"k\": \"dark\", \"s\": \"WARNING\", \"n\": \"\"}, {\"k\": \"first_visit\", \"s\": \"N/A\", \"n\": \"\"}]"
+    },
+    {
+      "name": "v150 · 이슈 로거에 재현 경로(Steps to Reproduce) 입력이 저장되고 화면에 보인다",
+      "ok": true,
+      "detail": "{\"problem\": \"v150 · 360px에서 버튼 잘림\", \"steps\": \"1) #/qa에서 작업 선택\\n2) 360px로 줄이기\\n3) 하단 버튼이 잘리는 것을 확인\", \"severity\": \"HIGH\", \"count\": 1}"
+    },
+    {
+      "name": "v150 · Create Fix Task: 재현 경로와 테스트 기준이 작업 설명·단계·카드로 넘어간다",
+      "ok": true,
+      "detail": "{\"id\": \"TASK-20261215-007\", \"steps\": 4, \"reqRepro\": true, \"reqTest\": true, \"focus\": \"이슈의 재현 경로(Steps to Reproduce)를 그대로 따라가 원\", \"digest\": true, \"repro\": true, \"cardRepro\": true, \"cardTest\": true, \"cardLen\": 3344}"
+    },
+    {
+      "name": "v150 · overflow @390 · 병렬·토론 결과 + 재실행 폼",
+      "ok": true,
+      "detail": "overflow=0px cols=5"
+    },
+    {
+      "name": "v150 · overflow @390 · 페르소나 QA 4종 + 재현 경로 입력",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "v150 · overflow @360 · 병렬·토론 결과 + 재실행 폼",
+      "ok": true,
+      "detail": "overflow=0px cols=5"
+    },
+    {
+      "name": "v150 · overflow @360 · 페르소나 QA 4종 + 재현 경로 입력",
+      "ok": true,
+      "detail": "overflow=0px"
     },
     {
       "name": "overflow @390 · dashboard",
@@ -743,19 +833,19 @@
       "detail": "overflow=0px"
     },
     {
-      "name": "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.4.0이다",
+      "name": "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.5.0이다",
       "ok": true,
-      "detail": "{\"html\": [\"1.4.0\", \"1.4.0\"], \"versions\": [\"1.4.0\"]}"
+      "detail": "{\"html\": [\"1.5.0\", \"1.5.0\"], \"versions\": [\"1.5.0\"]}"
     },
     {
       "name": "localStorage holds no token-like secret",
       "ok": true,
-      "detail": "139108 chars"
+      "detail": "169592 chars"
     },
     {
       "name": "sessionStorage only holds optional key slots (empty here)",
       "ok": true,
-      "detail": "ai_office_key_ai-groq-gpt-oss,ai_office_key_ai-cohere-command-a-trial,ai_office_key_ai-gemini"
+      "detail": "ai_office_key_ai-groq-gpt-oss,ai_office_key_ai-cohere-command-a-trial,ai_office_key_ai-gemini,ai_office_key_ai-groq-api,ai_office_key_ai-gemini-api"
     },
     {
       "name": "0 console errors (GitHub 403 · 의도한 API 키 오류 리소스 로그 제외)",

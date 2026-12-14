@@ -12,6 +12,7 @@ import {
   QA_VERDICT,
   GITHUB_STAGES,
   WORKFLOW_STEPS,
+  QA_PERSONAS,
   makeSteps,
   makeQA,
   makeGitHubTrack,
@@ -20,11 +21,31 @@ import {
   uniqueTaskId,
   memberById,
   projectById,
-} from './data.js?v=1.4.0';
+} from './data.js?v=1.5.0';
 
 export { STEP_STATUS, TASK_STATUS, QA_VERDICT };
 
 export const CARD_VERSION = '1.0';
+
+/**
+ * v1.5.0 — 병렬 모드 / 토론 모드 (LobeHub 참고)
+ * 같은 작업 카드를 여러 API 멤버에게 동시에 보내 결과를 나란히 비교하고,
+ * 토론 모드는 1차 답변 → 상호 비평 → 최종 합의안 순서로 진행한다.
+ */
+export const PARALLEL_MODES = [
+  {
+    key: 'PARALLEL',
+    label: '병렬 모드',
+    short: '병렬',
+    hint: '같은 작업 카드를 선택한 API 멤버들에게 동시에 보내고 결과를 나란히 비교합니다.',
+  },
+  {
+    key: 'DEBATE',
+    label: '토론 모드',
+    short: '토론',
+    hint: '1차 답변을 모두 받은 뒤 서로의 결과를 지적·보완하고, 마지막에 합의안 1개를 정리합니다.',
+  },
+];
 
 /* ── Activity / notification helpers (mutate state; caller saves) ──────────── */
 
@@ -199,6 +220,16 @@ function numbered(list, empty = '1. (없음)') {
   return list.map((x, i) => `${i + 1}. ${x}`).join('\n');
 }
 
+/** Fallback issue list for fix tasks created before `issueDigest` existed. */
+function issueDigestFallback(issues) {
+  return (issues || [])
+    .map(
+      (i, n) =>
+        `${n + 1}. [${i.severity || 'MEDIUM'}] ${i.problem || '(제목 없음)'} — 파일: ${i.file || '미지정'}\n   재현 경로(Steps to Reproduce): ${String(i.steps || '').trim() || '미기재'}`,
+    )
+    .join('\n');
+}
+
 function fmtTime(iso) {
   if (!iso) return '';
   try {
@@ -215,7 +246,7 @@ function fmtTime(iso) {
  * The previous step's result is injected in full; earlier completed steps are
  * kept as short context so the next AI still sees the whole handoff chain.
  */
-export function buildTaskCard(task, step, state) {
+export function buildTaskCard(task, step, state, opts = {}) {
   if (!task || !step) return '';
   const project = projectById(state, task.projectId);
   const member = memberById(state, step.role);
@@ -223,6 +254,9 @@ export function buildTaskCard(task, step, state) {
   const earlier = earlierCompletedSteps(task, step);
   const memory = (project && project.memory) || {};
   const total = stepsOf(task).length;
+  const rev = opts && opts.revision ? opts.revision : null;
+  const revComment = rev ? String(rev.comment || '').trim() : '';
+  const revAttempt = rev ? Math.max(1, Number(rev.attempt) || 1) : 0;
 
   const sections = [];
 
@@ -246,6 +280,10 @@ export function buildTaskCard(task, step, state) {
     mem.push('- 작업 규칙:');
     memory.rules.slice(0, 6).forEach((r) => mem.push(`  · ${r}`));
   }
+  if (memory.doNot && memory.doNot.length) {
+    mem.push('- 하지 말 것:');
+    memory.doNot.slice(0, 6).forEach((d) => mem.push(`  · ${d}`));
+  }
   if (memory.design && memory.design.length) {
     mem.push('- 디자인 톤:');
     memory.design.slice(0, 4).forEach((d) => mem.push(`  · ${d}`));
@@ -254,6 +292,22 @@ export function buildTaskCard(task, step, state) {
 
   sections.push(['REQUIREMENTS', numbered(task.requirements)]);
   sections.push(['DO NOT', bullet(task.doNot)]);
+
+  /*
+   * QA에서 만든 수정 작업은 이슈의 재현 경로와 테스트 기준을 카드에 그대로 넣는다
+   * (이슈 요약이 카드에 없으면 다음 AI가 재현 없이 추측하게 된다).
+   */
+  if (task.fixIssues && task.fixIssues.length) {
+    sections.push([
+      'FIX ISSUES (원본 QA 이슈 · 재현 경로)',
+      [
+        task.issueDigest || issueDigestFallback(task.fixIssues),
+        '',
+        '테스트 기준(수용 기준):',
+        bullet(task.testCriteria && task.testCriteria.length ? task.testCriteria : task.acceptance),
+      ].join('\n'),
+    ]);
+  }
 
   if (task.scopeFiles && task.scopeFiles.length) {
     sections.push(['SCOPE FILES (예상)', bullet(task.scopeFiles)]);
@@ -282,6 +336,29 @@ export function buildTaskCard(task, step, state) {
   }
   sections.push([`PREVIOUS AI RESULT — ${prevTitle}`, prevBody]);
 
+  /*
+   * 단계별 피드백 재실행: 직전 단계 결과 + 사용자의 한 줄 수정 지시를 프롬프트에
+   * 그대로 넣고, 이 단계의 직전 결과를 "고칠 대상"으로 함께 준다.
+   */
+  if (revComment) {
+    sections.push([
+      'REVISION REQUEST — 사용자가 이번 재실행에 준 수정 지시',
+      [
+        `- 지시: ${revComment}`,
+        `- 이번이 ${revAttempt}번째 재실행입니다. 위 지시를 반영해 이 단계 결과를 다시 냅니다.`,
+        '- 지시와 상관없는 부분은 그대로 두고, 바꾼 곳과 이유를 결과에 적으세요.',
+        '- 지시가 모호하면 추측해서 범위를 넓히지 말고, 확인이 필요한 점을 결과에 적으세요.',
+      ].join('\n'),
+    ]);
+    const prevAttempt = String((rev && rev.previousResult) || step.result || '').trim();
+    if (prevAttempt) {
+      sections.push([
+        'PREVIOUS ATTEMPT (이번 재실행 전의 이 단계 결과)',
+        ['<<<', prevAttempt, '>>>', '', '위 결과를 지시에 맞게 고친 전체 결과를 다시 내세요.'].join('\n'),
+      ]);
+    }
+  }
+
   sections.push([
     '이번 단계에서 할 일',
     step.focus || (WORKFLOW_STEPS.find((w) => w.key === step.key) || {}).focus || '',
@@ -297,17 +374,20 @@ export function buildTaskCard(task, step, state) {
   sections.push([
     'OUTPUT FORMAT',
     [
-      '한국어로 답하세요. 아래 형식을 지켜 주세요.',
+      revComment ? '한국어로 답하세요. 이번에는 재실행이므로 수정본 전체를 아래 형식으로 내세요.' : '한국어로 답하세요. 아래 형식을 지켜 주세요.',
       '1) 요약 — 3줄 이내',
       '2) 작업 내용 — 항목별로 무엇을 왜 했는지',
+      revComment ? '2-1) 이번에 고친 곳 — 직전 결과에서 무엇을 왜 바꿨는지' : '',
       '3) 검증 — 실제로 확인한 것과 확인하지 못한 것을 구분',
       '4) NEXT HANDOFF — 다음 AI가 바로 이어받을 수 있도록 3~5줄 요약',
-    ].join('\n'),
+    ]
+      .filter(Boolean)
+      .join('\n'),
   ]);
 
   const lines = [];
   lines.push(`# AI OFFICE · TASK CARD (v${CARD_VERSION})`);
-  lines.push(`> 단계 ${step.index}/${total} — ${step.name}`);
+  lines.push(`> 단계 ${step.index}/${total} — ${step.name}${revComment ? ` · 재실행 ${revAttempt}회차` : ''}`);
   lines.push('');
   lines.push(`ROLE: ${roleLine(member)}`);
   if (member && member.model) lines.push(`MODEL: ${member.model}`);
@@ -332,6 +412,180 @@ export function buildTaskCard(task, step, state) {
   lines.push('---');
   lines.push('이 결과는 AI OFFICE에 [PASTE RESULT]로 등록되고, 다음 AI의 작업 카드에 자동으로 주입됩니다.');
   return lines.join('\n');
+}
+
+/* ── 병렬 모드 / 토론 모드 프롬프트 ──────────────────────────────────────── */
+
+/** Shared header for every prompt sent in a parallel/debate run. */
+function parallelBrief(task, step) {
+  const total = stepsOf(task).length;
+  return [
+    `# AI OFFICE · PARALLEL RUN — 단계 ${step.index}/${total} ${step.name}`,
+    `TASK ID: ${task.id}`,
+    `GOAL: ${task.goal || task.title}`,
+    '',
+    '## REQUIREMENTS',
+    numbered(task.requirements),
+    '',
+    '## DO NOT',
+    bullet(task.doNot),
+    '',
+    '## ACCEPTANCE CRITERIA',
+    bullet(task.acceptance),
+  ].join('\n');
+}
+
+/**
+ * Round 2 of the debate: one AI reads the others' answers and critiques them.
+ * @param {{member: object, answers: Array<{name: string, providerLabel: string, text: string}>}} args
+ */
+export function buildParallelCritiqueCard(task, step, state, { member, answers } = {}) {
+  const others = (answers || []).filter((a) => a && a.name !== (member && member.name) && String(a.text || '').trim());
+  return [
+    parallelBrief(task, step),
+    '',
+    `## YOUR ROLE (토론 라운드 2 · 상호 비평) — ${(member && member.name) || 'AI'}`,
+    '아래는 같은 요청에 대해 다른 AI들이 낸 답변입니다. 당신은 그 답변들을 지적·보완하는 비평을 씁니다.',
+    '',
+    '## OTHER ANSWERS',
+    others.length
+      ? others
+          .map((a, i) => `### ${i + 1}. ${a.name} (${a.providerLabel || 'API'})\n<<<\n${String(a.text).trim()}\n>>>`)
+          .join('\n\n')
+      : '(다른 AI 답변이 없습니다 — 혼자 검토합니다.)',
+    '',
+    '## 이번 라운드에서 할 일',
+    [
+      '1) 다른 답변에서 틀렸거나 빠진 곳을 지적한다 (근거와 함께).',
+      '2) 내 답변에서 고쳐야 할 점을 스스로 밝힌다.',
+      '3) 합의안에 반드시 들어가야 할 항목을 3~6개로 정리한다.',
+    ].join('\n'),
+    '',
+    '한국어로 답하세요. 지적·보완·합의 항목을 구분해 적고, 확인하지 못한 것은 확인 불가로 적으세요.',
+  ].join('\n');
+}
+
+/**
+ * Round 3 of the debate: one AI writes the final agreed answer from all
+ * answers + critiques. It must never present unverified claims as settled.
+ */
+export function buildParallelConsensusCard(task, step, state, { answers, critiques } = {}) {
+  const answersBlock = (answers || [])
+    .filter((a) => a && String(a.text || '').trim())
+    .map((a) => `### ${a.name} (${a.providerLabel || 'API'}) 답변\n<<<\n${String(a.text).trim()}\n>>>`)
+    .join('\n\n');
+  const critiqueBlock = (critiques || [])
+    .filter((c) => c && String(c.text || '').trim())
+    .map((c) => `### ${c.name} (${c.providerLabel || 'API'}) 비평\n<<<\n${String(c.text).trim()}\n>>>`)
+    .join('\n\n');
+  return [
+    parallelBrief(task, step),
+    '',
+    '## ROLE — 토론 라운드 3 · 최종 합의안 정리',
+    '아래 1차 답변과 상호 비평을 모두 읽고, 실제로 채택할 **최종 합의안 1개**를 씁니다.',
+    '',
+    '## ROUND 1 — 1차 답변',
+    answersBlock || '(1차 답변이 없습니다.)',
+    '',
+    '## ROUND 2 — 상호 비평',
+    critiqueBlock || '(비평이 없습니다.)',
+    '',
+    '## 이번 라운드에서 할 일',
+    [
+      '1) 채택한 내용과 버린 내용을 구분해 적는다 (버린 이유도 함께).',
+      '2) 비평에서 지적된 오류는 고쳐서 반영한다.',
+      '3) 합의되지 않은 쟁점은 “합의 안 됨”으로 따로 적는다.',
+      '4) 확인하지 못한 것은 확인 불가로 적는다.',
+    ].join('\n'),
+    '',
+    '## OUTPUT FORMAT',
+    [
+      '한국어로 답하세요.',
+      '1) 합의 요약 — 3줄 이내',
+      '2) 최종 작업 내용 — 항목별로',
+      '3) 채택/보류한 의견 — 각각 이유',
+      '4) 합의 안 된 쟁점 — 확인이 필요한 것',
+      '5) NEXT HANDOFF — 다음 AI가 이어받을 3~5줄',
+    ].join('\n'),
+  ].join('\n');
+}
+
+/* ── 단계별 피드백 재실행 ────────────────────────────────────────────────── */
+
+/**
+ * Record a revised result for an already-run step WITHOUT moving the pipeline
+ * pointer (the next step must not be skipped by a revision).
+ */
+export function applyRevisedResult(task, step, text, state, meta = {}) {
+  const body = String(text || '').trim();
+  if (!body) throw new Error('재실행 결과가 비어 있습니다.');
+  if (!Array.isArray(step.revisions)) step.revisions = [];
+  const attempt = step.revisions.length + 1;
+  step.revisions.push({
+    attempt,
+    at: nowIso(),
+    comment: String(meta.comment || '').trim(),
+    source: meta.source || 'MANUAL',
+    providerLabel: meta.providerLabel || '',
+    model: meta.model || '',
+    previousLength: String(step.result || '').length,
+    length: body.length,
+  });
+  step.result = body;
+  step.status = STEP_STATUS.COMPLETED;
+  step.completedAt = nowIso();
+  step.failedReason = '';
+  step.apiError = null;
+  if (task.status === TASK_STATUS.PLANNED) {
+    task.status = TASK_STATUS.RUNNING;
+    task.startedAt = task.startedAt || nowIso();
+  }
+  activityPush(state, {
+    type: 'STEP_REVISED',
+    level: 'success',
+    actor: meta.memberId || step.role,
+    taskId: task.id,
+    message: `${step.index}단계 ${step.name} 재실행 ${attempt}회차 — 결과 ${body.length.toLocaleString()}자로 갱신${
+      meta.comment ? ` (지시: ${String(meta.comment).slice(0, 60)})` : ''
+    }.`,
+  });
+  touchTask(task);
+  return attempt;
+}
+
+/**
+ * 병렬/토론 결과를 이 단계 결과로 반영한다.
+ * 처음 결과를 넣는 단계면 applyResult(다음 단계 활성화), 이미 결과가 있으면
+ * applyRevisedResult(단계 순서 유지)를 쓴다.
+ */
+export function applyParallelResult(task, step, text, state, meta = {}) {
+  const body = String(text || '').trim();
+  if (!body) throw new Error('반영할 답변이 비어 있습니다.');
+  const hasResult = Boolean(String(step.result || '').trim()) || step.status === STEP_STATUS.COMPLETED;
+  if (hasResult) {
+    return { applied: 'REVISION', attempt: applyRevisedResult(task, step, body, state, meta) };
+  }
+  const next = applyResult(task, step, body, state);
+  if (Array.isArray(step.revisions) && meta.comment) {
+    step.revisions.push({
+      attempt: 1,
+      at: nowIso(),
+      comment: String(meta.comment),
+      source: meta.source || 'PARALLEL',
+      providerLabel: meta.providerLabel || '',
+      model: meta.model || '',
+      previousLength: 0,
+      length: body.length,
+    });
+  }
+  activityPush(state, {
+    type: 'PARALLEL_APPLIED',
+    level: 'info',
+    actor: meta.memberId || step.role,
+    taskId: task.id,
+    message: `${step.index}단계 ${step.name} — ${meta.source || '병렬 모드'} 결과를 단계 결과로 반영했습니다${next ? ` (다음: ${next.index}단계 ${next.name})` : ''}.`,
+  });
+  return { applied: 'RESULT', next };
 }
 
 /* ── Status transitions ──────────────────────────────────────────────────── */
@@ -603,7 +857,32 @@ export function qaEnsure(task) {
     const fresh = makeQA();
     if (!task.qa.checklist) task.qa.checklist = fresh.checklist;
   }
+  // v1.5.0 모바일 페르소나 4종 — 기존 저장 상태에도 빠진 항목만 더한다(판정은 유지).
+  if (!Array.isArray(task.qa.personas)) task.qa.personas = [];
+  for (const def of QA_PERSONAS) {
+    if (!task.qa.personas.some((p) => p && p.key === def.key)) {
+      task.qa.personas.push({ key: def.key, status: 'PENDING', note: '' });
+    }
+  }
   return task.qa;
+}
+
+export function qaPersonaSet(task, key, status, note) {
+  const qa = qaEnsure(task);
+  const item = qa.personas.find((p) => p.key === key);
+  if (!item) return;
+  item.status = status;
+  if (typeof note === 'string') item.note = note;
+}
+
+export function qaPersonaTotals(task) {
+  const qa = qaEnsure(task);
+  const t = { PASS: 0, FAIL: 0, WARNING: 0, 'N/A': 0, PENDING: 0 };
+  qa.personas.forEach((p) => {
+    if (t[p.status] === undefined) t.PENDING += 1;
+    else t[p.status] += 1;
+  });
+  return t;
 }
 
 export function qaSetItem(task, key, status, note) {
@@ -691,23 +970,30 @@ export function createFixTask(sourceTask, state, issueIds) {
     prompt: null,
     result: null,
     note: '',
+    focus: '이슈의 재현 경로(Steps to Reproduce)를 그대로 따라가 원인을 확인하고, 테스트 기준(수용 기준)으로 결과를 판정한다.',
     startedAt: null,
     completedAt: null,
     failedReason: '',
+    revisions: [],
+    parallel: null,
   }));
 
   const project = projectById(state, sourceTask.projectId);
+  const testCriteria = [...(sourceTask.acceptance || [])];
+  const reproLines = issues
+    .map((i, n) => `${n + 1}. [${i.severity}] ${i.problem || '(제목 없음)'} — 재현 경로: ${String(i.steps || '').trim() || '미기재'}`)
+    .join('\n');
   const issueText = issues
     .map(
       (i, n) =>
-        `${n + 1}. [${i.severity}] ${i.problem || '(제목 없음)'} — 파일: ${i.file || '미지정'}\n   증상: ${i.description || '-'}\n   제안: ${i.suggestedFix || '-'}`,
+        `${n + 1}. [${i.severity}] ${i.problem || '(제목 없음)'} — 파일: ${i.file || '미지정'}\n   증상: ${i.description || '-'}\n   재현 경로(Steps to Reproduce): ${String(i.steps || '').trim() || '미기재'}\n   제안: ${i.suggestedFix || '-'}`,
     )
     .join('\n');
 
   const task = {
     id: uniqueTaskId(state),
     title: `[수정] ${sourceTask.title}`,
-    goal: `${sourceTask.id} QA에서 나온 ${issues.length}건의 이슈를 수정하고 재검증한다.`,
+    goal: `${sourceTask.id} QA에서 나온 ${issues.length}건의 이슈를 재현 경로대로 따라가 수정하고 재검증한다.`,
     priority: issues.some((i) => i.severity === 'CRITICAL') ? 'URGENT' : 'HIGH',
     type: 'FIX',
     projectId: sourceTask.projectId,
@@ -717,7 +1003,8 @@ export function createFixTask(sourceTask, state, issueIds) {
     completedAt: null,
     requirements: [
       `원본 작업 ${sourceTask.id}의 QA 이슈 ${issues.length}건을 모두 처리`,
-      '이슈별 재현 조건과 수정 전/후 동작 비교 기록',
+      '이슈별 재현 경로(Steps to Reproduce)를 그대로 따라 수정 전/후 동작 비교 기록',
+      `테스트 기준: ${testCriteria.length ? testCriteria.join(' · ') : '수용 기준 없음 — QA 판정 메모로 대신한다'}`,
       '기존 기능 회귀 없음 확인',
       '390×844 / 1440×900 가로 넘침 0px · 콘솔 오류 0건',
     ],
@@ -730,6 +1017,8 @@ export function createFixTask(sourceTask, state, issueIds) {
     parentTaskId: sourceTask.id,
     fixIssues: issues,
     issueDigest: issueText,
+    reproSteps: reproLines,
+    testCriteria,
     steps,
     github: makeGitHubTrack(),
     qa: makeQA(),

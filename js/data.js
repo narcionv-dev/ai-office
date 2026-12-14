@@ -506,6 +506,34 @@ export const WORKFLOW_STEPS = [
   },
 ];
 
+/**
+ * 모바일 페르소나 4종 — 15항목 체크리스트와 별도로, 실제 손님이 쓰는 조건에서
+ * 화면이 버티는지 확인하는 항목(mobile-agent-testers 참고).
+ * 판정은 PENDING / PASS / FAIL / WARNING / N/A.
+ */
+export const QA_PERSONAS = [
+  {
+    key: 'large_text',
+    label: '큰 글자 200%',
+    hint: '브라우저·OS 글자 크기를 200%로 올려도 카드 제목·버튼·배지 문구가 잘리거나 겹치지 않는지 확인합니다.',
+  },
+  {
+    key: 'small_360',
+    label: '360px 작은 화면',
+    hint: '360×640 뷰포트에서 가로 스크롤 없이 읽히고, 버튼 터치 영역이 44px 이상인지 확인합니다.',
+  },
+  {
+    key: 'dark',
+    label: '다크모드',
+    hint: '다크 테마에서 대비·테두리·상태색이 읽히고 흰 배경이 남지 않는지 확인합니다.',
+  },
+  {
+    key: 'first_visit',
+    label: '첫 방문 초보 사용자',
+    hint: '처음 연 사람이 설명 없이 첫 행동(계획 만들기 → 시작)을 찾고 끝까지 갈 수 있는지 확인합니다.',
+  },
+];
+
 /** The 15 QA checklist items. */
 export const QA_CHECKLIST = [
   { key: 'existing', label: '기존 기능 정상 작동' },
@@ -627,6 +655,9 @@ export function makeSteps() {
     failedReason: '',
     apiError: null,
     apiRun: null,
+    // v1.5.0 — 단계별 피드백 재실행 이력 / 병렬·토론 실행 기록
+    revisions: [],
+    parallel: null,
   }));
 }
 
@@ -636,8 +667,26 @@ export function makeQA() {
     verdictNote: '',
     checkedAt: null,
     checklist: QA_CHECKLIST.map((item) => ({ key: item.key, status: 'PENDING', note: '' })),
+    personas: QA_PERSONAS.map((p) => ({ key: p.key, status: 'PENDING', note: '' })),
     issues: [],
   };
+}
+
+/**
+ * 프로젝트 메모리 승격 — 검수에서 확인한 규칙/교정 사항을 rules·doNot에 1클릭 저장.
+ * 같은 줄이 이미 있으면 더하지 않고 그 사실을 돌려준다(중복 방지).
+ * @returns {{added: boolean, kind: 'rules'|'doNot', text: string, reason: string}}
+ */
+export function promoteToProjectMemory(project, kind, text) {
+  const list = kind === 'doNot' ? 'doNot' : 'rules';
+  const line = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!project || !project.memory) return { added: false, kind: list, text: line, reason: '프로젝트 메모리가 없습니다.' };
+  if (!line) return { added: false, kind: list, text: line, reason: '저장할 문장이 비어 있습니다.' };
+  if (!Array.isArray(project.memory[list])) project.memory[list] = [];
+  const exists = project.memory[list].some((r) => String(r).replace(/\s+/g, ' ').trim() === line);
+  if (exists) return { added: false, kind: list, text: line, reason: '이미 같은 내용이 있습니다.' };
+  project.memory[list].push(line);
+  return { added: true, kind: list, text: line, reason: '' };
 }
 
 export function makeGitHubTrack() {
@@ -963,7 +1012,7 @@ export const SEED_PROJECTS = [
         '기존 10개 라우트·화면 구조 임의 변경 금지',
       ],
       design: ['라이트/다크 CSS 토큰, 인디고 #4f46e5 포인트, 카드·배지·9단계 스테퍼'],
-      current: 'v1.4.0 — 시드 프로젝트 6개·AI 문서 6종, GitHub 워크플로(PR), LLM 8종(무료 5·유료 3), 429 폴백·0원 무료 팀·작업→PR 프리필.',
+      current: 'v1.5.0 — 병렬·토론 모드, 단계별 피드백 재실행, 프로젝트 메모리 1클릭 승격, 모바일 페르소나 QA 4종·재현 경로. 시드 프로젝트 6개·AI 문서 6종, GitHub 워크플로(PR), LLM 8종(무료 5·유료 3), 429 폴백·0원 무료 팀·작업→PR 프리필.',
     },
     docPaths: [
       'AI/MASTER.md',

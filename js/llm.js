@@ -19,7 +19,8 @@
  * this module dispatches to it and implements the others.
  */
 
-import * as ANTHROPIC from './claude.js?v=1.5.0';
+import * as ANTHROPIC from './claude.js?v=1.6.0';
+import { relayConfigured, relayFetch, getRelayConfig } from './relay.js?v=1.6.0';
 
 export const MAX_TOKENS = 4096;
 
@@ -234,6 +235,38 @@ export const CONSTRAINED_PROVIDERS = [
 
 export const constrainedById = (id) => CONSTRAINED_PROVIDERS.find((p) => p.id === id) || null;
 
+/**
+ * A CORS-blocked provider shaped like a normal PROVIDER, so a member whose
+ * endpoint is one of these hosts can be shown honestly and called once a
+ * Cloudflare Worker relay is configured (relayOnly: true).
+ */
+export function relayProvider(constrained) {
+  if (!constrained) return null;
+  if (relayProvider._cache[constrained.id]) return relayProvider._cache[constrained.id];
+  const p = {
+    id: constrained.id,
+    label: constrained.label,
+    short: constrained.short,
+    host: constrained.host,
+    endpoint: constrained.endpoint,
+    defaultModel: constrained.models[0],
+    models: constrained.models.map((id) => ({ id, label: id })),
+    keysUrl: constrained.keysUrl,
+    freeTier: true,
+    cors: 'blocked',
+    relayOnly: true,
+    reason: constrained.reason,
+    proxy: constrained.proxy,
+    note: `${constrained.reason} ${constrained.proxy}`,
+  };
+  relayProvider._cache[constrained.id] = p;
+  return p;
+}
+relayProvider._cache = {};
+
+/** True when this provider can only be reached through the user's Worker relay. */
+export const isRelayOnly = (provider) => Boolean(provider && provider.relayOnly);
+
 /** Preferred order when a free tier runs out (429) and the run falls back. */
 export const FALLBACK_ORDER = ['gemini', 'groq', 'openrouter', 'zai', 'cohere'];
 
@@ -251,14 +284,22 @@ function hostOf(endpoint) {
 export function providerForEndpoint(endpoint) {
   const host = hostOf(endpoint);
   if (!host) return null;
-  return (
-    PROVIDERS.find((p) => host === p.host || host.endsWith(`.${p.host}`)) || null
-  );
+  const direct = PROVIDERS.find((p) => host === p.host || host.endsWith(`.${p.host}`));
+  if (direct) return direct;
+  const constrained = CONSTRAINED_PROVIDERS.find((p) => host === p.host || host.endsWith(`.${p.host}`));
+  return constrained ? relayProvider(constrained) : null;
 }
 
 /** True for a member connected through one of the supported APIs. */
 export function isApiMember(member) {
-  return Boolean(member) && member.connectionType === 'API' && Boolean(providerForEndpoint(member.endpoint));
+  if (!member || member.connectionType !== 'API') return false;
+  const p = providerForEndpoint(member.endpoint);
+  if (!p) return false;
+  // CORS-blocked providers (NVIDIA NIM · HASA · Cloudflare Workers AI · SambaNova)
+  // only become callable once the user's Worker relay is configured — until then
+  // they stay non-API so no broken call button appears (v1.4 contract kept).
+  if (p.relayOnly && !relayConfigured()) return false;
+  return true;
 }
 
 export function providerOf(member) {
@@ -423,13 +464,21 @@ async function postJson(url, headers, payload, { provider, timeoutMs = 120000 } 
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), Math.max(1000, timeoutMs)) : null;
   let res;
+  const relayed = relayConfigured();
   try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: typeof payload === 'string' ? payload : JSON.stringify(payload),
-      signal: controller ? controller.signal : undefined,
-    });
+    res = relayed
+      ? await relayFetch({
+          target: url,
+          headers,
+          body: typeof payload === 'string' ? payload : JSON.stringify(payload),
+          signal: controller ? controller.signal : undefined,
+        })
+      : await fetch(url, {
+          method: 'POST',
+          headers,
+          body: typeof payload === 'string' ? payload : JSON.stringify(payload),
+          signal: controller ? controller.signal : undefined,
+        });
   } catch (err) {
     if (timer) clearTimeout(timer);
     if (err && err.name === 'AbortError') {
@@ -438,6 +487,9 @@ async function postJson(url, headers, payload, { provider, timeoutMs = 120000 } 
         provider: provider && provider.id,
         retryable: true,
       });
+    }
+    if (err && err.relay) {
+      throw new LLMError(err.message, { code: 'RELAY_NETWORK', provider: provider && provider.id, retryable: true });
     }
     const corsHint =
       provider && provider.id === 'openai'
@@ -460,7 +512,16 @@ async function postJson(url, headers, payload, { provider, timeoutMs = 120000 } 
   } catch (err) {
     data = null;
   }
-  if (!res.ok) throw describeError(provider, res.status, data, rawText);
+  if (!res.ok) {
+    // The Worker's own answers (passcode / allowlist) are not provider errors.
+    if (relayed && data && typeof data.error === 'string' && /passcode|TEAM_PASSCODE|target host not allowed|invalid JSON envelope/i.test(data.error)) {
+      throw new LLMError(
+        `릴레이 워커 오류 — ${snippet(data.error, 120)}. 설정의 팀 패스코드가 Worker의 TEAM_PASSCODE와 같은지, 대상 호스트가 Worker 허용 목록에 있는지 확인하세요.`,
+        { code: 'RELAY_AUTH', provider: provider && provider.id, status: res.status },
+      );
+    }
+    throw describeError(provider, res.status, data, rawText);
+  }
   return data || {};
 }
 
@@ -551,12 +612,20 @@ async function callOpenAICompatible({ provider, endpoint, apiKey, model, prompt,
 
   const choice = (data.choices || [])[0] || null;
   const msg = (choice && choice.message) || {};
+  // Cloudflare Workers AI answers { result: { response } } rather than OpenAI's
+  // { choices: [...] }, so the same adapter reads that shape too (relay path).
+  const alt =
+    data && data.result && typeof data.result.response === 'string'
+      ? data.result.response
+      : data && data.result && typeof data.result.text === 'string'
+        ? data.result.text
+        : '';
   const text =
-    typeof msg.content === 'string'
+    (typeof msg.content === 'string'
       ? msg.content.trim()
       : Array.isArray(msg.content)
         ? joinTexts(msg.content.map((c) => ({ text: c && (c.text || '') })))
-        : '';
+        : '') || alt.trim();
   if (!text) {
     const refusal = msg.refusal || (choice && choice.finish_reason === 'content_filter' ? 'content_filter' : '');
     throw new LLMError(
@@ -654,6 +723,12 @@ export async function callLLM({
   if (!key) {
     throw new LLMError(`${p.label} API 키가 없습니다. 설정에서 키를 먼저 넣어 주세요.`, { code: 'NO_KEY', provider: p.id });
   }
+  if (p.relayOnly && !relayConfigured()) {
+    throw new LLMError(
+      `${p.label}은(는) 브라우저에서 직접 호출하면 CORS로 막힙니다. ${p.reason || ''} 설정 → 무료 릴레이(Cloudflare Workers)에 Worker URL과 팀 패스코드를 넣으면 이 호출이 릴레이를 거쳐 나갑니다.`,
+      { code: 'RELAY_REQUIRED', provider: p.id },
+    );
+  }
   const body = String(prompt || '').trim();
   if (!body) throw new LLMError('보낼 프롬프트가 비어 있습니다.', { code: 'EMPTY_PROMPT', provider: p.id });
   const chosen = model || p.defaultModel;
@@ -713,6 +788,7 @@ export function redactKey(text, key) {
  * @returns {Array<object>} members in fallback order (never the current one)
  */export function fallbackCandidates({ member, team, hasKey }) {
   const current = member ? providerOf(member) : null;
+  const relayed = relayConfigured();
   const usable = (team || []).filter(
     (m) =>
       m &&
@@ -720,6 +796,7 @@ export function redactKey(text, key) {
       m.enabled !== false &&
       isApiMember(m) &&
       providerOf(m).id !== (current && current.id) &&
+      (relayed || !providerOf(m).relayOnly) &&
       (typeof hasKey === 'function' ? hasKey(m.id) : true),
   );
   const rank = (m) => {
@@ -736,12 +813,14 @@ export function redactKey(text, key) {
  * @returns {Array<{member: object, hasKey: boolean, free: boolean, provider: object|null}>}
  */
 export function parallelCandidates({ team, hasKey } = {}) {
+  const relayed = relayConfigured();
   const rank = (m) => {
     const i = FALLBACK_ORDER.indexOf(providerOf(m).id);
     return i === -1 ? FALLBACK_ORDER.length : i;
   };
   return (team || [])
     .filter((m) => m && m.enabled !== false && isApiMember(m))
+    .filter((m) => relayed || !providerOf(m).relayOnly)
     .map((m) => {
       const p = providerOf(m);
       return {
@@ -837,6 +916,59 @@ export async function testLLMConnection({ member, provider, endpoint, apiKey, mo
       tone: badge.tone,
     };
   }
+}
+
+/* ── Free API status board (v1.6.0 · #/dashboard) ───────────────────────── */
+
+/** 상태 이름 — 화면과 검증이 같은 값을 쓴다. */
+export const FREE_STATUS = {
+  CONNECTED: { label: '연결됨', tone: 'ok' },
+  KEYED: { label: '키 있음 · 확인 전', tone: 'api' },
+  LIMITED: { label: '429 제한', tone: 'work' },
+  FALLBACK: { label: '폴백 가능', tone: 'ready' },
+  EMPTY: { label: '키 없음', tone: 'skip' },
+  NO_MEMBER: { label: '멤버 없음', tone: 'skip' },
+};
+
+/**
+ * 오늘의 무료 API 상태 — 무료 프로바이더별로 키·마지막 연결 확인(200/429)을 읽어
+ * 연결됨 / 429 제한 / 폴백 가능을 사실대로 정리한다. 확인되지 않은 것은 '확인 전'이다.
+ * @returns {Array<object>} one row per free provider (PROVIDERS freeTier)
+ */
+export function freeApiStatuses({ team, getKey, autoFallback = true } = {}) {
+  const members = (team || []).filter((m) => m && m.enabled !== false && isApiMember(m));
+  const has = (m) => (typeof getKey === 'function' ? Boolean(getKey(m.id)) : false);
+  const keyed = members.filter(has).length;
+  return PROVIDERS.filter((p) => p.freeTier).map((p) => {
+    // 한 프로바이더에 멤버가 둘 이상(시드·프리셋·직접 추가)일 수 있으므로
+    // 키가 있는 멤버를 먼저 고른다 — 화면이 실제로 쓸 수 있는 쪽을 보여 준다.
+    const same = members.filter((m) => providerOf(m) && providerOf(m).id === p.id);
+    const member = same.find(has) || same[0] || null;
+    const key = member ? has(member) : false;
+    const check = member && member.apiCheck ? member.apiCheck : null;
+    const limited = Boolean(check && (check.badge === '429' || check.code === 'RATE_LIMIT' || check.status === 429));
+    const verified = Boolean(check && check.badge === '200');
+    let state = 'NO_MEMBER';
+    if (member && key && limited) state = 'LIMITED';
+    else if (member && key && verified) state = 'CONNECTED';
+    else if (member && key) state = 'KEYED';
+    else if (member && !key && autoFallback && keyed > 0) state = 'FALLBACK';
+    else if (member) state = 'EMPTY';
+    return {
+      id: p.id,
+      label: p.label,
+      short: p.short,
+      state,
+      statusLabel: FREE_STATUS[state].label,
+      tone: FREE_STATUS[state].tone,
+      memberId: member ? member.id : '',
+      memberName: member ? member.name : '',
+      model: member ? resolveModel(member) : p.defaultModel,
+      hasKey: key,
+      checkAt: check ? check.at || '' : '',
+      checkBadge: check ? check.badge || '' : '',
+    };
+  });
 }
 
 /** A short human line for a stored apiRun record. */

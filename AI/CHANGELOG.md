@@ -12,6 +12,35 @@
 
 ---
 
+## 2026-12-15 (v1.6.0 — PIN 팀 키 번들 · 무료 API 상태판 · 노션 양식 · Cloudflare 릴레이, 까바 PR)
+- **날짜**: 2026-12-15
+- **작업 내용**:
+  - **PIN 키 번들**(`#/settings`, `js/keyshare.js`) — sessionStorage의 API 키를 4자리 이상 PIN으로 암호화한
+    `AIOFFICE-KEY:1:<salt>.<iv>.<cipher>` 1줄로 내보낸다(PBKDF2-SHA256 210,000회 → AES-GCM 256, AAD `AIOFFICE-KEY:1`).
+    다른 기기·팀원이 1줄 + PIN으로 불러오면 키가 **sessionStorage에만** 복원된다. PIN이 틀리거나 문자열이 깨지면
+    아무 키도 저장하지 않고 이유를 보여 주며, **[전체 키 초기화]** 로 이 탭의 키 슬롯을 모두 지운다.
+    공유 주의(믿는 팀원에게만·공개 채널 금지·6자리 이상 권장)를 카드에 적는다.
+  - **오늘의 무료 API 상태판**(`#/dashboard`) — 무료 프로바이더 5종(Gemini·Groq·OpenRouter·Z.ai·Cohere)별로
+    마지막 연결 확인(`apiCheck`)과 키 유무를 읽어 **연결됨(200) / 429 제한 / 폴백 가능 / 키 있음·확인 전**을 정리.
+    같은 프로바이더에 멤버가 여럿이면 키가 있는 멤버를 먼저 고른다. **[팀 키 번들 불러오기]** 모달 즉시 열림.
+  - **노션 토론방 `[이름]` 양식**(`#/tasks`) — 단계 결과와 토론 합의안 아래에 `[까바]` 머리말 + 작업·단계·프로젝트
+    머리말 + 본문 + 구분선의 노션 마크다운 1클릭 복사. 작성자명은 설정에서 바꾼다(`settings.authorName`, 기본 `까바`).
+  - **Cloudflare Workers 무료 릴레이**(선택, `js/relay.js`) — `#/settings`·`#/team`에 `worker.js` 템플릿 보기·복사와
+    Worker URL·팀 패스코드 입력칸(sessionStorage)을 둔다. 둘 다 있으면 `llm.js`의 `postJson()`과 `claude.js` 호출이
+    `POST <worker>` + `{ target, headers, body }` 엔벨로프로 나가고, 없으면 기존의 프로바이더 직접 호출을 유지한다.
+    Worker는 허용 목록(지원 8종 + NVIDIA·HASA·Cloudflare·SambaNova)과 `TEAM_PASSCODE`를 검사한다.
+    CORS로 막혔던 NVIDIA NIM·HASA·Cloudflare Workers AI·SambaNova는 **릴레이가 있을 때만** API 멤버로 인식해
+    실행하고(없으면 호출 버튼을 만들지 않고 이유를 안내 — v1.4 계약 유지), Worker 자체 오류는 `RELAY_AUTH`,
+    Worker 연결 실패는 `RELAY_NETWORK`로 구분한다. Cloudflare Workers AI의 `{ result: { response } }` 응답도 읽는다.
+- **변경 파일**: `js/keyshare.js`(신규) · `js/relay.js`(신규) · `js/llm.js` · `js/claude.js` · `js/app.js` · `js/data.js` ·
+  `styles.css` · `index.html` · `tests/verify.py` · `README.md` · `AI/*.md`
+- **변경 이유**: 사용자(까바) — “AI OFFICE API 공유·활성화” v1.6.0 지시서(팀 키 공유·무료 API 상태 확인·노션 토론방 양식·무료 릴레이)
+- **테스트 결과**: `python3 tests/verify.py` **ALL PASS (203/203)** — 1440×900·390×844(추가로 360×640) 넘침 0px,
+  콘솔/페이지 오류 0건. 스크린샷 `/workspace/work/ai-office-v160-shots/`
+- **주의사항**: `?v=` 1.5.0 → **1.6.0**. 번들·패스코드는 세션 메모리·sessionStorage에만 두고 코드·문서·`localStorage`에 넣지 않는다.
+  릴레이는 남의 Worker 주소를 넣으면 키가 그쪽으로 가므로 UI에 경고를 둔다. `worker.js` 템플릿의 `TEAM_PASSCODE`는
+  Cloudflare의 Secret로 넣는다. 이전 v1.5.0 병렬·토론·페르소나 QA는 그대로 유지된다.
+
 ## 2026-12-15 (v1.5.0 — 병렬·토론 모드 + 단계별 피드백 재실행 + 페르소나 QA, 까바 PR)
 - **날짜**: 2026-12-15
 - **작업 내용**:

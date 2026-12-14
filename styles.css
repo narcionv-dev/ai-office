@@ -2790,7 +2790,7 @@ pre,
 }
 
 /* =============================================================================
-   v1.5.0 — 병렬·토론 모드 · 단계별 피드백 재실행 · 모바일 페르소나 QA
+   v1.6.0 — PIN 키 번들 · 무료 API 상태판 · 노션 양식 · Cloudflare 릴레이 (v1.5.0 병렬·토론·페르소나 QA 포함)
    ========================================================================== */
 
 /* ── 병렬/토론 패널 ─────────────────────────────────────────────────────── */
@@ -3031,5 +3031,125 @@ pre,
 @media (max-width: 480px) {
   .qa-task-select {
     width: 100%;
+  }
+}
+
+/* ── v1.6.0 · PIN 키 번들 ───────────────────────────────────────────────── */
+
+.bundle-out {
+  width: 100%;
+  min-height: 64px;
+  font-size: 11px;
+  line-height: 1.5;
+  word-break: break-all;
+  background: var(--surface-2);
+}
+
+.bundle-keys {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+.bundle-keys li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.bundle-result {
+  margin-top: 4px;
+}
+
+/* ── v1.6.0 · 무료 API 상태판 ───────────────────────────────────────────── */
+
+.free-api-rows {
+  display: grid;
+  gap: 6px;
+}
+
+.free-api-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.free-api-row[data-free-state="LIMITED"] {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
+}
+
+.fa-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.fa-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.fa-sub {
+  font-size: 11px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.free-api-row .badge {
+  flex: 0 0 auto;
+}
+
+/* ── v1.6.0 · Cloudflare 릴레이 ─────────────────────────────────────────── */
+
+.relay-template {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--surface-2);
+}
+
+.relay-template summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.relay-code {
+  margin: 8px 0 0;
+  padding: 10px;
+  max-height: 260px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: pre;
+  tab-size: 2;
+}
+
+@media (max-width: 420px) {
+  .free-api-row {
+    flex-wrap: wrap;
+  }
+
+  .free-api-row .badge {
+    margin-left: auto;
   }
 }

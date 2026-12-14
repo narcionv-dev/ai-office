@@ -34,12 +34,14 @@ import {
   normalizeInitials,
   uniqueMemberId,
   nowIso,
-} from './data.js?v=1.5.0';
-import { planTask, PLAN_SAMPLES } from './planner.js?v=1.5.0';
-import * as W from './workflow.js?v=1.5.0';
-import * as GH from './github.js?v=1.5.0';
-import * as LLM from './llm.js?v=1.5.0';
-import * as D from './diff.js?v=1.5.0';
+} from './data.js?v=1.6.0';
+import { planTask, PLAN_SAMPLES } from './planner.js?v=1.6.0';
+import * as W from './workflow.js?v=1.6.0';
+import * as GH from './github.js?v=1.6.0';
+import * as LLM from './llm.js?v=1.6.0';
+import * as D from './diff.js?v=1.6.0';
+import * as KEYS from './keyshare.js?v=1.6.0';
+import * as RELAY from './relay.js?v=1.6.0';
 
 /* ── State ───────────────────────────────────────────────────────────────── */
 
@@ -64,6 +66,11 @@ const ui = {
   parSel: {}, // `${taskId}:${stepIndex}` -> [memberId]
   parRun: null, // { taskId, stepIndex, mode, phase, done, total }
   rev: null, // { taskId, stepIndex, comment, card, source }
+  // v1.6.0 — PIN 키 번들(세션 메모리: 내보낸 1줄·결과 안내), 릴레이 확인 결과, 마지막 노션 양식
+  bundleOut: '', // 이번 탭에서 만든 1줄 문자열(새로고침하면 사라짐)
+  bundleResult: null, // { ok, message, applied:[], skipped:[] }
+  relayTest: null, // { ok, message, latencyMs }
+  lastNotion: '', // 마지막으로 복사한 노션 마크다운(검증·재복사용, localStorage 아님)
 };
 
 /* ── Utilities ───────────────────────────────────────────────────────────── */
@@ -424,7 +431,7 @@ function viewDashboard() {
     <section class="hero">
       <div class="hero-top">
         <div>
-          <div class="eyebrow">AI OFFICE · v1.5 MVP</div>
+          <div class="eyebrow">AI OFFICE · v1.6</div>
           <h1>여러 AI를 한 팀처럼 굴리는 작업실</h1>
           <p>기획(ChatGPT) → 디자인(Muse) → 개발(Pickle 1) → QA(Pickle 2) → 모션(Kling) → 저장(GitHub).
           각 단계의 결과가 다음 AI의 작업 카드에 자동으로 이어집니다.</p>
@@ -490,6 +497,7 @@ function viewDashboard() {
       </div>
 
       <div class="stack">
+        ${freeApiCardHtml()}
         <div class="card">
           <div class="card-head"><h2>AI 팀 커넥터</h2><a class="btn btn-sm btn-ghost" href="#/team">관리</a></div>
           <div class="card-body">
@@ -917,6 +925,11 @@ function parEntryHtml(entry, task, step, { demo, kind }) {
           ? `<span class="hint">모의 결과는 단계 결과로 저장하지 않습니다.</span>`
           : ''
     }
+    ${
+      kind === 'CONSENSUS' && ok && !demo
+        ? `<button class="btn btn-sm btn-ghost" type="button" data-action="copy-notion" data-task="${esc(task.id)}" data-step="${step.index}" data-kind="CONSENSUS" data-member="${esc(entry.memberId || '')}">[${esc(notionWriter())}] 노션 양식 복사</button>`
+        : ''
+    }
   </div>`;
 }
 
@@ -1023,6 +1036,7 @@ function viewTaskDetail(taskId) {
   const ai = stepAi(step);
   const aiMember = memberById(state, step.role);
   const apiMember = LLM.isApiMember(aiMember);
+  const apiProv = LLM.providerOf(aiMember);
   const apiRunning = Boolean(ui.apiRun && ui.apiRun.taskId === task.id && ui.apiRun.stepIndex === step.index);
   const apiButton = apiMember
     ? `<button class="btn btn-api" type="button" data-action="api-run" data-task="${esc(task.id)}" data-step="${step.index}" ${apiRunning ? 'disabled' : ''}>${apiRunning ? '⏳ 실행 중…' : '▶ API 실행'}</button>`
@@ -1162,6 +1176,11 @@ function viewTaskDetail(taskId) {
                 : ''
             }
             ${apiMember && !apiRunning && !LLM.getMemberKey(aiMember.id) ? `<div class="notice warn"><span class="n-icon">🔑</span><div>${esc(LLM.providerLabel(aiMember))} 키가 없습니다. <a href="#/settings">설정</a>에서 키를 넣으면 [▶ API 실행]이 동작합니다. 키는 sessionStorage에만 저장됩니다.</div></div>` : ''}
+            ${
+              apiMember && apiProv && apiProv.relayOnly && !RELAY.relayConfigured()
+                ? `<div class="notice warn"><span class="n-icon">🔀</span><div><strong>${esc(apiProv.short)} API는 브라우저 직접 호출이 CORS로 막혀 있습니다.</strong> <a href="#/settings">설정 → 무료 릴레이</a>에 Cloudflare Worker URL과 팀 패스코드를 넣으면 이 단계가 릴레이로 실행됩니다.</div></div>`
+                : ''
+            }
 
             <div>
               <div class="section-title">AI Task Card (복사해서 ${esc(roleName(step.role))}에 붙여넣기)</div>
@@ -1188,6 +1207,7 @@ function viewTaskDetail(taskId) {
                     ${step.apiRun && step.apiRun.fallbacks && step.apiRun.fallbacks.length ? `<div class="notice warn"><span class="n-icon">↪</span><div><strong>무료 한도(429) 폴백 이력</strong> — ${step.apiRun.fallbacks.map((f) => `${esc(f.providerLabel)}${f.status ? ` ${f.status}` : ''}`).join(' → ')} → <strong>${esc(step.apiRun.providerLabel)}</strong> 성공. 응답을 대신 만들지 않고, 실제 호출만 기록했습니다.</div></div>` : ''}
                     <div class="result-box" style="max-height:280px">${esc(step.result)}</div>
                     <div class="page-actions" style="margin-top:8px">
+                      <button class="btn btn-sm" type="button" data-action="copy-notion" data-task="${esc(task.id)}" data-step="${step.index}" data-kind="STEP">[${esc(notionWriter())}] 노션 양식 복사</button>
                       <button class="btn btn-sm" type="button" data-action="send-to-workflow" data-task="${esc(task.id)}" data-step="${step.index}">GitHub PR 워크플로로 보내기</button>
                       <span class="hint">${esc(p ? `${p.owner}/${p.repo} · ${p.branch}` : '프로젝트 미지정')} — 파일을 고르면 이 결과가 수정안으로 들어갑니다.</span>
                     </div>
@@ -1341,6 +1361,7 @@ function viewTeam() {
             ${apiCheckBadge(m)}
             <span class="badge badge-${m.connectionType === 'MANUAL' ? 'manual' : 'api'}">${esc(m.connectionType)}</span>
             ${isApi ? `<span class="badge badge-api">${esc(prov ? prov.short : 'API')} · API</span>` : ''}
+            ${prov && prov.relayOnly ? `<span class="badge badge-${isApi ? 'ok' : 'work'}" title="${esc(prov.reason || '')}">${isApi ? '릴레이 API' : '릴레이 필요'}</span>` : ''}
             ${m.custom ? '<span class="badge badge-ready">직접 추가</span>' : ''}
           </div>
         </div>
@@ -1363,6 +1384,7 @@ function viewTeam() {
                   : `<span class="badge badge-${isApi ? 'fail' : 'skip'}">${isApi ? '없음 — API 실행 불가' : '없음 (선택)'}</span>`
             }</dd>
             <dt>활성</dt><dd>${m.enabled ? '사용' : '중지'}</dd>
+            ${prov && prov.relayOnly && !RELAY.relayConfigured() ? `<dt>릴레이</dt><dd><span class="small">브라우저 직접 호출이 CORS로 막혀 있습니다 — <a href="#/settings">설정 → 무료 릴레이</a>에 Worker URL·팀 패스코드를 넣으면 이 멤버가 API로 실행됩니다.</span></dd>` : ''}
             ${isApi && m.apiCheck ? `<dt>연결 확인</dt><dd><div class="tag-row">${apiCheckBadge(m)}<span class="small muted">${esc(apiCheckLabel(m))}</span></div><div class="hint">${esc(m.apiCheck.message || '')}</div></dd>` : ''}
           </dl>
           <div class="result-box" style="max-height:96px">${esc(m.instructions)}</div>
@@ -1402,6 +1424,8 @@ function viewTeam() {
       </div>
     </div>
     <div class="grid grid-2">${cards}</div>
+
+    ${relayCardHtml()}
 
     <div class="card" style="margin-top:14px" id="cors-guide">
       <div class="card-head">
@@ -2683,6 +2707,277 @@ function viewNotifications() {
 
 /* ── Settings ────────────────────────────────────────────────────────────── */
 
+/* ── v1.6.0 · 팀 키 번들(PIN) · 무료 릴레이 · 노션 양식 ──────────────────── */
+
+/** sessionStorage에 키가 있는 API 멤버의 키 목록(내보내기 대상). */
+function apiKeyEntries() {
+  return state.team
+    .filter((m) => m && m.connectionType === 'API' && LLM.isApiMember(m) && Boolean(LLM.getMemberKey(m.id)))
+    .map((m) => ({
+      memberId: m.id,
+      name: m.name,
+      provider: (LLM.providerOf(m) || {}).id || '',
+      key: LLM.getMemberKey(m.id),
+    }));
+}
+
+function bundleResultHtml() {
+  const r = ui.bundleResult;
+  if (!r) return '';
+  const list = (r.applied || []).length
+    ? `<ul class="bundle-keys">${r.applied
+        .map(
+          (a) =>
+            `<li><span class="badge badge-ok">키 저장</span> ${esc(a.name)} <span class="muted small">${esc(a.provider || 'API')}${
+              a.renamed ? ' · 이 팀의 같은 프로바이더 멤버로 연결' : ''
+            }</span></li>`,
+        )
+        .join('')}</ul>`
+    : '';
+  const skipped = (r.skipped || []).length
+    ? `<div class="hint">건너뜀: ${r.skipped.map((s) => esc(s)).join(', ')}</div>`
+    : '';
+  return `<div class="notice ${r.ok ? '' : 'err'} bundle-result" data-bundle-result data-tone="${r.ok ? 'ok' : 'err'}"><span class="n-icon">${
+    r.ok ? '✓' : '✕'
+  }</span><div><strong>${esc(r.message)}</strong>${list}${skipped}</div></div>`;
+}
+
+function keyBundleCardHtml() {
+  const entries = apiKeyEntries();
+  return `
+    <div class="card" id="key-bundle-card">
+      <div class="card-head">
+        <h2>팀 키 번들 <span class="count">PIN 암호화</span></h2>
+        <span class="badge badge-api">AES-GCM · PBKDF2</span>
+      </div>
+      <div class="card-body stack" style="gap:12px">
+        <p class="hint" style="margin:0">이 브라우저 <span class="code">sessionStorage</span>에 있는 API 키 <strong>${entries.length}개</strong>를 4자리 이상 PIN으로 암호화해 <strong>1줄 문자열</strong>로 내보냅니다. 다른 기기·팀원은 같은 문자열 + PIN으로 불러오고, 복호화된 키는 <strong>sessionStorage에만</strong> 저장됩니다(백업 JSON·localStorage에는 들어가지 않습니다).</p>
+        <div class="field">
+          <label for="bundle-pin">PIN (4자리 이상)</label>
+          <input id="bundle-pin" class="input" data-input="bundle-pin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="내보낼 때와 불러올 때 같은 값" />
+        </div>
+        <div class="page-actions">
+          <button class="btn btn-primary" type="button" data-action="bundle-export">키 번들 내보내기</button>
+          <button class="btn" type="button" data-action="bundle-copy">1줄 복사</button>
+        </div>
+        <textarea class="textarea mono bundle-out" data-input="bundle-out" rows="3" readonly placeholder="내보낸 1줄 문자열이 여기에 표시됩니다.">${esc(ui.bundleOut || '')}</textarea>
+        <div class="divider"></div>
+        <div class="field">
+          <label for="bundle-in">불러올 1줄 문자열</label>
+          <textarea id="bundle-in" class="textarea mono" data-input="bundle-in" rows="3" placeholder="AIOFFICE-KEY:1:…"></textarea>
+        </div>
+        <div class="field">
+          <label for="bundle-import-pin">PIN</label>
+          <input id="bundle-import-pin" class="input" data-input="bundle-import-pin" type="password" inputmode="numeric" autocomplete="off" placeholder="번들 PIN" />
+        </div>
+        <div class="page-actions">
+          <button class="btn btn-primary" type="button" data-action="bundle-import">불러오기 (sessionStorage)</button>
+          <button class="btn btn-ghost" type="button" data-action="bundle-clear-all">전체 키 초기화</button>
+        </div>
+        ${bundleResultHtml()}
+        <div class="notice warn"><span class="n-icon">🔐</span><div><strong>공유 주의</strong> — 1줄 문자열은 PIN으로 잠근 키 묶음입니다. PIN을 함께 아는 사람은 모든 키를 꺼낼 수 있으니 <strong>믿는 팀원에게만</strong> 주고, 공개 채널·이슈·커밋에 올리지 마세요. PIN은 6자리 이상(숫자+문자)을 권합니다. 키가 샜다면 각 프로바이더 콘솔에서 폐기·재발급하세요.</div></div>
+      </div>
+    </div>`;
+}
+
+function relayCardHtml() {
+  const conf = RELAY.getRelayConfig();
+  const on = Boolean(conf.url && conf.pass);
+  const t = ui.relayTest;
+  return `
+    <div class="card" id="relay-card">
+      <div class="card-head">
+        <h2>무료 릴레이 <span class="count">Cloudflare Workers</span></h2>
+        <span class="badge badge-${on ? 'ok' : 'skip'}">${on ? `사용 중 · ${esc(conf.host)}` : '미설정 · 직접 호출'}</span>
+      </div>
+      <div class="card-body stack" style="gap:12px">
+        <p class="hint" style="margin:0">브라우저에서 직접 부를 수 없는 무료 API(NVIDIA NIM · HASA · Cloudflare Workers AI · SambaNova)와 방화벽·프록시 환경을 위해, 직접 배포한 Worker를 경유합니다. <strong>Worker URL이 비어 있으면 모든 호출은 지금처럼 프로바이더로 직접 나갑니다.</strong></p>
+        <div class="field">
+          <label for="relay-url">Worker URL</label>
+          <input id="relay-url" class="input mono" data-input="relay-url" value="${esc(conf.url)}" placeholder="https://ai-office-relay.<계정>.workers.dev" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="relay-pass">팀 패스코드 (Worker의 TEAM_PASSCODE)</label>
+          <input id="relay-pass" class="input" data-input="relay-pass" type="password" value="" placeholder="${
+            on ? '저장됨 — 변경하려면 새 값을 입력' : '패스코드'
+          }" autocomplete="off" />
+          <span class="hint">${on ? '패스코드는 sessionStorage에 저장되어 있습니다.' : 'Worker의 Settings → Variables and Secrets 에 넣은 값과 같아야 합니다.'}</span>
+        </div>
+        <div class="page-actions">
+          <button class="btn btn-primary" type="button" data-action="save-relay">저장 (세션)</button>
+          <button class="btn" type="button" data-action="test-relay">릴레이 확인</button>
+          <button class="btn btn-ghost" type="button" data-action="clear-relay">삭제</button>
+        </div>
+        ${
+          t
+            ? `<div class="notice ${t.ok ? '' : 'err'}" data-relay-test data-tone="${t.ok ? 'ok' : 'err'}"><span class="n-icon">${
+                t.ok ? '✓' : '✕'
+              }</span><div>${esc(t.message)}${t.latencyMs ? ` <span class="muted small">(${(t.latencyMs / 1000).toFixed(1)}s)</span>` : ''}</div></div>`
+            : ''
+        }
+        <details class="relay-template">
+          <summary>worker.js 템플릿 보기 · 복사</summary>
+          <div class="page-actions" style="margin-top:8px;align-items:center">
+            <button class="btn btn-sm" type="button" data-action="copy-worker-template">템플릿 복사</button>
+            <span class="hint">${RELAY.WORKER_TEMPLATE.length.toLocaleString()}자 · 허용 목록 ${LLM.CONSTRAINED_PROVIDERS.length + LLM.PROVIDERS.length}개 호스트</span>
+          </div>
+          <pre class="mono small relay-code" data-worker-template>${esc(RELAY.WORKER_TEMPLATE)}</pre>
+        </details>
+        <div class="notice"><span class="n-icon">ℹ️</span><div>Worker URL·패스코드는 <strong>sessionStorage</strong>에만 저장됩니다(탭을 닫으면 삭제, 백업 JSON 없음). 키는 앱이 그 Worker로만 보내고, Worker는 허용 목록의 프로바이더로 그대로 전달합니다. <strong>남의 Worker 주소는 넣지 마세요</strong> — 키가 그쪽으로 갑니다.</div></div>
+      </div>
+    </div>`;
+}
+
+function freeApiCardHtml() {
+  const rows = LLM.freeApiStatuses({
+    team: state.team,
+    getKey: LLM.getMemberKey,
+    autoFallback: state.settings.autoFallback !== false,
+  });
+  const relay = RELAY.getRelayConfig();
+  const relayOn = Boolean(relay.url && relay.pass);
+  const usable = rows.filter((r) => r.state === 'CONNECTED' || r.state === 'KEYED').length;
+  return `
+    <div class="card" id="free-api-status">
+      <div class="card-head">
+        <h2>오늘의 무료 API <span class="count">${usable}/${rows.length} 사용 가능</span></h2>
+        <span class="badge badge-${relayOn ? 'ok' : 'skip'}">${relayOn ? `릴레이 ${esc(relay.host)}` : '직접 호출'}</span>
+      </div>
+      <div class="card-body stack" style="gap:8px">
+        <div class="free-api-rows">
+          ${rows
+            .map(
+              (r) => `<div class="free-api-row" data-free-api="${esc(r.id)}" data-free-state="${esc(r.state)}">
+              <div class="fa-main">
+                <span class="fa-name">${esc(r.short)}</span>
+                <span class="fa-sub">${esc(r.memberName || '팀에 없음')} · ${esc(r.model)}${r.checkBadge ? ` · 확인 ${esc(r.checkBadge)}` : ''}</span>
+              </div>
+              <span class="badge badge-${esc(r.tone)}" data-free-label>${esc(r.statusLabel)}</span>
+            </div>`,
+            )
+            .join('')}
+        </div>
+        <span class="hint"><strong>연결됨</strong>은 키가 있고 마지막 연결 확인이 200, <strong>429 제한</strong>은 그 확인이 한도 초과였던 상태입니다. <strong>폴백 가능</strong>은 이 프로바이더 키가 없어도 다른 무료 키로 자동 폴백해 이어서 실행된다는 뜻입니다.</span>
+        ${relayOn ? `<span class="hint">릴레이 사용 중 — CORS로 막힌 무료 API(${LLM.CONSTRAINED_PROVIDERS.map((x) => esc(x.short)).join(' · ')})도 <a href="#/team">AI 팀</a>에 멤버로 추가하면 이 Worker를 거쳐 호출됩니다.</span>` : ''}
+        <div class="page-actions">
+          <button class="btn btn-sm btn-primary" type="button" data-action="open-bundle-import">팀 키 번들 불러오기</button>
+          <a class="btn btn-sm btn-ghost" href="#/settings">설정</a>
+          <a class="btn btn-sm btn-ghost" href="#/team">AI 팀</a>
+        </div>
+      </div>
+    </div>`;
+}
+
+function bundleImportModal() {
+  openModal({
+    title: '팀 키 번들 불러오기',
+    body: `
+      <div class="notice"><span class="n-icon">🔐</span><div>팀원이 보낸 <strong>1줄 문자열</strong>과 PIN을 넣으면 API 키가 이 탭의 <span class="code">sessionStorage</span>로 들어옵니다. localStorage·백업 JSON에는 저장되지 않습니다.</div></div>
+      <div class="field" style="margin-top:12px">
+        <label for="modal-bundle-in">1줄 문자열</label>
+        <textarea id="modal-bundle-in" class="textarea mono" data-input="bundle-in" rows="3" placeholder="AIOFFICE-KEY:1:…"></textarea>
+      </div>
+      <div class="field">
+        <label for="modal-bundle-pin">PIN</label>
+        <input id="modal-bundle-pin" class="input" data-input="bundle-import-pin" type="password" inputmode="numeric" autocomplete="off" placeholder="번들 PIN" />
+      </div>
+      <div class="bundle-result" data-bundle-modal-result hidden></div>
+      <p class="hint">PIN이 다르면 아무 키도 저장되지 않습니다. 번들을 만든 사람에게 PIN을 따로 받으세요.</p>`,
+    footer: `<button class="btn" type="button" data-action="close-modal">닫기</button>
+      <button class="btn btn-primary" type="button" data-action="bundle-import-modal">불러오기</button>`,
+  });
+}
+
+/** 복호화된 키를 sessionStorage에 넣는다(멤버 id 우선, 없으면 같은 프로바이더로 연결). */
+async function applyBundleToSession({ text, pin, scope }) {
+  try {
+    const out = await KEYS.importKeyBundle({ text, pin });
+    const applied = [];
+    const skipped = [];
+    for (const entry of out.keys) {
+      let target = memberById(state, entry.memberId);
+      if (!target || target.connectionType !== 'API') {
+        target = state.team.find(
+          (m) => m && m.connectionType === 'API' && LLM.isApiMember(m) && (LLM.providerOf(m) || {}).id === entry.provider,
+        );
+      }
+      if (!target) {
+        skipped.push(`${entry.name || entry.provider || entry.memberId} (이 팀에 없는 멤버)`);
+        continue;
+      }
+      if (!LLM.setMemberKey(target.id, entry.key)) {
+        skipped.push(`${target.name} (sessionStorage 저장 실패)`);
+        continue;
+      }
+      target.apiStatus = API_STATUS.UNKNOWN;
+      applied.push({
+        name: target.name,
+        provider: (LLM.providerOf(target) || {}).short || entry.provider || 'API',
+        renamed: target.id !== entry.memberId,
+      });
+    }
+    const message = applied.length
+      ? `키 ${applied.length}개를 sessionStorage에 불러왔습니다${out.at ? ` (번들 ${fmtDate(out.at)})` : ''}.`
+      : '불러올 키가 이 팀의 API 멤버와 맞지 않습니다 — AI 팀에서 멤버를 먼저 추가하세요.';
+    ui.bundleResult = { ok: applied.length > 0, message, applied, skipped };
+    save();
+    if (scope === 'modal') {
+      const box = document.querySelector('[data-bundle-modal-result]');
+      if (box) {
+        box.innerHTML = bundleResultHtml();
+        box.hidden = false;
+      }
+    } else {
+      render();
+    }
+    toast(message, applied.length ? 'ok' : 'warn');
+    return ui.bundleResult;
+  } catch (err) {
+    const message = (err && err.message) || '키 번들을 불러오지 못했습니다.';
+    ui.bundleResult = { ok: false, message, applied: [], skipped: [] };
+    if (scope === 'modal') {
+      const box = document.querySelector('[data-bundle-modal-result]');
+      if (box) {
+        box.innerHTML = `<div class="notice err"><span class="n-icon">✕</span><div>${esc(message)}</div></div>`;
+        box.hidden = false;
+      }
+    } else {
+      render();
+    }
+    toast(message, 'err');
+    return ui.bundleResult;
+  }
+}
+
+/* ── 노션 토론방 양식 ───────────────────────────────────────────────────── */
+
+function notionWriter() {
+  return String((state.settings && state.settings.authorName) || '').trim() || '까바';
+}
+
+function consensusEntry(step) {
+  const par = step && step.parallel;
+  if (!par || !Array.isArray(par.rounds)) return null;
+  const round = [...par.rounds].reverse().find((r) => r && r.kind === 'CONSENSUS');
+  const entries = (round && round.entries) || [];
+  return entries.find((e) => e && e.status === 'OK' && String(e.text || '').trim()) || null;
+}
+
+function notionMarkdown({ task, step, kind, text, memberName }) {
+  const name = notionWriter();
+  const p = projectById(state, task.projectId);
+  const what = kind === 'CONSENSUS' ? `토론 합의안${memberName ? ` (${memberName})` : ''}` : '단계 결과';
+  return [
+    `[${name}]`,
+    `## ${task.id} · ${step.index}단계 ${step.name} — ${what}`,
+    `> AI OFFICE · ${p ? p.name : task.projectId || '프로젝트 미지정'} · 작성 ${name} · ${fmtDate(nowIso())}`,
+    '',
+    String(text || '').trim(),
+    '',
+    '---',
+  ].join('\n');
+}
+
 function viewSettings() {
   const token = GH.hasToken();
   const ghM = memberById(state, 'github');
@@ -2705,6 +3000,7 @@ function viewSettings() {
 
     <div class="split">
       <div class="stack">
+        ${keyBundleCardHtml()}
         <div class="card">
           <div class="card-head"><h2>화면 · API 동작</h2></div>
           <div class="card-body stack" style="gap:10px">
@@ -2722,6 +3018,14 @@ function viewSettings() {
                 ${state.projects.map((p) => `<option value="${esc(p.id)}" ${p.id === state.settings.defaultProjectId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
               </select>
               <span class="hint">프로젝트 키워드를 찾지 못한 요청이 이 프로젝트로 잡힙니다.</span>
+            </div>
+            <div class="field">
+              <label for="author-name">노션 작성자명 ([이름] 머리말)</label>
+              <div class="page-actions">
+                <input id="author-name" class="input" data-input="author-name" value="${esc((state.settings && state.settings.authorName) || '까바')}" placeholder="예: 까바" style="flex:1;min-width:140px" />
+                <button class="btn btn-sm" type="button" data-action="save-author-name">저장</button>
+              </div>
+              <span class="hint">#/tasks 단계 결과·토론 합의안의 [노션 양식 복사]가 이 이름으로 시작하는 <span class="code">[이름]</span> 머리말을 붙입니다. 비우면 기본값 까바를 씁니다.</span>
             </div>
             <div class="field">
               <label>무료 한도(429) 자동 폴백</label>
@@ -2810,6 +3114,7 @@ function viewSettings() {
       </div>
 
       <div class="stack">
+        ${relayCardHtml()}
         <div class="card">
           <div class="card-head"><h2>데이터</h2><span class="count">${bytes(size)}</span></div>
           <div class="card-body stack" style="gap:10px">
@@ -2833,7 +3138,7 @@ function viewSettings() {
         <div class="card">
           <div class="card-head"><h2>이 앱에 대해</h2></div>
           <div class="card-body stack" style="gap:10px">
-            <p class="small">AI OFFICE v1.5 MVP — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). Claude API 연동 포함. GitHub Pages에 그대로 올릴 수 있습니다.</p>
+            <p class="small">AI OFFICE v1.6 — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). Claude API 연동 포함. GitHub Pages에 그대로 올릴 수 있습니다.</p>
             <div class="kv">
               <dt>파일</dt><dd class="mono small">index.html · styles.css · js/data.js · js/planner.js · js/workflow.js · js/github.js · js/claude.js · js/llm.js · js/app.js</dd>
               <dt>워크플로</dt><dd>9단계 · 선택 단계 1개(모션)</dd>
@@ -4202,6 +4507,153 @@ const actions = {
     render();
     toast(`${m ? m.name : '멤버'} 키를 삭제했습니다.`, 'warn');
   },
+  async 'bundle-export'() {
+    const pinEl = document.querySelector('[data-input="bundle-pin"]');
+    const pin = pinEl ? pinEl.value : '';
+    const entries = apiKeyEntries();
+    try {
+      const line = await KEYS.exportKeyBundle({ pin, entries });
+      ui.bundleOut = line;
+      ui.bundleResult = {
+        ok: true,
+        message: `키 ${entries.length}개를 PIN으로 암호화해 1줄로 내보냈습니다 (${line.length.toLocaleString()}자). PIN은 이 문자열과 따로 전하세요.`,
+        applied: [],
+        skipped: [],
+      };
+      render();
+      toast(`키 번들 1줄을 만들었습니다 — 키 ${entries.length}개 · ${line.length.toLocaleString()}자.`);
+    } catch (err) {
+      ui.bundleResult = { ok: false, message: (err && err.message) || '키 번들을 만들지 못했습니다.', applied: [], skipped: [] };
+      render();
+      toast((err && err.message) || '키 번들을 만들지 못했습니다.', 'err');
+    }
+  },
+  async 'bundle-copy'() {
+    const el = document.querySelector('[data-input="bundle-out"]');
+    const line = String((el && el.value) || ui.bundleOut || '').trim();
+    if (!line) {
+      toast('먼저 [키 번들 내보내기]로 1줄 문자열을 만드세요.', 'warn');
+      return;
+    }
+    const ok = await copyText(line);
+    toast(ok ? '1줄 문자열을 복사했습니다 — PIN과 함께 믿는 팀원에게만 전하세요.' : '복사하지 못했습니다 — 브라우저 클립보드 권한을 확인하세요.', ok ? 'ok' : 'err');
+  },
+  async 'bundle-import'() {
+    const textEl = document.querySelector('[data-input="bundle-in"]');
+    const pinEl = document.querySelector('[data-input="bundle-import-pin"]');
+    await applyBundleToSession({ text: textEl ? textEl.value : '', pin: pinEl ? pinEl.value : '', scope: 'page' });
+  },
+  async 'bundle-import-modal'() {
+    const textEl = document.querySelector('.modal [data-input="bundle-in"]');
+    const pinEl = document.querySelector('.modal [data-input="bundle-import-pin"]');
+    await applyBundleToSession({ text: textEl ? textEl.value : '', pin: pinEl ? pinEl.value : '', scope: 'modal' });
+  },
+  'open-bundle-import'() {
+    bundleImportModal();
+  },
+  'bundle-clear-all'() {
+    confirmModal({
+      title: '전체 API 키 초기화',
+      message: '이 탭의 sessionStorage에 있는 모든 API 키를 지웁니다. 저장한 키 번들이 없으면 다시 입력해야 합니다.',
+      confirmLabel: '전체 키 지우기',
+      danger: true,
+      action: 'do-bundle-clear',
+    });
+  },
+  'do-bundle-clear'() {
+    let cleared = 0;
+    try {
+      for (const key of Object.keys(sessionStorage)) {
+        if (key.startsWith('ai_office_key_')) {
+          sessionStorage.removeItem(key);
+          cleared += 1;
+        }
+      }
+    } catch (err) {
+      /* ignore */
+    }
+    state.team.forEach((m) => {
+      if (LLM.isApiMember(m)) m.apiStatus = API_STATUS.NOT_CONNECTED;
+    });
+    ui.bundleOut = '';
+    ui.bundleResult = { ok: true, message: `API 키 ${cleared}개를 sessionStorage에서 지웠습니다.`, applied: [], skipped: [] };
+    save();
+    closeModal();
+    render();
+    toast(`API 키 ${cleared}개를 지웠습니다.`, 'warn');
+  },
+  'save-relay'() {
+    const urlEl = document.querySelector('[data-input="relay-url"]');
+    const passEl = document.querySelector('[data-input="relay-pass"]');
+    const existing = RELAY.getRelayConfig();
+    const url = urlEl ? urlEl.value : '';
+    const pass = (passEl && passEl.value.trim()) || existing.pass;
+    const out = RELAY.setRelayConfig({ url, pass });
+    if (!out.ok) {
+      toast(out.error || '릴레이 설정을 저장하지 못했습니다.', 'err');
+      return;
+    }
+    ui.relayTest = null;
+    render();
+    toast(`릴레이를 sessionStorage에 저장했습니다 — ${out.host}. API 호출이 이 Worker를 거쳐 나갑니다.`);
+  },
+  'clear-relay'() {
+    RELAY.clearRelayConfig();
+    ui.relayTest = null;
+    render();
+    toast('릴레이 설정을 지웠습니다 — 다시 프로바이더로 직접 호출합니다.', 'warn');
+  },
+  async 'test-relay'() {
+    ui.relayTest = { ok: false, message: '릴레이 워커에 확인 요청을 보내는 중…' };
+    render();
+    const out = await RELAY.testRelay();
+    ui.relayTest = out;
+    render();
+    toast(out.ok ? `릴레이 확인 — ${out.message}` : `릴레이 확인 실패 — ${out.message}`, out.ok ? 'ok' : 'err');
+  },
+  async 'copy-worker-template'() {
+    const ok = await copyText(RELAY.WORKER_TEMPLATE);
+    toast(
+      ok
+        ? 'worker.js 템플릿을 복사했습니다 — Cloudflare Worker에 붙여넣고 TEAM_PASSCODE를 Secret으로 넣으세요.'
+        : '복사하지 못했습니다 — 브라우저 클립보드 권한을 확인하세요.',
+      ok ? 'ok' : 'err',
+    );
+  },
+  'save-author-name'() {
+    const el = document.querySelector('[data-input="author-name"]');
+    state.settings.authorName = String((el && el.value) || '').trim() || '까바';
+    save();
+    render();
+    toast(`노션 작성자명을 [${state.settings.authorName}](으)로 저장했습니다.`);
+  },
+  async 'copy-notion'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    if (!task || !step) return;
+    const kind = node.dataset.kind === 'CONSENSUS' ? 'CONSENSUS' : 'STEP';
+    const entry = kind === 'CONSENSUS' ? consensusEntry(step) : null;
+    const text = kind === 'CONSENSUS' ? (entry && entry.text) || '' : step.result || '';
+    if (!String(text || '').trim()) {
+      toast(kind === 'CONSENSUS' ? '토론 합의안이 아직 없습니다 — [토론 실행]으로 합의안을 먼저 만드세요.' : '이 단계에는 아직 결과가 없습니다.', 'warn');
+      return;
+    }
+    const md = notionMarkdown({
+      task,
+      step,
+      kind,
+      text,
+      memberName: kind === 'CONSENSUS' ? (entry && entry.name) || '' : '',
+    });
+    ui.lastNotion = md;
+    const ok = await copyText(md);
+    toast(
+      ok
+        ? `[${notionWriter()}] 머리말이 든 노션 양식으로 복사했습니다 (${md.length.toLocaleString()}자).`
+        : '복사하지 못했습니다 — 브라우저 클립보드 권한을 확인하세요.',
+      ok ? 'ok' : 'err',
+    );
+  },
   'mark-read'(node) {
     const n = state.notifications.find((x) => x.id === node.dataset.id);
     if (n) n.read = true;
@@ -5392,6 +5844,10 @@ if (!window.__AIOFFICE_BOOTED__) {
     workflowState: () => (ui.wf ? { ...ui.wf } : null),
     parallelRun: () => (ui.parRun ? { ...ui.parRun } : null),
     revisionDraft: () => (ui.rev ? { ...ui.rev } : null),
-    version: '1.5.0',
+    lastNotion: () => ui.lastNotion,
+    bundleState: () => ({ out: ui.bundleOut, result: ui.bundleResult ? { ...ui.bundleResult } : null }),
+    keyshare: KEYS,
+    relay: RELAY,
+    version: '1.6.0',
   };
 }

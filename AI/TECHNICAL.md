@@ -9,7 +9,7 @@
 - HTML5 + CSS3 + **Vanilla JS ES modules**. 번들러·npm·서버 코드 없음. `file://`로는 동작하지 않는다(정적 서버 필요).
 - 실행: `python3 -m http.server 8080` → `http://localhost:8080`
 - 배포: GitHub Pages(`main` 루트) → `https://narcionv-dev.github.io/ai-office/`
-- 캐시: `index.html`의 `styles.css?v=`·`js/app.js?v=`와 `js/*.js`의 import `?v=`를 같은 값으로 유지한다(현재 `1.5.0`).
+- 캐시: `index.html`의 `styles.css?v=`·`js/app.js?v=`와 `js/*.js`의 import `?v=`를 같은 값으로 유지한다(현재 `1.6.0`).
 
 ## 2. 파일 구조
 
@@ -23,7 +23,9 @@ ai-office/
 │   ├── workflow.js     상태 머신·AI Task Card·이전 결과 주입·QA·수정 작업 루프
 │   ├── github.js       GitHub REST API v3 읽기/쓰기(브랜치·커밋·PR), PAT·시크릿 검사
 │   ├── claude.js       Anthropic Messages API 어댑터 + 키 슬롯
-│   ├── llm.js          LLM 프로바이더 레지스트리·호출·연결 테스트
+│   ├── llm.js          LLM 프로바이더 레지스트리·호출·연결 테스트·무료 API 상태판
+│   ├── keyshare.js     PIN 키 번들(WebCrypto AES-GCM + PBKDF2) 내보내기/불러오기
+│   ├── relay.js        Cloudflare Workers 릴레이 설정(sessionStorage)·호출·worker.js 템플릿
 │   ├── diff.js         순수 LCS 라인 diff(+N/-M, unified 텍스트)
 │   └── app.js          라우팅·화면 렌더링·이벤트 위임·테마·토스트/모달
 ├── tests/verify.py     헤드리스 브라우저 검증(Playwright)
@@ -37,6 +39,7 @@ ai-office/
 | `ai_office_state_v1` | localStorage | `team`·`projects`·`tasks`·`plans`·`activity`·`notifications`·`docs`·`ui`·`settings`·`meta`. `SCHEMA_VERSION = 1` |
 | `ai_office_gh_pat` | sessionStorage | GitHub PAT(탭 닫으면 삭제) |
 | `ai_office_key_<memberId>` | sessionStorage | API 멤버별 키 슬롯 |
+| `ai_office_relay_url` · `ai_office_relay_pass` | sessionStorage | Cloudflare Workers 릴레이 주소·팀 패스코드(둘 다 있어야 릴레이 사용) |
 | `docs` | 상태 안 | 프로젝트별 `AI/*.md` 캐시(`content·sha·fetchedAt`) |
 
 - `loadState()` → `migrate()`: 기본 상태와 병합하고, 시드 팀·프로젝트가 없으면 채우며, 프로젝트별로 **빠진 시드 프로젝트와 빠진 `docPaths`만** 보충한다(사용자가 고친 메모·작업·문서 내용은 유지).
@@ -100,15 +103,32 @@ ai-office/
 | xAI (Grok) | `https://api.x.ai/v1/chat/completions` | `grok-3-mini` |
 | Z.ai (GLM Flash) | `https://api.z.ai/api/paas/v4/chat/completions` | `glm-4.7-flash` |
 | Cohere (Trial) | `https://api.cohere.com/v2/chat` | `command-a-03-2025` |
-| ❌ NVIDIA NIM | `https://integrate.api.nvidia.com/v1/chat/completions` | (CORS 차단 — 안내만) |
-| ❌ HASA Open AI Service Hub | `https://open.hasa.re.kr/v1/chat/completions` | (CORS 차단 — 안내만) |
-| ❌ Cloudflare Workers AI | `https://api.cloudflare.com/client/v4/accounts/{id}/ai/run/...` | (CORS 차단 — 안내만) |
-| ❌ SambaNova | `https://api.sambanova.ai/v1/chat/completions` | (CORS 차단 + 402) |
+| ❌ NVIDIA NIM | `https://integrate.api.nvidia.com/v1/chat/completions` | (직접 호출 CORS 차단 — 릴레이로 연결) |
+| ❌ HASA Open AI Service Hub | `https://open.hasa.re.kr/v1/chat/completions` | (직접 호출 CORS 차단 — 릴레이로 연결) |
+| ❌ Cloudflare Workers AI | `https://api.cloudflare.com/client/v4/accounts/{id}/ai/run/...` | (직접 호출 CORS 차단 — 릴레이로 연결) |
+| ❌ SambaNova | `https://api.sambanova.ai/v1/chat/completions` | (직접 호출 CORS 차단 + 402) |
 
 - Anthropic은 `anthropic-version: 2023-06-01`·`anthropic-dangerous-direct-browser-access: true`, Gemini는 `x-goog-api-key` + `systemInstruction`/`contents`, Cohere는 v2 형식(`messages`+`max_tokens`+`stream:false`)을 이 앱이 변환, 나머지는 OpenAI 호환(`Authorization: Bearer`, OpenRouter는 `HTTP-Referer`·`X-Title`).
-- ❌ 행은 `export const CONSTRAINED_PROVIDERS`에 있는 **제약 안내 전용** 목록입니다(호출 버튼을 만들지 않음). 2026-12-14 브라우저 실측입니다.
+- ❌ 행은 `export const CONSTRAINED_PROVIDERS`에 있는 **직접 호출 제약** 목록입니다(2026-12-14 브라우저 실측). 릴레이가 설정되지 않으면 `isApiMember()`가 `false`라 호출 버튼을 만들지 않고(깨지는 버튼 없음), `#/team` 카드에 `릴레이 필요`와 이유를 보여 줍니다. 릴레이(Worker URL + 팀 패스코드)가 설정되면 같은 멤버가 API 멤버로 켜지고 OpenAI 호환 어댑터로 릴레이를 거쳐 실행됩니다(Cloudflare Workers AI는 `{ result: { response } }` 응답도 읽음).
 - 429(무료 한도)는 `FALLBACK_ORDER`(Gemini → Groq → OpenRouter → Z.ai → Cohere)의 키 있는 멤버로 자동 재시도하고, `apiRun.fallbacks`·활동 로그(`API_FALLBACK`)에 남깁니다(설정 `autoFallback`, 기본 켜짐).
 - 402는 `PAYMENT` 코드로 분류해 Mistral(2314)·SambaNova(PAYMENT_METHOD_REQUIRED) 함정을 문구에 포함합니다. 응답이 키를 에코해 오면 `redactKey()`가 `***`로 지운 뒤 저장합니다.
+
+### 5.1 선택형 Cloudflare Workers 릴레이 (`js/relay.js`)
+
+- 설정: `#/settings`·`#/team`의 `무료 릴레이` 카드 — Worker URL(`https`) + 팀 패스코드(sessionStorage만). **둘 다 있어야** `relayConfigured()`가 참.
+- 요청 형식(앱 → Worker): `POST <worker url>` + `x-aioffice-passcode`, 본문 `{ target, headers, body }`.
+  Worker는 `target` 호스트를 허용 목록(`ALLOWED_HOSTS`: 지원 8종 + 제약 4종)으로 확인하고, 받은 헤더·본문을 그대로 전달한 뒤 상태·본문을 CORS 헤더와 함께 돌려준다.
+  키는 앱이 이 Worker로만 보내며, Worker는 `TEAM_PASSCODE`(Secret)와 비교해 거절한다.
+- `llm.js`의 `postJson()`과 `claude.js`의 Claude 호출이 `relayConfigured()`일 때 `relayFetch()`로 나가고, 미설정이면 기존처럼 브라우저 직접 호출.
+  Worker 자체 오류(`passcode mismatch`·호스트 불가)는 `RELAY_AUTH`, Worker 연결 실패는 `RELAY_NETWORK`로 구분한다.
+- `worker.js` 템플릿은 `RELAY.WORKER_TEMPLATE`에 문자열로 들어 있고 화면에서 보기·복사한다(코드에 시크릿 없음).
+
+### 5.2 PIN 키 번들 (`js/keyshare.js`)
+
+- 형식: `AIOFFICE-KEY:1:<salt b64url>.<iv b64url>.<cipher b64url>` · PBKDF2-SHA256 210,000회 → AES-GCM 256, AAD `AIOFFICE-KEY:1`.
+- 평문: `{ app, v, at, keys: [{ memberId, name, provider, key }] }`. PIN은 4자 이상.
+- 내보내기는 sessionStorage의 키만 모으고, 불러오기는 복호화한 키를 **sessionStorage에만** 쓴다(멤버 id 우선, 없으면 같은 프로바이더의 멤버로 연결).
+  PIN이 틀리거나 문자열이 깨지면 AES-GCM 복호화가 실패해 **아무 키도 저장하지 않고** 이유를 보여 준다(localStorage·백업 JSON에는 어떤 경우에도 키가 없다).
 
 ## 6. 검증
 
@@ -116,10 +136,13 @@ ai-office/
 python3 tests/verify.py     # 로컬 서버 기동 → 헤드리스 검증 → 서버 종료
 ```
 
-- 1440×900·390×844(신규 v1.5.0 화면은 360×640 추가)에서 9개 라우트 가로 넘침 0px, 콘솔/페이지 오류 0건, ES 모듈 8개 로드.
+- 1440×900·390×844(신규 v1.5.0·v1.6.0 화면은 360×640 추가)에서 9개 라우트 가로 넘침 0px, 콘솔/페이지 오류 0건, ES 모듈 10개 로드.
+- v1.6.0: PIN 번들 내보내기/불러오기/잘못된 PIN 거절/`localStorage`·백업 미포함, `#/dashboard` 무료 API 상태판(키 있음·429 제한·폴백 가능),
+  [팀 키 번들 불러오기] 모달, `#/tasks` 노션 `[이름]` 양식 복사(단계 결과·토론 합의안), Worker 템플릿 보기/복사,
+  릴레이 저장·확인·경유 호출(엔벨로프 target·키 헤더·패스코드, 직접 호출 0), 릴레이 없이는 CORS 제한 멤버가 API가 아니고 릴레이를 넣으면 켜짐(총 203항목).
 - v1.5.0: 병렬 실행(두 프로바이더 동시 호출·같은 카드·나란히 표시·답변 채택), 모의 미리보기(실제 호출 0건·적용 버튼 없음),
   토론 3라운드와 합의안, 재실행(API 실제 호출 본문에 지시·직전 결과 포함 / MANUAL 복사·붙여넣기), 메모리 승격과 중복 방지,
-  페르소나 4종 판정 저장, 재현 경로 → Create Fix Task 전달(총 174항목).
+  페르소나 4종 판정 저장, 재현 경로 → Create Fix Task 전달.
 - 핵심 흐름: 커맨드 센터 → PLAN → START → 카드 복사 → 결과 붙여넣기 → 다음 카드에 결과 주입, 새로고침 후 상태 유지.
 - QA·프로젝트 추가·메모리 편집·커넥터·AI 멤버 추가/삭제·이름 감지·알림·diff 단위 검증.
 - GitHub 워크플로 쓰기는 `api.github.com` **모킹**으로 검증(실제 브랜치/PR을 만들지 않음), 시크릿 차단은 요청 0건으로 확인.

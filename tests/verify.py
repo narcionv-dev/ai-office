@@ -31,6 +31,7 @@ SHOTS = WORKSPACE / "downloads"
 WF_SHOTS = WORKSPACE / "work" / "ai-office-shots"
 FREE_SHOTS = WORKSPACE / "work" / "ai-office-free-api-shots"
 V150_SHOTS = WORKSPACE / "work" / "ai-office-v150-shots"
+V160_SHOTS = WORKSPACE / "work" / "ai-office-v160-shots"
 
 results = []
 
@@ -284,7 +285,7 @@ def run(headed=False):
             page.goto(f"{base}/#/dashboard", wait_until="load")
             page.wait_for_selector(".hero h1", timeout=15000)
             version = page.evaluate("() => window.AIOffice && window.AIOffice.version")
-            check("app boots and modules load", version == "1.5.0", f"window.AIOffice.version={version}")
+            check("app boots and modules load", version == "1.6.0", f"window.AIOffice.version={version}")
             asset_v = page.evaluate(
                 "() => { const s = document.querySelector('script[type=module]'); return s ? (s.getAttribute('src') || '').split('v=')[1] || '1' : '1'; }"
             )
@@ -292,7 +293,7 @@ def run(headed=False):
             modules = page.evaluate(
                 """async () => {
                     const out = [];
-                    for (const m of ['data','planner','workflow','github','claude','llm','diff','app']) {
+                    for (const m of ['data','planner','workflow','github','claude','llm','diff','keyshare','relay','app']) {
                       try { await import(`./js/${m}.js?v=__V__`); out.push([m,'ok']); }
                       catch (e) { out.push([m, String(e && e.message || e)]); }
                     }
@@ -2703,6 +2704,621 @@ def run(headed=False):
             page.unroute("https://generativelanguage.googleapis.com/**")
             page.unroute("https://api.groq.com/**")
 
+            # ── 9f. v1.6.0 — PIN 키 번들 · 무료 API 상태판 · 노션 양식 · Cloudflare 릴레이 ──
+            V160_SHOTS.mkdir(parents=True, exist_ok=True)
+
+            def v160_shot(pg, name):
+                try:
+                    pg.wait_for_function("() => document.querySelectorAll('.toast').length === 0", timeout=6000)
+                except Exception:
+                    pass
+                pg.evaluate("() => window.scrollTo(0, 0)")
+                pg.wait_for_timeout(320)
+                pg.screenshot(path=str(V160_SHOTS / name))
+
+            def v160_el_shot(pg, selector, name):
+                try:
+                    pg.evaluate(
+                        """() => {
+                            const t = document.querySelector('.topbar');
+                            if (t) t.style.setProperty('position', 'static', 'important');
+                            const tr = document.getElementById('toast-root');
+                            if (tr) tr.style.setProperty('display', 'none', 'important');
+                            window.scrollTo(0, 0);
+                        }"""
+                    )
+                    pg.wait_for_timeout(150)
+                    pg.locator(selector).first.screenshot(path=str(V160_SHOTS / name))
+                except Exception:
+                    pass
+
+            gid, qid, oid = api_ids["gemini-api"], api_ids["groq-api"], api_ids["openrouter-api"]
+
+            # 시작 상태 고정: 이전 섹션이 남긴 키 슬롯을 UI의 [전체 키 초기화]로 지운다.
+            page.goto(f"{base}/#/settings")
+            page.wait_for_selector("#key-bundle-card", timeout=10000)
+            layout_v160 = page.evaluate(
+                """() => {
+                    const tpl = (document.querySelector('[data-worker-template]') || {}).textContent || '';
+                    return {
+                      pins: document.querySelectorAll('[data-input="bundle-pin"], [data-input="bundle-import-pin"]').length,
+                      outBox: !!document.querySelector('[data-input="bundle-out"]'),
+                      inBox: !!document.querySelector('[data-input="bundle-in"]'),
+                      exportBtn: !!document.querySelector('[data-action="bundle-export"]'),
+                      importBtn: !!document.querySelector('[data-action="bundle-import"]'),
+                      clearBtn: !!document.querySelector('[data-action="bundle-clear-all"]'),
+                      copyBtn: !!document.querySelector('[data-action="bundle-copy"]'),
+                      relayCard: !!document.querySelector('#relay-card'),
+                      relayUrl: !!document.querySelector('[data-input="relay-url"]'),
+                      relayPass: !!document.querySelector('[data-input="relay-pass"]'),
+                      relayTemplate: tpl.length,
+                      template: tpl,
+                      author: !!document.querySelector('[data-input="author-name"]'),
+                      warn: (document.querySelector('#key-bundle-card') || {}).innerText || '',
+                    };
+                }"""
+            )
+            check(
+                "v160 · 설정에 PIN 키 번들 카드(PIN·내보내기·1줄·불러오기·전체 초기화) + 릴레이 카드 + 작성자명",
+                layout_v160["pins"] == 2
+                and layout_v160["outBox"] and layout_v160["inBox"]
+                and layout_v160["exportBtn"] and layout_v160["importBtn"] and layout_v160["clearBtn"] and layout_v160["copyBtn"]
+                and layout_v160["relayCard"] and layout_v160["relayUrl"] and layout_v160["relayPass"]
+                and layout_v160["author"]
+                and "AES-GCM" in layout_v160["warn"] and "공유 주의" in layout_v160["warn"] and "1줄" in layout_v160["warn"],
+                json.dumps({k: layout_v160[k] for k in ("pins", "outBox", "inBox", "exportBtn", "importBtn", "clearBtn", "relayCard", "author")}, ensure_ascii=False),
+            )
+            tpl_text = layout_v160["template"]
+            check(
+                "v160 · worker.js 템플릿에 TEAM_PASSCODE 검사·CORS 헤더·프로바이더 허용 목록이 있다",
+                "TEAM_PASSCODE" in tpl_text
+                and "access-control-allow-origin" in tpl_text.lower()
+                and "ALLOWED_HOSTS" in tpl_text
+                and "integrate.api.nvidia.com" in tpl_text
+                and "x-aioffice-passcode" in tpl_text
+                and layout_v160["relayTemplate"] > 1500,
+                f"template={layout_v160['relayTemplate']}자",
+            )
+            v160_el_shot(page, "#key-bundle-card", "ai-office-v160-key-bundle-1440.png")
+            v160_el_shot(page, "#relay-card", "ai-office-v160-relay-settings-1440.png")
+
+            page.click('[data-action="bundle-clear-all"]')
+            page.wait_for_selector('[data-action="do-bundle-clear"]', timeout=6000)
+            page.click('[data-action="do-bundle-clear"]')
+            page.wait_for_timeout(450)
+            slots_cleared = page.evaluate("() => Object.keys(sessionStorage).filter((k) => k.startsWith('ai_office_key_')).length")
+            check("v160 · [전체 키 초기화]가 sessionStorage의 API 키 슬롯을 모두 지운다", slots_cleared == 0, f"slots={slots_cleared}")
+
+            # 두 키를 UI/슬롯으로 준비 (내보내기 대상)
+            page.fill(f'[data-input="member-key"][data-member="{gid}"]', "v160-gemini-SECRET")
+            page.click(f'[data-action="save-member-key"][data-member="{gid}"]')
+            page.wait_for_timeout(350)
+            page.evaluate("(a) => sessionStorage.setItem('ai_office_key_' + a[0], a[1])", [qid, "v160-groq-SECRET"])
+            page.reload(wait_until="load")
+            page.wait_for_selector("#key-bundle-card", timeout=10000)
+
+            # 1) PIN 내보내기
+            page.fill('[data-input="bundle-pin"]', "4825")
+            page.click('[data-action="bundle-export"]')
+            try:
+                page.wait_for_function(
+                    "() => { const el = document.querySelector('[data-input=\"bundle-out\"]'); return el && el.value.startsWith('AIOFFICE-KEY:1:'); }",
+                    timeout=25000,
+                )
+            except Exception:
+                pass
+            bundle_line = page.input_value('[data-input="bundle-out"]')
+            secrets_probe = page.evaluate(
+                """() => ({
+                    local: localStorage.getItem('ai_office_state_v1') || '',
+                    exported: JSON.stringify(window.AIOffice.getState()),
+                    slots: Object.keys(sessionStorage).filter((k) => k.startsWith('ai_office_key_')),
+                })"""
+            )
+            check(
+                "v160 · PIN으로 API 키를 AIOFFICE-KEY:1: 1줄로 내보낸다(형식·길이)",
+                bundle_line.startswith("AIOFFICE-KEY:1:") and len(bundle_line) > 80 and bundle_line.count(".") >= 2,
+                f"{len(bundle_line)}자 · {bundle_line[:34]}…",
+            )
+            check(
+                "v160 · 번들에는 평문 키가 없고, localStorage·백업 JSON에도 키가 들어가지 않는다",
+                "v160-gemini-SECRET" not in bundle_line
+                and "v160-groq-SECRET" not in bundle_line
+                and "v160-gemini-SECRET" not in secrets_probe["local"]
+                and "v160-groq-SECRET" not in secrets_probe["local"]
+                and "v160-gemini-SECRET" not in secrets_probe["exported"]
+                and len(secrets_probe["slots"]) == 2,
+                json.dumps({"slots": secrets_probe["slots"]}, ensure_ascii=False),
+            )
+            v160_el_shot(page, "#key-bundle-card", "ai-office-v160-key-bundle-export-1440.png")
+
+            # 2) 잘못된 PIN → 거절, 아무 키도 저장되지 않음
+            page.evaluate(
+                "(ids) => ids.forEach((id) => sessionStorage.removeItem('ai_office_key_' + id))",
+                [gid, qid],
+            )
+            page.fill('[data-input="bundle-in"]', bundle_line)
+            page.fill('[data-input="bundle-import-pin"]', "9999")
+            page.click('[data-action="bundle-import"]')
+            try:
+                page.wait_for_function(
+                    "() => { const el = document.querySelector('[data-bundle-result]'); return el && el.dataset.tone === 'err'; }",
+                    timeout=15000,
+                )
+            except Exception:
+                pass
+            wrong_pin = page.evaluate(
+                """() => ({
+                    text: (document.querySelector('[data-bundle-result]') || {}).innerText || '',
+                    tone: (document.querySelector('[data-bundle-result]') || {}).dataset.tone || '',
+                    slots: Object.keys(sessionStorage).filter((k) => k.startsWith('ai_office_key_')),
+                })"""
+            )
+            check(
+                "v160 · 잘못된 PIN은 거절하고 키를 하나도 저장하지 않는다(가짜 성공 없음)",
+                wrong_pin["tone"] == "err" and "PIN" in wrong_pin["text"] and not wrong_pin["slots"],
+                json.dumps(wrong_pin, ensure_ascii=False)[:200],
+            )
+
+            # 3) 올바른 PIN → sessionStorage 복원
+            page.fill('[data-input="bundle-in"]', bundle_line)
+            page.fill('[data-input="bundle-import-pin"]', "4825")
+            page.click('[data-action="bundle-import"]')
+            try:
+                page.wait_for_function(
+                    "() => Object.keys(sessionStorage).filter((k) => k.startsWith('ai_office_key_')).length === 2",
+                    timeout=25000,
+                )
+            except Exception:
+                pass
+            page.wait_for_timeout(250)
+            right_pin = page.evaluate(
+                """(ids) => ({
+                    g: sessionStorage.getItem('ai_office_key_' + ids[0]),
+                    q: sessionStorage.getItem('ai_office_key_' + ids[1]),
+                    local: localStorage.getItem('ai_office_state_v1') || '',
+                    text: (document.querySelector('[data-bundle-result]') || {}).innerText || '',
+                    tone: (document.querySelector('[data-bundle-result]') || {}).dataset.tone || '',
+                })""",
+                [gid, qid],
+            )
+            check(
+                "v160 · 올바른 PIN으로 불러오면 키가 sessionStorage에만 복원된다",
+                right_pin["g"] == "v160-gemini-SECRET"
+                and right_pin["q"] == "v160-groq-SECRET"
+                and "v160-gemini-SECRET" not in right_pin["local"]
+                and right_pin["tone"] == "ok"
+                and "2개" in right_pin["text"],
+                json.dumps({"tone": right_pin["tone"], "text": right_pin["text"][:120]}, ensure_ascii=False),
+            )
+
+            # 4) 대시보드 오늘의 무료 API 상태판
+            page.goto(f"{base}/#/dashboard")
+            page.wait_for_selector("#free-api-status", timeout=10000)
+            page.wait_for_timeout(250)
+            board = page.evaluate(
+                """() => Array.from(document.querySelectorAll('[data-free-api]')).map((e) => ({
+                    id: e.dataset.freeApi, state: e.dataset.freeState, label: e.querySelector('[data-free-label]').textContent.trim(),
+                    sub: e.innerText }))"""
+            )
+            board_by = {r["id"]: r for r in board}
+            check(
+                "v160 · #/dashboard 오늘의 무료 API 상태판: 무료 프로바이더별 연결됨/키 있음/폴백 가능",
+                len(board) == 5
+                and board_by.get("gemini", {}).get("state") == "KEYED"
+                and board_by.get("groq", {}).get("state") == "KEYED"
+                and board_by.get("openrouter", {}).get("state") == "FALLBACK"
+                and "폴백 가능" in board_by.get("openrouter", {}).get("label", "")
+                and "키 있음" in board_by.get("gemini", {}).get("label", ""),
+                json.dumps(board, ensure_ascii=False)[:280],
+            )
+            v160_el_shot(page, "#free-api-status", "ai-office-v160-free-api-status-1440.png")
+
+            # 429 제한은 실제 연결 테스트(모킹 응답)로 groq 멤버에 남긴다 — 릴레이 없이 직접 호출.
+            page.goto(f"{base}/#/settings")
+            page.wait_for_selector(f'[data-connector="{qid}"] [data-action="test-member"]', timeout=10000)
+            page.route(
+                "https://api.groq.com/**",
+                lambda r: r.fulfill(status=429, content_type="application/json", body=json.dumps({"error": {"message": "rate limit exceeded"}})),
+            )
+            page.click(f'[data-connector="{qid}"] [data-action="test-member"]')
+            page.wait_for_function(
+                """(id) => { const b = document.querySelector(`[data-connector="${id}"] [data-test-result]`); return b && b.dataset.done === '1'; }""",
+                arg=qid,
+                timeout=30000,
+            )
+            page.unroute("https://api.groq.com/**")
+            page.goto(f"{base}/#/dashboard")
+            page.wait_for_selector("#free-api-status", timeout=10000)
+            board_429 = page.evaluate(
+                """() => { const e = document.querySelector('[data-free-api="groq"]');
+                    return e ? { state: e.dataset.freeState, label: e.querySelector('[data-free-label]').textContent.trim() } : null; }"""
+            )
+            check(
+                "v160 · 상태판이 429 한도 상태를 '429 제한'으로 보여 준다(마지막 연결 확인 근거)",
+                bool(board_429) and board_429["state"] == "LIMITED" and board_429["label"] == "429 제한",
+                json.dumps(board_429, ensure_ascii=False),
+            )
+
+            # 5) [팀 키 번들 불러오기] 모달
+            page.click('[data-action="open-bundle-import"]')
+            page.wait_for_selector(".modal", timeout=6000)
+            modal_bundle = page.evaluate(
+                """() => ({
+                    inBox: !!document.querySelector('.modal [data-input="bundle-in"]'),
+                    pin: !!document.querySelector('.modal [data-input="bundle-import-pin"]'),
+                    importBtn: !!document.querySelector('.modal [data-action="bundle-import-modal"]'),
+                    placeholder: (document.querySelector('.modal [data-input="bundle-in"]') || {}).placeholder || '',
+                    text: (document.querySelector('.modal') || {}).innerText || '',
+                })"""
+            )
+            check(
+                "v160 · 대시보드 [팀 키 번들 불러오기] → 1줄·PIN 입력 모달",
+                modal_bundle["inBox"] and modal_bundle["pin"] and modal_bundle["importBtn"]
+                and "sessionStorage" in modal_bundle["text"] and "AIOFFICE-KEY" in modal_bundle["placeholder"],
+                json.dumps({k: modal_bundle[k] for k in ("inBox", "pin", "importBtn", "placeholder")}, ensure_ascii=False),
+            )
+            v160_shot(page, "ai-office-v160-bundle-modal-1440.png")
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(250)
+
+            # 6) 노션 토론방 [이름] 양식 — 단계 결과
+            page.goto(f"{base}/#/tasks/{v150_task}")
+            page.wait_for_selector('[data-action="select-step"]', timeout=10000)
+            page.locator('[data-action="select-step"]').first.click()
+            page.wait_for_timeout(350)
+            notion_btn = page.locator('[data-action="copy-notion"][data-kind="STEP"]')
+            step_result_text = page.evaluate(
+                "(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id); return (t.steps[0].result || '').trim().slice(0, 24); }",
+                v150_task,
+            )
+            check("v160 · 단계 결과 아래에 [이름] 노션 양식 복사 버튼이 있다", notion_btn.count() >= 1 and "[까바]" in notion_btn.first.inner_text(), f"buttons={notion_btn.count()}")
+            notion_btn.first.click()
+            page.wait_for_timeout(500)
+            clip_step = page.evaluate("() => navigator.clipboard.readText()")
+            check(
+                "v160 · 노션 양식 복사: 첫 줄 [까바] + 작업·단계 머리말 + 단계 결과 본문",
+                clip_step.startswith("[까바]")
+                and v150_task in clip_step
+                and "단계 결과" in clip_step
+                and (not step_result_text.strip() or step_result_text.strip()[:12] in clip_step),
+                clip_step.split("\n")[:3],
+            )
+            v160_shot(page, "ai-office-v160-notion-step-1440.png")
+
+            # 작성자명을 바꾸면 머리말이 바뀐다
+            page.goto(f"{base}/#/settings")
+            page.wait_for_selector('[data-input="author-name"]', timeout=10000)
+            page.fill('[data-input="author-name"]', "주민균")
+            page.click('[data-action="save-author-name"]')
+            page.wait_for_timeout(350)
+            author_saved = page.evaluate("() => window.AIOffice.getState().settings.authorName")
+            page.goto(f"{base}/#/tasks/{v150_task}")
+            page.wait_for_selector('[data-action="select-step"]', timeout=10000)
+            page.locator('[data-action="select-step"]').first.click()
+            page.wait_for_timeout(350)
+            page.locator('[data-action="copy-notion"][data-kind="STEP"]').first.click()
+            page.wait_for_timeout(450)
+            clip_author = page.evaluate("() => navigator.clipboard.readText()")
+            page.goto(f"{base}/#/settings")
+            page.wait_for_selector('[data-input="author-name"]', timeout=10000)
+            page.fill('[data-input="author-name"]', "까바")
+            page.click('[data-action="save-author-name"]')
+            page.wait_for_timeout(300)
+            check(
+                "v160 · 설정의 작성자명이 [이름] 머리말에 반영된다",
+                author_saved == "주민균" and clip_author.startswith("[주민균]"),
+                {"author": author_saved, "head": clip_author.split("\n")[0]},
+            )
+
+            # 7) 토론 합의안 아래 노션 양식 복사 (실제 토론 실행 → 합의안)
+            gem_pool = ["V160-GEM-ANSWER", "V160-GEM-CRITIQUE", "V160-GEM-CONSENSUS"]
+            groq_pool = ["V160-GROQ-ANSWER", "V160-GROQ-CRITIQUE", "V160-GROQ-CONSENSUS"]
+
+            def v160_gem(route):
+                route.fulfill(status=200, content_type="application/json", body=json.dumps({"candidates": [{"content": {"parts": [{"text": gem_pool.pop(0) if gem_pool else "V160-GEM-EXTRA"}]}, "finishReason": "STOP"}]}))
+
+            def v160_groq(route):
+                route.fulfill(status=200, content_type="application/json", body=json.dumps({"choices": [{"message": {"role": "assistant", "content": groq_pool.pop(0) if groq_pool else "V160-GROQ-EXTRA"}, "finish_reason": "stop"}]}))
+
+            page.route("https://generativelanguage.googleapis.com/**", v160_gem)
+            page.route("https://api.groq.com/**", v160_groq)
+            page.goto(f"{base}/#/tasks/{v150_task}")
+            page.wait_for_selector("#parallel-panel", timeout=12000)
+            page.locator('[data-action="select-step"]').first.click()
+            page.wait_for_timeout(300)
+            for mid in page.evaluate("() => Array.from(document.querySelectorAll('[data-par-member]:checked')).map((e) => e.dataset.member)"):
+                if mid not in (gid, qid):
+                    page.click(f'[data-par-member][data-member="{mid}"]')
+                    page.wait_for_timeout(120)
+            for mid in (gid, qid):
+                box = page.locator(f'[data-par-member][data-member="{mid}"]')
+                if not box.is_checked():
+                    box.check()
+                    page.wait_for_timeout(150)
+            page.click('[data-action="par-run"][data-mode="DEBATE"]')
+            page.wait_for_selector('[data-action="copy-notion"][data-kind="CONSENSUS"]', timeout=90000)
+            consensus_text = page.evaluate(
+                "(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id); const p = t.steps[0].parallel; const r = (p.rounds || []).find((x) => x.kind === 'CONSENSUS'); return (r.entries.find((e) => e.status === 'OK') || {}).text || ''; }",
+                v150_task,
+            )
+            page.click('[data-action="copy-notion"][data-kind="CONSENSUS"]')
+            page.wait_for_timeout(500)
+            clip_consensus = page.evaluate("() => navigator.clipboard.readText()")
+            check(
+                "v160 · 토론 합의안 아래 [까바] 노션 양식 복사 — 합의안 본문이 그대로 들어간다",
+                clip_consensus.startswith("[까바]")
+                and "토론 합의안" in clip_consensus
+                and consensus_text.strip()[:16] in clip_consensus
+                and v150_task in clip_consensus,
+                {"head": clip_consensus.split("\n")[:2], "consensus": consensus_text[:40]},
+            )
+            v160_el_shot(page, "#parallel-panel", "ai-office-v160-notion-consensus-1440.png")
+            page.unroute("https://generativelanguage.googleapis.com/**")
+            page.unroute("https://api.groq.com/**")
+
+            # 8) 릴레이 — 저장·확인·템플릿 복사 (sessionStorage only)
+            page.goto(f"{base}/#/settings")
+            page.wait_for_selector("#relay-card", timeout=10000)
+            page.fill('[data-input="relay-url"]', "https://relay.v160.workers.dev")
+            page.fill('[data-input="relay-pass"]', "team-pass-v160")
+            page.click('[data-action="save-relay"]')
+            page.wait_for_timeout(400)
+            relay_saved = page.evaluate(
+                """() => ({ url: sessionStorage.getItem('ai_office_relay_url'),
+                    pass: sessionStorage.getItem('ai_office_relay_pass'),
+                    local: localStorage.getItem('ai_office_state_v1') || '',
+                    badge: (document.querySelector('#relay-card .badge') || {}).textContent || '' })"""
+            )
+            check(
+                "v160 · Worker URL·팀 패스코드가 sessionStorage에 저장되고 릴레이 사용 표시가 켜진다",
+                relay_saved["url"] == "https://relay.v160.workers.dev"
+                and relay_saved["pass"] == "team-pass-v160"
+                and "team-pass-v160" not in relay_saved["local"]
+                and "사용 중" in relay_saved["badge"],
+                json.dumps({"url": relay_saved["url"], "badge": relay_saved["badge"]}, ensure_ascii=False),
+            )
+            relay_ping = []
+            page.route(
+                "https://relay.v160.workers.dev/**",
+                lambda r: (relay_ping.append(r.request.method), r.fulfill(status=200, content_type="application/json", body=json.dumps({"service": "ai-office-relay", "ok": True}))),
+            )
+            page.click('[data-action="test-relay"]')
+            page.wait_for_selector('[data-relay-test]', timeout=20000)
+            page.wait_for_timeout(300)
+            relay_test = page.evaluate(
+                """() => ({ tone: (document.querySelector('[data-relay-test]') || {}).dataset.tone || '',
+                    text: (document.querySelector('[data-relay-test]') || {}).innerText || '' })"""
+            )
+            page.evaluate("() => { const d = document.querySelector('details.relay-template'); if (d) d.open = true; }")
+            page.wait_for_timeout(250)
+            page.click('[data-action="copy-worker-template"]')
+            page.wait_for_timeout(450)
+            clip_template = page.evaluate("() => navigator.clipboard.readText()")
+            check(
+                "v160 · [릴레이 확인]이 워커에 GET으로 확인하고, [템플릿 복사]가 worker.js를 클립보드에 넣는다",
+                relay_test["tone"] == "ok" and "ai-office-relay" in relay_test["text"]
+                and clip_template.startswith("/**")
+                and "TEAM_PASSCODE" in clip_template
+                and "export default" in clip_template,
+                {"tone": relay_test["tone"], "ping": relay_ping[:2], "clip": len(clip_template)},
+            )
+            page.unroute("https://relay.v160.workers.dev/**")
+
+            # 9) 릴레이 호출 경로 — 미설정이면 직접, 설정하면 Worker 경유 (CORS 제한 API 포함)
+            page.goto(f"{base}/#/command")
+            page.wait_for_selector("#command-input", timeout=8000)
+            page.fill("#command-input", "v160 릴레이 경로 · CORS 제한 무료 API 검증")
+            page.click('[data-action="plan-task"]')
+            page.wait_for_selector("text=생성된 작업 계획", timeout=8000)
+            page.click('[data-action="start-task"]')
+            page.wait_for_selector(".pipeline .step", timeout=8000)
+            relay_task = page.evaluate("() => { const m = location.hash.match(/tasks\\/([^\\/?]+)/); return m ? m[1] : ''; }")
+
+            # (9a) 릴레이를 지운 상태: 프로바이더로 직접 호출
+            page.goto(f"{base}/#/settings")
+            page.wait_for_selector('[data-action="clear-relay"]', timeout=10000)
+            page.click('[data-action="clear-relay"]')
+            page.wait_for_timeout(350)
+            direct_calls = []
+            page.route(
+                "https://generativelanguage.googleapis.com/**",
+                lambda r: (direct_calls.append(r.request.url), r.fulfill(status=200, content_type="application/json", body=json.dumps({"candidates": [{"content": {"parts": [{"text": "V160-DIRECT-OK"}]}, "finishReason": "STOP"}]}))),
+            )
+            page.goto(f"{base}/#/tasks/{relay_task}")
+            page.wait_for_selector('[data-change="step-assignee"]', timeout=10000)
+            page.locator('[data-action="select-step"]').first.click()
+            page.wait_for_timeout(250)
+            page.select_option('[data-change="step-assignee"]', gid)
+            page.wait_for_timeout(300)
+            page.click('[data-action="api-run"]')
+            page.wait_for_function(
+                "(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id); return t.steps[0].status === 'COMPLETED'; }",
+                arg=relay_task,
+                timeout=30000,
+            )
+            direct_state = page.evaluate(
+                "(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id); return { result: t.steps[0].result }; }",
+                relay_task,
+            )
+            check(
+                "v160 · 릴레이 미설정이면 기존처럼 프로바이더로 직접 호출한다",
+                len(direct_calls) == 1 and direct_state["result"] == "V160-DIRECT-OK",
+                {"direct": len(direct_calls), "result": direct_state["result"]},
+            )
+
+            # (9b) 릴레이 전용(CORS 막힘) 멤버: NVIDIA NIM — 릴레이 없이는 호출 버튼을 만들지 않는다
+            page.goto(f"{base}/#/team")
+            page.wait_for_selector('[data-action="new-member"]', timeout=10000)
+            page.click('[data-action="new-member"]')
+            page.wait_for_selector("#nm-name", timeout=8000)
+            page.fill('[data-nm="name"]', "NVIDIA NIM")
+            page.select_option('[data-nm="connectionType"]', "API")
+            page.wait_for_timeout(250)
+            page.fill('[data-nm="endpoint"]', "https://integrate.api.nvidia.com/v1/chat/completions")
+            page.fill('[data-nm="model"]', "nvidia/nemotron-3.5-lightning-30b-a3b")
+            page.fill('[data-nm="provider"]', "NVIDIA")
+            page.click('[data-action="create-member"]')
+            page.wait_for_timeout(500)
+            nv_id = page.evaluate("() => { const m = window.AIOffice.getState().team.find((x) => x.name === 'NVIDIA NIM'); return m ? m.id : ''; }")
+            nv_member = page.evaluate(
+                "(id) => { const m = window.AIOffice.getState().team.find((x) => x.id === id); const p = id ? window.AIOffice.llm.providerOf(m) : null; return { id, api: m ? window.AIOffice.llm.isApiMember(m) : false, prov: p ? p.id : '', relayOnly: p ? !!p.relayOnly : false }; }",
+                nv_id,
+            )
+            page.evaluate("(id) => sessionStorage.setItem('ai_office_key_' + id, 'v160-nvidia-key')", nv_id)
+            nv_card = page.evaluate(
+                """(id) => { const btn = document.querySelector('[data-action="edit-member"][data-member="' + id + '"]');
+                    const card = btn ? btn.closest('.card') : null; return card ? card.innerText : ''; }""",
+                nv_id,
+            )
+            check(
+                "v160 · CORS로 막힌 NVIDIA NIM을 인식하되, 릴레이가 없으면 API로 실행하지 않는다(깨지는 호출 버튼 없음)",
+                bool(nv_id) and nv_member["prov"] == "nvidia" and nv_member["relayOnly"] and not nv_member["api"]
+                and "릴레이 필요" in nv_card and "무료 릴레이" in nv_card,
+                json.dumps(nv_member, ensure_ascii=False),
+            )
+            v160_el_shot(page, f'div.card:has([data-action="edit-member"][data-member="{nv_id}"])', "ai-office-v160-relay-only-member-1440.png")
+
+            # (9c) 릴레이 설정 → NVIDIA·Gemini 모두 Worker 경유 (직접 호스트 호출 0)
+            page.goto(f"{base}/#/settings")
+            page.wait_for_selector('[data-input="relay-url"]', timeout=10000)
+            page.fill('[data-input="relay-url"]', "https://relay.v160.workers.dev")
+            page.fill('[data-input="relay-pass"]', "team-pass-v160")
+            page.click('[data-action="save-relay"]')
+            page.wait_for_timeout(450)
+            page.goto(f"{base}/#/team")
+            page.wait_for_selector(f'[data-action="edit-member"][data-member="{nv_id}"]', timeout=10000)
+            page.wait_for_timeout(300)
+            nv_after_relay = page.evaluate(
+                """(id) => { const m = window.AIOffice.getState().team.find((x) => x.id === id);
+                    const btn = document.querySelector('[data-action="edit-member"][data-member="' + id + '"]');
+                    const card = btn ? btn.closest('.card') : null;
+                    return { api: window.AIOffice.llm.isApiMember(m), card: card ? card.innerText : '' }; }""",
+                nv_id,
+            )
+            check(
+                "v160 · 릴레이를 저장하면 CORS 제한 멤버가 API 멤버로 켜진다([연결 테스트]·[API 실행])",
+                nv_after_relay["api"] is True and "릴레이 API" in nv_after_relay["card"] and "릴레이 필요" not in nv_after_relay["card"],
+                json.dumps({"api": nv_after_relay["api"], "card": nv_after_relay["card"][:80]}, ensure_ascii=False),
+            )
+            page.goto(f"{base}/#/tasks/{relay_task}")
+            page.wait_for_selector('[data-change="step-assignee"]', timeout=10000)
+            page.locator('[data-action="select-step"]').nth(1).click()
+            page.wait_for_timeout(250)
+            page.select_option('[data-change="step-assignee"]', nv_id)
+            page.wait_for_timeout(350)
+            relay_calls = []
+            direct_after = []
+
+            def v160_relay(route):
+                envelope = json.loads(route.request.post_data or "{}")
+                relay_calls.append({"envelope": envelope, "passcode": route.request.headers.get("x-aioffice-passcode")})
+                if "generativelanguage" in envelope.get("target", ""):
+                    body = {"candidates": [{"content": {"parts": [{"text": "V160-RELAY-GEMINI"}]}, "finishReason": "STOP"}]}
+                else:
+                    body = {"choices": [{"message": {"role": "assistant", "content": "V160-RELAY-NVIDIA"}, "finish_reason": "stop"}]}
+                route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+            page.route("https://relay.v160.workers.dev/**", v160_relay)
+            page.route("https://integrate.api.nvidia.com/**", lambda r: direct_after.append(r.request.url))
+            page.goto(f"{base}/#/tasks/{relay_task}")
+            page.wait_for_selector('[data-change="step-assignee"]', timeout=10000)
+            page.locator('[data-action="select-step"]').nth(1).click()
+            page.wait_for_timeout(250)
+            page.click('[data-action="api-run"]')
+            page.wait_for_function(
+                "(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id); return t.steps[1].status === 'COMPLETED'; }",
+                arg=relay_task,
+                timeout=30000,
+            )
+            page.locator('[data-action="select-step"]').nth(2).click()
+            page.wait_for_timeout(250)
+            page.select_option('[data-change="step-assignee"]', gid)
+            page.wait_for_timeout(300)
+            page.click('[data-action="api-run"]')
+            page.wait_for_function(
+                "(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id); return t.steps[2].status === 'COMPLETED'; }",
+                arg=relay_task,
+                timeout=30000,
+            )
+            relay_after = page.evaluate(
+                "(id) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === id); return { nvidia: t.steps[1].result, gemini: t.steps[2].result }; }",
+                relay_task,
+            )
+            nv_env = next((c for c in relay_calls if "nvidia" in c["envelope"].get("target", "")), None)
+            gem_env = next((c for c in relay_calls if "generativelanguage" in c["envelope"].get("target", "")), None)
+            check(
+                "v160 · 릴레이 설정 시 CORS 제한 API(NVIDIA NIM)가 Worker를 거쳐 실행된다(직접 호출 0)",
+                relay_after["nvidia"] == "V160-RELAY-NVIDIA"
+                and len(direct_after) == 0
+                and nv_env is not None
+                and nv_env["passcode"] == "team-pass-v160"
+                and nv_env["envelope"]["headers"].get("authorization") == "Bearer v160-nvidia-key",
+                json.dumps({"result": relay_after["nvidia"], "direct": len(direct_after), "target": (nv_env or {}).get("envelope", {}).get("target", "")[:60]}, ensure_ascii=False)[:260],
+            )
+            check(
+                "v160 · 릴레이 설정 시 일반 프로바이더도 Worker 경유로 호출되고 키는 엔벨로프 헤더로만 간다",
+                relay_after["gemini"] == "V160-RELAY-GEMINI"
+                and gem_env is not None
+                and gem_env["envelope"]["headers"].get("x-goog-api-key") == "v160-gemini-SECRET"
+                and "contents" in json.loads(gem_env["envelope"]["body"]),
+                json.dumps({"result": relay_after["gemini"], "calls": len(relay_calls), "target": (gem_env or {}).get("envelope", {}).get("target", "")[:60]}, ensure_ascii=False)[:240],
+            )
+            page.unroute("https://relay.v160.workers.dev/**")
+            page.unroute("https://integrate.api.nvidia.com/**")
+            page.unroute("https://generativelanguage.googleapis.com/**")
+
+            # 10) 템플릿·릴레이·번들 화면 390/360 넘침
+            v160_state = page.evaluate("() => localStorage.getItem('ai_office_state_v1') || ''")
+            for vw, vh in ((390, 844), (360, 640)):
+                wctx = browser.new_context(
+                    viewport={"width": vw, "height": vh},
+                    device_scale_factor=2,
+                    is_mobile=True,
+                    has_touch=True,
+                    locale="ko-KR",
+                )
+                wpage = wctx.new_page()
+                wpage.on("pageerror", lambda e: page_errors.append("[v160-mobile] " + str(e)))
+                wpage.goto(f"{base}/#/dashboard", wait_until="load")
+                wpage.evaluate("s => { try { localStorage.setItem('ai_office_state_v1', s); } catch (e) {} }", v160_state)
+                for route_name, sel in (("dashboard", "#free-api-status"), ("settings", "#key-bundle-card"), ("team", "#relay-card")):
+                    wpage.goto(f"{base}/index.html#/{route_name}", wait_until="load")
+                    wpage.wait_for_selector(sel, timeout=12000)
+                    wpage.wait_for_timeout(400)
+                    ov = wpage.evaluate(OVERFLOW_JS)
+                    check(
+                        f"v160 · overflow @{vw} · {route_name} (키 번들·상태판·릴레이)",
+                        ov["overflow"] <= 0,
+                        f"overflow={ov['overflow']}px" + (f" offenders={ov['offenders']}" if ov["overflow"] > 0 else ""),
+                    )
+                    if vw == 390:
+                        v160_shot(wpage, f"ai-office-v160-{route_name}-390.png")
+                wpage.goto(f"{base}/index.html#/tasks/{relay_task}", wait_until="load")
+                wpage.wait_for_selector(".pipeline .step", timeout=12000)
+                wpage.locator('[data-action="select-step"]').first.click()
+                wpage.wait_for_timeout(450)
+                ov_task = wpage.evaluate(OVERFLOW_JS)
+                notions = wpage.locator('[data-action="copy-notion"]').count()
+                check(
+                    f"v160 · overflow @{vw} · 작업 상세 (노션 양식 버튼 포함)",
+                    ov_task["overflow"] <= 0 and notions >= 1,
+                    f"overflow={ov_task['overflow']}px notions={notions}" + (f" offenders={ov_task['offenders']}" if ov_task["overflow"] > 0 else ""),
+                )
+                if vw == 390:
+                    v160_shot(wpage, "ai-office-v160-task-390.png")
+                wctx.close()
+
+            page.goto(f"{base}/#/dashboard")
+            page.wait_for_timeout(500)
+            v160_shot(page, "ai-office-v160-dashboard-1440.png")
+            page.goto(f"{base}/#/settings")
+            page.wait_for_timeout(500)
+            v160_shot(page, "ai-office-v160-settings-1440.png")
+            page.goto(f"{base}/#/team")
+            page.wait_for_timeout(500)
+            v160_shot(page, "ai-office-v160-team-1440.png")
+
             # ── 10. desktop screenshot + console error gate ────────────────
             page.goto(f"{base}/#/dashboard")
             page.wait_for_selector(".hero h1")
@@ -2857,7 +3473,7 @@ def run(headed=False):
                 """async () => {
                     const html = await (await fetch('index.html', { cache: 'no-store' })).text();
                     const mods = {};
-                    for (const m of ['data','planner','workflow','github','claude','llm','diff','app']) {
+                    for (const m of ['data','planner','workflow','github','claude','llm','diff','keyshare','relay','app']) {
                       const text = await (await fetch(`js/${m}.js`, { cache: 'no-store' })).text();
                       mods[m] = Array.from(text.matchAll(/\\?v=([0-9.]+)/g)).map((x) => x[1]);
                     }
@@ -2868,8 +3484,8 @@ def run(headed=False):
             for vs in version_report["mods"].values():
                 versions |= set(vs)
             check(
-                "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.5.0이다",
-                versions == {"1.5.0"} and len(version_report["html"]) >= 2 and set(version_report["mods"]["app"]) == {"1.5.0"},
+                "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.6.0이다",
+                versions == {"1.6.0"} and len(version_report["html"]) >= 2 and set(version_report["mods"]["app"]) == {"1.6.0"},
                 json.dumps({"html": version_report["html"], "versions": sorted(versions)}, ensure_ascii=False),
             )
 

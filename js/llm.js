@@ -19,8 +19,9 @@
  * this module dispatches to it and implements the others.
  */
 
-import * as ANTHROPIC from './claude.js?v=1.6.1';
-import { relayConfigured, relayFetch, getRelayConfig } from './relay.js?v=1.6.1';
+import * as ANTHROPIC from './claude.js?v=1.7.0';
+import { relayConfigured, relayFetch, getRelayConfig } from './relay.js?v=1.7.0';
+import { LOCAL_BRIDGES, localBridgeOfEndpoint, isLoopbackEndpoint } from './data.js?v=1.7.0';
 
 export const MAX_TOKENS = 4096;
 
@@ -272,6 +273,113 @@ export const FALLBACK_ORDER = ['gemini', 'groq', 'openrouter', 'zai', 'cohere'];
 
 export const providerById = (id) => PROVIDERS.find((p) => p.id === id) || null;
 
+/* ── Local AI bridges (v1.7.0) ───────────────────────────────────────────── */
+
+/**
+ * Picklimation(127.0.0.1:8085) · Modutomation(127.0.0.1:8790) 같은
+ * 내 PC의 OpenAI 호환 브리지, 그리고 커스텀 로컬 엔드포인트를 일반
+ * 프로바이더와 같은 모양으로 다룬다.
+ *
+ * 모델 ID는 브리지마다 달라 이 앱이 알 수 없으므로 비워 둔다(NULL을 만들지 않음).
+ * 비어 있으면 callLLM이 NO_MODEL로 알려 주고 결과를 만들지 않는다.
+ */
+export function localProviderFor(endpoint) {
+  if (!isLoopbackEndpoint(endpoint)) return null;
+  const bridge = localBridgeOfEndpoint(endpoint);
+  const id = bridge ? bridge.id : 'local-bridge';
+  if (localProviderFor._cache[id]) return localProviderFor._cache[id];
+  let host = '127.0.0.1';
+  let port = '';
+  try {
+    const url = new URL(String(endpoint).trim());
+    host = url.hostname;
+    port = url.port;
+  } catch (err) {
+    /* endpoint는 이미 isLoopbackEndpoint로 확인됨 */
+  }
+  const p = bridge
+    ? {
+        id: bridge.id,
+        label: bridge.label,
+        short: bridge.provider,
+        host: bridge.host,
+        endpoint: bridge.endpoint,
+        defaultModel: '',
+        models: [],
+        keysUrl: '',
+        freeTier: true,
+        cors: 'local',
+        localBridge: true,
+        bridgeId: bridge.id,
+        keyName: bridge.keyName,
+        note: bridge.note,
+      }
+    : {
+        id: 'local-bridge',
+        label: '로컬 브리지 (커스텀 OpenAI 호환)',
+        short: '로컬',
+        host,
+        endpoint: String(endpoint || '').trim(),
+        defaultModel: '',
+        models: [],
+        keysUrl: '',
+        freeTier: true,
+        cors: 'local',
+        localBridge: true,
+        bridgeId: 'custom',
+        keyName: '',
+        note: `${host}${port ? `:${port}` : ''} · 브리지가 요구하는 키와 모델 ID를 직접 넣습니다.`,
+      };
+  localProviderFor._cache[id] = p;
+  return p;
+}
+localProviderFor._cache = {};
+
+export const isLocalProvider = (p) => Boolean(p && p.localBridge);
+
+/**
+ * LobeHub·Picklimation·Modutomation처럼 다른 Pickle 비서가 띄워 둔 로컬 브리지의
+ * 실제 제약. 이 앱은 이것을 우회하지 않고 화면에 그대로 적는다.
+ * @returns {{level:'ok'|'warn', title:string, detail:string, options:string[]}}
+ */
+export function localBridgeRisk() {
+  const proto = typeof location !== 'undefined' ? location.protocol : '';
+  const host = typeof location !== 'undefined' ? String(location.hostname || '') : '';
+  const loopbackHost = /^(localhost|127\.0\.0\.1|\[::1\]|::1)$/.test(host);
+  const options = [
+    '이 앱을 내 PC에서 실행하면 같은 PC의 브리지를 그대로 부를 수 있습니다 — 저장소 폴더에서 `python3 -m http.server 8080` → http://localhost:8080 (같은 LAN이면 http://<PC IP>:8080).',
+    '브리지를 HTTPS 터널로 노출하고(예: Cloudflare Tunnel · ngrok) 그 https 주소를 이 멤버의 Endpoint에 넣습니다. 터널 주소는 외부에 열리므로 접근 제어를 함께 거세요.',
+    '브리지가 CORS·Private Network Access 응답 헤더(Access-Control-Allow-Origin, Access-Control-Allow-Private-Network: true)를 보내도록 설정하면 HTTPS 페이지에서도 호출될 수 있습니다 — 브리지 설정은 사용자 몫입니다.',
+  ];
+  if (loopbackHost || proto === 'file:') {
+    return {
+      level: 'ok',
+      title: '로컬 페이지에서 실행 중 — 로컬 브리지를 부를 수 있는 환경입니다',
+      detail: '이 페이지와 브리지가 같은 PC에 있습니다. 브리지가 실행 중이고 모델 ID·키가 맞으면 [▶ API 실행]이 실제로 호출합니다.',
+      options,
+    };
+  }
+  return {
+    level: 'warn',
+    title: `이 페이지는 ${proto === 'https:' ? 'HTTPS' : '외부'} 주소입니다 — 로컬 브리지 호출이 차단될 수 있습니다`,
+    detail:
+      '브라우저 보안상 HTTPS 페이지(예: https://narcionv-dev.github.io/ai-office/)에서 http://127.0.0.1 로 보내는 요청은 혼합 콘텐츠·Private Network Access로 막힐 수 있습니다(CORS 차단). 이 앱은 그것을 우회하지 않습니다 — 호출이 막히면 실제 네트워크 오류로 표시됩니다.',
+    options,
+  };
+}
+
+/**
+ * Idempotency-Key를 HTTP 헤더로 보내도 안전한 경로인가.
+ * 공개 프로바이더의 CORS 허용 목록에 없는 헤더를 붙이면 preflight가 실패해
+ * 호출 자체가 막히므로, 릴레이(서버 홉)·로컬 브리지에만 기본으로 보낸다.
+ */
+export function idempotencyHeaderAllowed(provider, endpoint) {
+  if (relayConfigured()) return true;
+  if (isLocalProvider(provider)) return true;
+  if (isLoopbackEndpoint(endpoint)) return true;
+  return false;
+}
+
 function hostOf(endpoint) {
   try {
     return new URL(String(endpoint || '').trim()).hostname.toLowerCase();
@@ -282,6 +390,9 @@ function hostOf(endpoint) {
 
 /** Which provider an endpoint belongs to (null when it is not a known API). */
 export function providerForEndpoint(endpoint) {
+  // 로컬 브리지(127.0.0.1 · localhost)는 포트로 구분하므로 host 비교보다 먼저 본다.
+  const local = localProviderFor(endpoint);
+  if (local) return local;
   const host = hostOf(endpoint);
   if (!host) return null;
   const direct = PROVIDERS.find((p) => host === p.host || host.endsWith(`.${p.host}`));
@@ -492,7 +603,9 @@ async function postJson(url, headers, payload, { provider, timeoutMs = 120000 } 
       throw new LLMError(err.message, { code: 'RELAY_NETWORK', provider: provider && provider.id, retryable: true });
     }
     const corsHint =
-      provider && provider.id === 'openai'
+      provider && provider.localBridge
+        ? ' 로컬 브리지가 실행 중인지(주소·포트), 이 페이지에서 http://127.0.0.1 호출이 허용되는지(HTTPS 페이지는 혼합 콘텐츠·Private Network Access로 막힐 수 있음) 확인하세요. 로컬 실행(http://localhost) 또는 HTTPS 터널로 해결됩니다.'
+        : provider && provider.id === 'openai'
         ? ' OpenAI는 키가 틀렸을 때 CORS 헤더 없이 401을 돌려주므로 브라우저가 내용을 읽지 못합니다. 키가 맞는지 먼저 확인하세요.'
         : provider && provider.id === 'zai'
           ? ' Z.ai는 HTTP/2에서만 CORS preflight를 통과합니다. HTTP/1.1을 강제하는 프록시·보안 프로그램을 끄고 다시 시도하세요.'
@@ -533,6 +646,16 @@ function joinTexts(parts) {
     .trim();
 }
 
+/**
+ * 중복 실행 방지 키를 헤더에 넣는다 — 보내도 안전한 경로일 때만.
+ * (공개 프로바이더의 CORS 허용 목록에 없는 헤더는 preflight를 깨뜨린다)
+ */
+function withIdempotency(headers, idempotencyKey, sendIdemHeader) {
+  const key = String(idempotencyKey || '').trim();
+  if (!key || !sendIdemHeader) return headers;
+  return { ...headers, 'Idempotency-Key': key };
+}
+
 /* ── Adapters ────────────────────────────────────────────────────────────── */
 
 function geminiUrl(endpoint, model) {
@@ -545,7 +668,7 @@ function geminiUrl(endpoint, model) {
   return `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 }
 
-async function callGemini({ provider, endpoint, apiKey, model, prompt, system, maxTokens, timeoutMs }) {
+async function callGemini({ provider, endpoint, apiKey, model, prompt, system, maxTokens, timeoutMs, idempotencyKey, sendIdemHeader }) {
   const url = geminiUrl(endpoint || provider.endpoint, model);
   const payload = {
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
@@ -556,7 +679,7 @@ async function callGemini({ provider, endpoint, apiKey, model, prompt, system, m
 
   const data = await postJson(
     url,
-    { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+    withIdempotency({ 'content-type': 'application/json', 'x-goog-api-key': apiKey }, idempotencyKey, sendIdemHeader),
     payload,
     { provider, timeoutMs },
   );
@@ -585,11 +708,15 @@ async function callGemini({ provider, endpoint, apiKey, model, prompt, system, m
   };
 }
 
-async function callOpenAICompatible({ provider, endpoint, apiKey, model, prompt, system, maxTokens, timeoutMs }) {
-  const headers = {
-    'content-type': 'application/json',
-    authorization: `Bearer ${apiKey}`,
-  };
+async function callOpenAICompatible({ provider, endpoint, apiKey, model, prompt, system, maxTokens, timeoutMs, idempotencyKey, sendIdemHeader }) {
+  const headers = withIdempotency(
+    {
+      'content-type': 'application/json',
+      authorization: `Bearer ${apiKey}`,
+    },
+    idempotencyKey,
+    sendIdemHeader,
+  );
   if (provider.id === 'openrouter') {
     if (typeof location !== 'undefined' && /^https?:$/.test(location.protocol)) headers['HTTP-Referer'] = location.origin;
     headers['X-Title'] = 'AI OFFICE';
@@ -653,7 +780,7 @@ async function callOpenAICompatible({ provider, endpoint, apiKey, model, prompt,
  * Trial keys are free (20 req/min, 1,000 calls/month) and the API answers
  * browser CORS for `Authorization` + `Content-Type` only, so no extra headers.
  */
-async function callCohere({ provider, endpoint, apiKey, model, prompt, system, maxTokens, timeoutMs }) {
+async function callCohere({ provider, endpoint, apiKey, model, prompt, system, maxTokens, timeoutMs, idempotencyKey, sendIdemHeader }) {
   const messages = [];
   const sys = String(system || '').trim();
   if (sys) messages.push({ role: 'system', content: sys });
@@ -661,7 +788,7 @@ async function callCohere({ provider, endpoint, apiKey, model, prompt, system, m
 
   const data = await postJson(
     String(endpoint || provider.endpoint).trim(),
-    { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+    withIdempotency({ 'content-type': 'application/json', authorization: `Bearer ${apiKey}` }, idempotencyKey, sendIdemHeader),
     {
       model,
       messages,
@@ -712,6 +839,8 @@ export async function callLLM({
   system = '',
   maxTokens = MAX_TOKENS,
   timeoutMs = 120000,
+  idempotencyKey = '',
+  forceIdempotencyHeader = false,
 } = {}) {
   const p = provider || providerForEndpoint(endpoint);
   if (!p) {
@@ -732,6 +861,16 @@ export async function callLLM({
   const body = String(prompt || '').trim();
   if (!body) throw new LLMError('보낼 프롬프트가 비어 있습니다.', { code: 'EMPTY_PROMPT', provider: p.id });
   const chosen = model || p.defaultModel;
+  // 로컬 브리지의 모델 ID는 브리지마다 달라 이 앱이 만들지 않는다.
+  if (isLocalProvider(p) && !String(chosen || '').trim()) {
+    throw new LLMError(
+      `${p.label}의 모델 ID가 비어 있습니다. 브리지의 /v1/models 응답이나 브리지 설정에서 모델 ID를 확인해 설정 → 멤버 모델에 넣어 주세요. (추측한 모델명을 대신 보내지 않았습니다) ${p.note || ''}`,
+      { code: 'NO_MODEL', provider: p.id },
+    );
+  }
+  const idemKey = String(idempotencyKey || '').trim();
+  const sendIdem = Boolean(idemKey) && (forceIdempotencyHeader || idempotencyHeaderAllowed(p, endpoint || p.endpoint));
+  const idempotency = { key: idemKey, headerSent: sendIdem };
   const started = Date.now();
 
   if (p.id === 'anthropic') {
@@ -742,6 +881,7 @@ export async function callLLM({
       system,
       maxTokens,
       timeoutMs,
+      idempotencyKey: sendIdem ? idemKey : '',
     }).catch((err) => {
       if (err) err.message = redactKey(err.message, key);
       throw err;
@@ -756,20 +896,55 @@ export async function callLLM({
         outputTokens: (out.usage && out.usage.output_tokens) || 0,
       },
       latencyMs: out.latencyMs,
+      idempotency,
     };
   }
 
   try {
     const raw =
       p.id === 'gemini'
-        ? await callGemini({ provider: p, endpoint, apiKey: key, model: chosen, prompt: body, system, maxTokens, timeoutMs })
+        ? await callGemini({
+            provider: p,
+            endpoint,
+            apiKey: key,
+            model: chosen,
+            prompt: body,
+            system,
+            maxTokens,
+            timeoutMs,
+            idempotencyKey: idemKey,
+            sendIdemHeader: sendIdem,
+          })
         : p.id === 'cohere'
-          ? await callCohere({ provider: p, endpoint, apiKey: key, model: chosen, prompt: body, system, maxTokens, timeoutMs })
-          : await callOpenAICompatible({ provider: p, endpoint, apiKey: key, model: chosen, prompt: body, system, maxTokens, timeoutMs });
-    return { ...raw, latencyMs: Date.now() - started };
+          ? await callCohere({
+              provider: p,
+              endpoint,
+              apiKey: key,
+              model: chosen,
+              prompt: body,
+              system,
+              maxTokens,
+              timeoutMs,
+              idempotencyKey: idemKey,
+              sendIdemHeader: sendIdem,
+            })
+          : await callOpenAICompatible({
+              provider: p,
+              endpoint,
+              apiKey: key,
+              model: chosen,
+              prompt: body,
+              system,
+              maxTokens,
+              timeoutMs,
+              idempotencyKey: idemKey,
+              sendIdemHeader: sendIdem,
+            });
+    return { ...raw, latencyMs: Date.now() - started, idempotency };
   } catch (err) {
     // A provider may echo part of the key it rejected — never keep that.
     if (err && typeof err.message === 'string') err.message = redactKey(err.message, key);
+    if (err && idemKey) err.idempotency = idempotency;
     throw err;
   }
 }

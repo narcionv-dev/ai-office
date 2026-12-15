@@ -17,7 +17,7 @@
  * (방화벽·프록시 환경에서 브라우저 직접 호출이 막힐 때). 없으면 기존 직접 호출.
  */
 
-import { relayConfigured, relayFetch } from './relay.js?v=1.6.1';
+import { relayConfigured, relayFetch } from './relay.js?v=1.7.0';
 
 export const ANTHROPIC_ENDPOINT = 'https://api.anthropic.com/v1/messages';
 export const ANTHROPIC_VERSION = '2023-06-01';
@@ -191,6 +191,7 @@ export async function callClaude({
   system = '',
   maxTokens = CLAUDE_MAX_TOKENS,
   timeoutMs = 120000,
+  idempotencyKey = '',
 } = {}) {
   const key = String(apiKey || '').trim();
   if (!key) {
@@ -217,6 +218,9 @@ export async function callClaude({
     'anthropic-version': ANTHROPIC_VERSION,
     'anthropic-dangerous-direct-browser-access': 'true',
   };
+  // v1.7.0 — Idempotency-Key는 릴레이를 거칠 때만 붙인다(브라우저 직접 호출의
+  // CORS 허용 헤더 목록을 깨뜨리지 않기 위해).
+  if (String(idempotencyKey || '').trim()) requestHeaders['Idempotency-Key'] = String(idempotencyKey).trim();
 
   let res;
   try {

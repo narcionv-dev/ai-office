@@ -4,21 +4,40 @@
 
 ---
 
-## 최신 작업 — 2026-12-15 · v1.6.1 누진마크 수집·검증 공동 작업 세팅
+## 최신 작업 — 2026-12-16 · v1.7.0 로컬 브리지 · 비교(Compare) · Idempotency-Key
 
-- **Task**: `/mark/` 누진 마크 검색기(4,783건)의 공식 카탈로그 대조·신규 수집을 까비(주민균 비서)·까바(@kkaba1 비서)·Muse·키링·사용자가 나눠 하는 공동 작업을 AI OFFICE에 세팅
-- **Status**: `TASK-20261215-002` 시드 작업 — `RUNNING` · 1단계(요구사항 분석) `COMPLETED` · 2단계(UX 분석) `READY`
-- **기준 문서**: `narcionv-dev/kkabi-office` `AI/MARK_COLLECTION.md` (PR #30 병합) — 역할 분담·수집 우선순위·스키마·`공식 확인` 승격 절차
-- **구현 결과**: `js/data.js`(시드 작업·프로젝트 메모리·`docPaths` 7종·`mergeSeedTasks()`), 캐시 버전 `1.6.1` 일괄, `tests/verify.py` 새 검사 3개
-- **검증**: `python3 -u tests/verify.py` **ALL PASS (205/205)** — 1440×900·390×844 가로 넘침 0px, 콘솔/페이지 오류 0건
-- **Next**: 2단계 UX 분석 — 대조표 보관 위치(스프레드시트/노션), 각인 도식 읽기 순서(비측→피팅 크로스→이측), 후보 비교 화면 필요 여부
+- **Task**: 승인된 개선 3가지를 실제 동작 코드로 적용 — ① Picklimation·Modutomation 로컬 브리지 프리셋(owner.key Bearer · 모델 ID 직접 입력),
+  ② 여러 AI 나란히 비교(2~4명 · `Promise.allSettled` · 채택), ③ 실행마다 `Idempotency-Key` + 타임아웃/네트워크 끊김 시 `uncertain(전송 확인 필요)` 보류
+- **Status**: 구현·검증 완료 (`main`은 까비 검수·병합 대기)
+- **핵심 구현**: `js/idem.js`(신규 · 키·상태·안내 문구) · `js/llm.js`(`localProviderFor` · `localBridgeRisk` · `idempotencyHeaderAllowed` · `NO_MODEL`),
+  `js/workflow.js`(`COMPARE_MODE` · `COMPARE_LIMITS` · `applyCompareResult`), `js/app.js`(`#local-bridge` 카드·`#compare-panel`·`#idem-panel`·액션 9개),
+  `js/data.js`(`LOCAL_BRIDGES`·프리셋 3종·`settings.idempotencyHeader`)
+- **검증**: `python3 -u tests/verify.py` **ALL PASS (220/220)** · 캐시 버전 `1.7.0` 일괄 · 1440×900·390×844 가로 넘침 0px · 콘솔/페이지 오류 0건
+  · 스크린샷 `work/ai-office-shots/ai-office-v170-*.png`
+- **Next**: 미니앱 `7c9d6294-3e81-4238-91b6-7a1f89e10030` 동기화(사용자 보고 후), 로컬 브리지 실연결 확인은 사용자 PC에서
+  (배포 HTTPS 페이지는 loopback 호출이 막힐 수 있음 — 로컬 실행 또는 HTTPS 터널)
 
-아래는 직전 작업(v1.6.0) 지시서입니다.
+아래는 직전 작업(v1.6.1) 지시서입니다.
 
 ---
 
 ## Task
-- **2026-12-15 · v1.6.0 — AI OFFICE API 공유·활성화** (까바 측 구현 PR)
+- **2026-12-15 · v1.6.1 — 누진마크 수집·검증 공동 작업 세팅**
+
+## Status
+- `TASK-20261215-002` 시드 작업 — `RUNNING` · 1단계(요구사항 분석) `COMPLETED` · 2단계(UX 분석) `READY`
+
+## 기준 문서
+- `narcionv-dev/kkabi-office` `AI/MARK_COLLECTION.md` (PR #30 병합)
+
+## 구현 결과
+- `js/data.js`(시드 작업·프로젝트 메모리·`docPaths` 7종·`mergeSeedTasks()`), 캐시 버전 `1.6.1` 일괄
+- `tests/verify.py` 새 검사 3개 (총 205)
+
+---
+
+## 옛 기록 — 2026-12-15 · v1.6.0 API 공유·활성화 (까바 측 구현 PR)
+- **Task**: AI OFFICE API 공유·활성화
   - 원본 참고: 팀 키 공유(PIN 암호화 1줄 번들), 무료 API 상태판, 노션 토론방 양식, Cloudflare Workers 무료 릴레이
 
 ## Goal

@@ -48,14 +48,132 @@ export const MEMBER_ACCENTS = [
 ];
 
 /**
+ * v1.7.0 — 로컬 AI 브리지 프리셋.
+ * 다른 사람의 Pickle 비서들이 각자 PC에서 띄워 두는 OpenAI 호환 로컬 서버를
+ * AI OFFICE 멤버로 붙이기 위한 값만 담는다. 키는 여기에 없다 — 브리지가 요구하는
+ * 키(예: `owner.key` 파일의 값)를 설정 → 멤버 API 키에 넣고 sessionStorage에만 둔다.
+ *
+ * 모델 ID는 브리지마다 다르고 이 앱이 확인할 수 없으므로 비워 둔다. 비어 있으면
+ * llm.js가 NO_MODEL 오류로 알려 주고, 설정에서 확인한 모델 ID를 넣어야 호출된다.
+ */
+export const LOCAL_BRIDGES = [
+  {
+    id: 'picklimation',
+    name: 'Picklimation (로컬)',
+    label: 'Picklimation 로컬 브리지',
+    provider: 'Picklimation',
+    host: '127.0.0.1',
+    port: 8085,
+    endpoint: 'http://127.0.0.1:8085/v1/chat/completions',
+    keyName: 'owner.key',
+    auth: 'Authorization: Bearer <owner.key 값>',
+    roles: ['BUILDER', 'REVIEWER'],
+    accent: '#22c55e',
+    note: '모델 ID는 브리지에서 확인해 넣습니다(이 앱이 추측하지 않음)',
+    instructions:
+      'PC에서 띄운 로컬 브리지(Picklimation, OpenAI 호환)로 직접 호출되는 AI. 작업 카드 전체를 받아 단계 결과를 돌려준다. 확인하지 못한 것은 PASS로 적지 않고, 응답이 비어 있으면 오류로 남긴다.',
+  },
+  {
+    id: 'modutomation',
+    name: 'Modutomation (로컬)',
+    label: 'Modutomation 로컬 브리지',
+    provider: 'Modutomation',
+    host: '127.0.0.1',
+    port: 8790,
+    endpoint: 'http://127.0.0.1:8790/v1/chat/completions',
+    keyName: 'owner.key',
+    auth: 'Authorization: Bearer <owner.key 값>',
+    roles: ['BUILDER', 'CODE REVIEWER'],
+    accent: '#8b5cf6',
+    note: '모델 ID는 브리지에서 확인해 넣습니다(이 앱이 추측하지 않음)',
+    instructions:
+      'PC에서 띄운 로컬 브리지(Modutomation, OpenAI 호환)로 직접 호출되는 AI. 코드 구현·검토를 맡고, 바꾼 파일과 이유·검증 방법을 결과에 남기며 범위 밖 리팩터링은 하지 않는다.',
+  },
+];
+
+/** 브리지 id로 찾기. */
+export const localBridgeById = (id) => LOCAL_BRIDGES.find((b) => b.id === id) || null;
+
+/** endpoint가 로컬 PC를 가리키는가 (127.0.0.1 · localhost · [::1]). */
+export function isLoopbackEndpoint(endpoint) {
+  try {
+    const url = new URL(String(endpoint || '').trim());
+    if (!/^https?:$/.test(url.protocol)) return false;
+    const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '0.0.0.0';
+  } catch (err) {
+    return false;
+  }
+}
+
+/** endpoint의 host:port로 알려진 브리지를 찾는다(없으면 null). */
+export function localBridgeOfEndpoint(endpoint) {
+  if (!isLoopbackEndpoint(endpoint)) return null;
+  let url;
+  try {
+    url = new URL(String(endpoint).trim());
+  } catch (err) {
+    return null;
+  }
+  const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
+  return LOCAL_BRIDGES.find((b) => Number(b.port) === port) || null;
+}
+
+/**
  * One-click presets for "+ AI 멤버 추가".
  * By default a preset is added as MANUAL (AI OFFICE never pretends to call an
  * API). A preset that carries `connectionType: 'API'` + `endpoint` is added as
- * a real API connector instead — currently only `Claude (API)`.
+ * a real API connector instead.
  * `webUrl` is the AI's own web app, used by [AI 열기 ↗].
  * `aliases` feed command-center name detection (planner.js).
  */
 export const AI_PRESETS = [
+  {
+    key: 'picklimation-bridge',
+    name: 'Picklimation (로컬)',
+    provider: 'Picklimation',
+    model: '',
+    roles: ['BUILDER', 'REVIEWER'],
+    accent: '#22c55e',
+    webUrl: '',
+    endpoint: 'http://127.0.0.1:8085/v1/chat/completions',
+    connectionType: 'API',
+    localBridge: 'picklimation',
+    keyHint: 'owner.key 파일의 값을 설정 → 멤버 API 키에 넣으세요 (Authorization: Bearer).',
+    aliases: ['picklimation', '픽리메이션', 'pickle 브리지'],
+    instructions: LOCAL_BRIDGES[0].instructions,
+  },
+  {
+    key: 'modutomation-bridge',
+    name: 'Modutomation (로컬)',
+    provider: 'Modutomation',
+    model: '',
+    roles: ['BUILDER', 'CODE REVIEWER'],
+    accent: '#8b5cf6',
+    webUrl: '',
+    endpoint: 'http://127.0.0.1:8790/v1/chat/completions',
+    connectionType: 'API',
+    localBridge: 'modutomation',
+    keyHint: 'owner.key 파일의 값을 설정 → 멤버 API 키에 넣으세요 (Authorization: Bearer).',
+    aliases: ['modutomation', '모두토메이션', '모두 브리지'],
+    instructions: LOCAL_BRIDGES[1].instructions,
+  },
+  {
+    key: 'local-bridge-custom',
+    name: '로컬 브리지 (커스텀)',
+    provider: 'Local',
+    model: '',
+    roles: ['BUILDER', 'CUSTOM'],
+    accent: '#06b6d4',
+    webUrl: '',
+    endpoint: '',
+    connectionType: 'API',
+    localBridge: 'custom',
+    keyHint: '브리지가 키를 요구하면 그 값을 설정 → 멤버 API 키에 넣으세요.',
+    aliases: ['local bridge', '로컬 브리지', 'openai 호환 로컬'],
+    instructions:
+      '내 PC에서 띄운 OpenAI 호환 로컬 엔드포인트(http://127.0.0.1:PORT/v1/chat/completions)로 직접 호출되는 AI. 모델 ID와 엔드포인트는 브리지 설정에서 확인해 넣는다.',
+  },
   {
     key: 'claude',
     name: 'Claude',
@@ -1017,7 +1135,7 @@ export const SEED_PROJECTS = [
         '기존 10개 라우트·화면 구조 임의 변경 금지',
       ],
       design: ['라이트/다크 CSS 토큰, 인디고 #4f46e5 포인트, 카드·배지·9단계 스테퍼'],
-      current: 'v1.6.0 — PIN 팀 키 번들(AES-GCM·PBKDF2), 오늘의 무료 API 상태판, 노션 [이름] 양식 복사, Cloudflare Workers 무료 릴레이(선택). v1.5.0 병렬·토론·재실행·페르소나 QA 포함. 시드 프로젝트 6개·AI 문서 6종, GitHub 워크플로(PR), LLM 8종(무료 5·유료 3), 429 폴백·0원 무료 팀.',
+      current: 'v1.7.0 — 로컬 AI 브리지 프리셋(Picklimation 8085·Modutomation 8790·커스텀, owner.key·모델 ID는 직접 입력), 비교(Compare) 모드(2~4명 동시 질의·지연/길이 비교·채택), Idempotency-Key와 전송 확인 필요(uncertain) 보류. v1.6.0 PIN 키 번들·무료 API 상태판·노션 양식·Worker 릴레이, v1.5.0 병렬·토론·재실행·페르소나 QA 포함. 시드 프로젝트 6개·AI 문서 6종, GitHub 워크플로(PR), LLM 8종(무료 5·유료 3), 429 폴백·0원 무료 팀.',
     },
     docPaths: [
       'AI/MASTER.md',
@@ -1395,6 +1513,10 @@ export function defaultState() {
       autoFallback: true,
       // v1.6.0 — #/tasks 노션 토론방 [이름] 머리말 기본값
       authorName: '까바',
+      // v1.7.0 — Idempotency-Key 헤더를 안전한 경로(로컬 브리지·릴레이) 밖의
+      // 직접 호출에도 보낼지. 공개 프로바이더의 CORS 허용 목록에 없으면 preflight가
+      // 막히므로 기본은 끔(클라이언트 기록·중복 차단은 그대로 동작).
+      idempotencyHeader: false,
     },
     team: JSON.parse(JSON.stringify(SEED_TEAM)),
     projects: JSON.parse(JSON.stringify(SEED_PROJECTS)),

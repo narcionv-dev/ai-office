@@ -285,7 +285,7 @@ def run(headed=False):
             page.goto(f"{base}/#/dashboard", wait_until="load")
             page.wait_for_selector(".hero h1", timeout=15000)
             version = page.evaluate("() => window.AIOffice && window.AIOffice.version")
-            check("app boots and modules load", version == "1.6.1", f"window.AIOffice.version={version}")
+            check("app boots and modules load", version == "1.7.0", f"window.AIOffice.version={version}")
             asset_v = page.evaluate(
                 "() => { const s = document.querySelector('script[type=module]'); return s ? (s.getAttribute('src') || '').split('v=')[1] || '1' : '1'; }"
             )
@@ -293,7 +293,7 @@ def run(headed=False):
             modules = page.evaluate(
                 """async () => {
                     const out = [];
-                    for (const m of ['data','planner','workflow','github','claude','llm','diff','keyshare','relay','app']) {
+                    for (const m of ['data','planner','workflow','github','claude','llm','idem','diff','keyshare','relay','app']) {
                       try { await import(`./js/${m}.js?v=__V__`); out.push([m,'ok']); }
                       catch (e) { out.push([m, String(e && e.message || e)]); }
                     }
@@ -3374,6 +3374,567 @@ def run(headed=False):
             page.wait_for_timeout(500)
             v160_shot(page, "ai-office-v160-team-1440.png")
 
+            # ── 9g. v1.7.0 — 로컬 브리지 프리셋 · 비교(Compare) 모드 · Idempotency-Key ──
+            WF_SHOTS.mkdir(parents=True, exist_ok=True)
+
+            def v170_shot(pg, name):
+                try:
+                    pg.wait_for_function("() => document.querySelectorAll('.toast').length === 0", timeout=6000)
+                except Exception:
+                    pass
+                pg.evaluate("() => window.scrollTo(0, 0)")
+                pg.wait_for_timeout(320)
+                pg.screenshot(path=str(WF_SHOTS / name))
+
+            def v170_el_shot(pg, selector, name):
+                try:
+                    pg.evaluate(
+                        """() => {
+                            const t = document.querySelector('.topbar');
+                            if (t) t.style.setProperty('position', 'static', 'important');
+                            const tr = document.getElementById('toast-root');
+                            if (tr) tr.style.setProperty('display', 'none', 'important');
+                            window.scrollTo(0, 0);
+                        }"""
+                    )
+                    pg.wait_for_timeout(150)
+                    pg.locator(selector).first.screenshot(path=str(WF_SHOTS / name))
+                except Exception:
+                    pass
+
+            # 시작 상태 고정 — 이전 섹션이 남긴 릴레이 설정과 키 슬롯을 지운다.
+            page.goto(f"{base}/#/team", wait_until="load")
+            page.wait_for_selector("#local-bridge", timeout=12000)
+            page.evaluate(
+                """() => {
+                    sessionStorage.removeItem('ai_office_relay_url');
+                    sessionStorage.removeItem('ai_office_relay_pass');
+                    Object.keys(sessionStorage).filter((k) => k.indexOf('ai_office_key_') === 0).forEach((k) => sessionStorage.removeItem(k));
+                }"""
+            )
+            page.reload(wait_until="load")
+            page.wait_for_selector("#local-bridge", timeout=12000)
+            page.wait_for_timeout(300)
+
+            bridge_ui = page.evaluate(
+                """() => {
+                    const card = document.querySelector('#local-bridge');
+                    const boxes = Array.from(document.querySelectorAll('#local-bridge [data-local-bridge]'));
+                    return {
+                      exists: !!card,
+                      boxes: boxes.map((b) => b.dataset.localBridge),
+                      text: card ? card.innerText : '',
+                      risk: (document.querySelector('#local-bridge-risk') || {}).innerText || '',
+                      customInput: !!document.querySelector('#lb-endpoint'),
+                      addButtons: document.querySelectorAll('[data-action="add-local-bridge"]').length,
+                      localHost: location.hostname,
+                    };
+                }"""
+            )
+            check(
+                "v170 · ① 로컬 브리지 프리셋 카드 — Picklimation(8085) · Modutomation(8790) · 커스텀 + owner.key Bearer 안내",
+                bridge_ui["exists"]
+                and bridge_ui["boxes"] == ["picklimation", "modutomation", "custom"]
+                and "127.0.0.1:8085" in bridge_ui["text"]
+                and "127.0.0.1:8790" in bridge_ui["text"]
+                and "owner.key" in bridge_ui["text"]
+                and "Bearer" in bridge_ui["text"]
+                and "https://narcionv-dev.github.io/ai-office/" in bridge_ui["text"]
+                and "python3 -m http.server 8080" in bridge_ui["risk"]
+                and "HTTPS" in bridge_ui["risk"]
+                and bridge_ui["customInput"],
+                json.dumps({k: bridge_ui[k] for k in ("boxes", "addButtons", "localHost")}, ensure_ascii=False),
+            )
+            v170_shot(page, "ai-office-v170-local-bridge-1440.png")
+
+            # 프리셋 추가 — 멤버는 모델 ID를 비워 두고(추측 금지), 같은 주소는 중복 추가하지 않는다
+            page.click('[data-action="add-local-bridge"][data-bridge="picklimation"]')
+            page.wait_for_timeout(500)
+            page.click('[data-action="add-local-bridge"][data-bridge="modutomation"]')
+            page.wait_for_timeout(500)
+            page.fill("#lb-endpoint", "https://example.com/v1/chat/completions")
+            page.click('[data-action="add-local-bridge"][data-bridge="custom"]')
+            page.wait_for_timeout(400)
+            bad_custom = page.evaluate(
+                "() => window.AIOffice.getState().team.filter((m) => String(m.endpoint || '').indexOf('example.com') >= 0).length"
+            )
+            page.fill("#lb-endpoint", "http://127.0.0.1:4321/v1/chat/completions")
+            page.click('[data-action="add-local-bridge"][data-bridge="custom"]')
+            page.wait_for_timeout(500)
+            bridges_added = page.evaluate(
+                """() => window.AIOffice.getState().team
+                     .filter((m) => String(m.endpoint || '').indexOf('127.0.0.1') >= 0)
+                     .map((m) => ({ id: m.id, name: m.name, endpoint: m.endpoint, model: m.model, type: m.connectionType, custom: !!m.custom, roles: m.roles }))"""
+            )
+            check(
+                "v170 · ① 프리셋이 실제 API 멤버로 추가되고 모델 ID는 비어 있다 · localhost 밖 주소·중복은 거절",
+                len(bridges_added) == 3
+                and bad_custom == 0
+                and all(b["type"] == "API" and b["custom"] for b in bridges_added)
+                and [b["endpoint"] for b in bridges_added]
+                == [
+                    "http://127.0.0.1:8085/v1/chat/completions",
+                    "http://127.0.0.1:8790/v1/chat/completions",
+                    "http://127.0.0.1:4321/v1/chat/completions",
+                ]
+                and all(b["model"] == "" for b in bridges_added),
+                json.dumps(bridges_added, ensure_ascii=False)[:260],
+            )
+            bridge_card_now = page.evaluate(
+                """() => { const el = document.querySelector('[data-local-bridge="picklimation"]'); return el ? el.innerText : ''; }"""
+            )
+            check(
+                "v170 · ① 멤버가 생긴 카드는 [프리셋 추가] 대신 멤버 있음 · 모델 ID 필요를 보여 준다",
+                "멤버 있음" in bridge_card_now and "모델 ID 필요" in bridge_card_now and "키 없음" in bridge_card_now,
+                bridge_card_now.replace("\n", " ")[:140],
+            )
+            local_id = bridges_added[0]["id"]
+
+            # 새 작업 — 단계 2~6을 검증에 쓴다
+            page.goto(f"{base}/#/command")
+            page.wait_for_selector("#command-input", timeout=10000)
+            page.fill("#command-input", "v1.7.0 로컬 브리지·비교 모드·Idempotency-Key 검증")
+            page.click('[data-action="plan-task"]')
+            page.wait_for_selector("text=생성된 작업 계획", timeout=10000)
+            page.click('[data-action="start-task"]')
+            page.wait_for_selector(".pipeline .step", timeout=10000)
+            v170_task = page.evaluate("() => { const m = location.hash.match(/tasks\\/([^\\/?]+)/); return m ? m[1] : ''; }")
+
+            def v170_step(idx, member_id=""):
+                page.click(f'[data-action="select-step"][data-step="{idx}"]')
+                page.wait_for_timeout(250)
+                if member_id:
+                    page.select_option('[data-change="step-assignee"]', member_id)
+                    page.wait_for_timeout(300)
+
+            def v170_snapshot(idx):
+                return page.evaluate(
+                    """(a) => {
+                        const t = window.AIOffice.getState().tasks.find((x) => x.id === a.id);
+                        const s = t.steps.find((x) => x.index === a.i);
+                        return {
+                          status: s.status, result: s.result || '', idem: s.idem || null, apiError: s.apiError || null,
+                          compare: s.compare ? {
+                            n: (s.compare.entries || []).length, partial: !!s.compare.partial, applied: s.compare.applied || null,
+                            entries: (s.compare.entries || []).map((e) => ({ name: e.name, status: e.status, code: e.code, chars: e.chars, text: e.text, msg: e.message, key: e.idempotencyKey, latency: e.latencyMs })),
+                          } : null,
+                        };
+                    }""",
+                    {"id": v170_task, "i": idx},
+                )
+
+            # A. 모델 ID가 비어 있으면 실제 호출하지 않는다(NO_MODEL)
+            v170_step(2, local_id)
+            page.evaluate("(a) => sessionStorage.setItem('ai_office_key_' + a.id, a.key)", {"id": local_id, "key": "v170-owner-key"})
+            page.reload(wait_until="load")
+            page.wait_for_selector(".pipeline .step", timeout=10000)
+            v170_step(2)
+            no_model_calls = []
+
+            def v170_bridge(route):
+                no_model_calls.append({"headers": route.request.headers, "body": route.request.post_data or ""})
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps(
+                        {
+                            "model": "probe-model",
+                            "choices": [{"message": {"role": "assistant", "content": "V170-LOCAL-ANSWER"}, "finish_reason": "stop"}],
+                            "usage": {"prompt_tokens": 11, "completion_tokens": 5},
+                        }
+                    ),
+                )
+
+            page.route("http://127.0.0.1:8085/**", v170_bridge)
+            page.click('[data-action="api-run"]')
+            page.wait_for_function(
+                """(a) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === a);
+                    const s = t.steps.find((x) => x.index === 2); return !!(s.apiError && s.apiError.code === 'NO_MODEL'); }""",
+                arg=v170_task,
+                timeout=20000,
+            )
+            page.wait_for_timeout(300)
+            nm = v170_snapshot(2)
+            check(
+                "v170 · ① 모델 ID가 비면 호출하지 않고 NO_MODEL로 알린다(추측 모델명을 대신 보내지 않음)",
+                nm["apiError"]["code"] == "NO_MODEL"
+                and nm["result"] == ""
+                and not no_model_calls
+                and "모델 ID가 비어 있습니다" in page.locator("#view").inner_text(),
+                f"code={nm['apiError']['code']}, calls={len(no_model_calls)}",
+            )
+
+            # B. 모델 ID를 넣으면 로컬 브리지로 실제 호출 — Idempotency-Key 헤더·Bearer owner.key
+            page.goto(f"{base}/#/settings")
+            page.wait_for_selector(f'[data-connector="{local_id}"]', timeout=10000)
+            page.fill(f'[data-input="member-model"][data-member="{local_id}"]', "probe-model")
+            page.click(f'[data-action="save-member-model"][data-member="{local_id}"]')
+            page.wait_for_timeout(400)
+            page.goto(f"{base}/#/tasks/{v170_task}")
+            page.wait_for_selector(".pipeline .step", timeout=10000)
+            v170_step(2)
+            del no_model_calls[:]
+            page.click('[data-action="api-run"]')
+            page.wait_for_function(
+                """(a) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === a);
+                    const s = t.steps.find((x) => x.index === 2); return s.status === 'COMPLETED'; }""",
+                arg=v170_task,
+                timeout=30000,
+            )
+            page.wait_for_timeout(300)
+            ok_call = v170_snapshot(2)
+            hdr = no_model_calls[0]["headers"] if no_model_calls else {}
+            body_sent = json.loads(no_model_calls[0]["body"]) if no_model_calls else {}
+            check(
+                "v170 · ① 로컬 브리지 호출 — Bearer owner.key · 모델 ID · 작업 카드 본문 · Idempotency-Key 헤더",
+                ok_call["status"] == "COMPLETED"
+                and ok_call["result"].startswith("V170-LOCAL-ANSWER")
+                and ok_call["idem"]["state"] == "DONE"
+                and ok_call["idem"]["headerSent"] is True
+                and len(no_model_calls) == 1
+                and hdr.get("authorization") == "Bearer v170-owner-key"
+                and hdr.get("idempotency-key") == ok_call["idem"]["key"]
+                and body_sent.get("model") == "probe-model"
+                and "AI OFFICE · TASK CARD" in body_sent.get("messages", [{}])[-1].get("content", ""),
+                json.dumps(
+                    {"state": ok_call["idem"]["state"], "hdr": hdr.get("idempotency-key", "")[:40], "model": body_sent.get("model")},
+                    ensure_ascii=False,
+                )[:200],
+            )
+            check(
+                "v170 · ③ 결과 화면에 Idempotency-Key와 '헤더로 보냄' 표시가 남는다",
+                ok_call["idem"]["key"] in page.locator("#view").inner_text()
+                and "Idempotency-Key" in page.locator("#view").inner_text(),
+                ok_call["idem"]["key"][:46],
+            )
+
+            # C. 전송 중 중복 클릭 차단 (요청을 붙잡아 두고 두 번 누른다)
+            v170_step(3, local_id)
+            page.evaluate("(a) => sessionStorage.setItem('ai_office_key_' + a, 'v170-owner-key')", local_id)
+            page.reload(wait_until="load")
+            page.wait_for_selector(".pipeline .step", timeout=10000)
+            v170_step(3)
+            held = []
+            page.unroute("http://127.0.0.1:8085/**")
+
+            def v170_hold(route):
+                held.append(route)
+
+            page.route("http://127.0.0.1:8085/**", v170_hold)
+            page.click('[data-action="api-run"]')
+            page.wait_for_timeout(700)
+            sending = v170_snapshot(3)
+            btn_state = page.evaluate(
+                """() => { const b = document.querySelector('[data-action="api-run"]'); return b ? { disabled: b.disabled, label: b.innerText } : null; }"""
+            )
+            forced = page.evaluate(
+                """() => { const b = document.querySelector('[data-action="api-run"]'); if (!b) return false;
+                    const was = b.disabled; b.disabled = false; b.click(); b.disabled = was; return was; }"""
+            )
+            page.wait_for_timeout(500)
+            toast_now = page.evaluate("() => Array.from(document.querySelectorAll('.toast')).map((t) => t.innerText).join(' | ')")
+            check(
+                "v170 · ③ 전송 중에는 버튼이 잠기고, 한 번 더 눌러도 같은 카드를 두 번 보내지 않는다",
+                sending["idem"]["state"] == "SENDING"
+                and btn_state and btn_state["disabled"]
+                and forced is True
+                and len(held) == 1
+                and ("진행 중" in toast_now or "이미" in toast_now),
+                json.dumps({"state": sending["idem"]["state"], "held": len(held), "toast": toast_now[:60]}, ensure_ascii=False),
+            )
+            try:
+                held[0].fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({"model": "probe-model", "choices": [{"message": {"content": "V170-HELD-ANSWER"}, "finish_reason": "stop"}]}),
+                )
+                page.wait_for_function(
+                    """(a) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === a);
+                        const s = t.steps.find((x) => x.index === 3); return s.status === 'COMPLETED'; }""",
+                    arg=v170_task,
+                    timeout=20000,
+                )
+            except Exception:
+                pass
+            page.wait_for_timeout(300)
+            held_done = v170_snapshot(3)
+            check(
+                "v170 · ③ 붙잡아 둔 첫 요청만 실제로 나갔고 결과가 그 요청으로 기록된다",
+                held_done["status"] == "COMPLETED"
+                and held_done["result"].startswith("V170-HELD-ANSWER")
+                and held_done["idem"]["state"] == "DONE"
+                and len(held) == 1,
+                f"calls={len(held)}, result={held_done['result'][:18]}",
+            )
+
+            # D. 타임아웃·네트워크 끊김 → uncertain(전송 확인 필요) · 자동 재전송 없음 · 같은 키로 재시도
+            v170_step(4, local_id)
+            page.evaluate("(a) => sessionStorage.setItem('ai_office_key_' + a, 'v170-owner-key')", local_id)
+            page.reload(wait_until="load")
+            page.wait_for_selector(".pipeline .step", timeout=10000)
+            v170_step(4)
+            page.unroute("http://127.0.0.1:8085/**")
+            dropped = []
+            page.route("http://127.0.0.1:8085/**", lambda r: (dropped.append(r.request.headers.get("idempotency-key")), r.abort()))
+            page.click('[data-action="api-run"]')
+            page.wait_for_selector("#idem-panel", timeout=25000)
+            page.wait_for_timeout(300)
+            uncertain = v170_snapshot(4)
+            panel_text = page.locator("#idem-panel").inner_text()
+            check(
+                "v170 · ③ 네트워크 끊김은 실패가 아니라 '전송 확인 필요' — 결과를 쓰지 않고 자동 재전송도 하지 않는다",
+                uncertain["idem"]["state"] == "UNCERTAIN"
+                and uncertain["result"] == ""
+                and len(dropped) == 1
+                and "전송 확인 필요" in panel_text
+                and uncertain["idem"]["key"] in panel_text
+                and "자동으로 다시 보내지 않았습니다" in panel_text
+                and "결과 붙여넣기" in panel_text
+                and "전송 안 됨으로 표시" in panel_text
+                and page.locator("[data-api-error]").count() == 0,
+                json.dumps({"state": uncertain["idem"]["state"], "calls": len(dropped), "panel": panel_text[:60]}, ensure_ascii=False),
+            )
+            v170_el_shot(page, "#idem-panel", "ai-office-v170-idem-uncertain-1440.png")
+
+            retry_key = uncertain["idem"]["key"]
+            page.unroute("http://127.0.0.1:8085/**")
+            retry_calls = []
+
+            def v170_retry(route):
+                retry_calls.append(route.request.headers.get("idempotency-key"))
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({"model": "probe-model", "choices": [{"message": {"content": "V170-RETRY-ANSWER"}, "finish_reason": "stop"}]}),
+                )
+
+            page.route("http://127.0.0.1:8085/**", v170_retry)
+            page.click('[data-action="idem-retry"]')
+            page.wait_for_function(
+                """(a) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === a);
+                    const s = t.steps.find((x) => x.index === 4); return s.status === 'COMPLETED'; }""",
+                arg=v170_task,
+                timeout=25000,
+            )
+            page.wait_for_timeout(300)
+            retried = v170_snapshot(4)
+            check(
+                "v170 · ③ 재시도는 같은 Idempotency-Key를 다시 쓴다(2회차) · 결과 기록",
+                retry_calls == [retry_key]
+                and retried["idem"]["attempts"] == 2
+                and retried["idem"]["state"] == "DONE"
+                and retried["result"].startswith("V170-RETRY-ANSWER"),
+                json.dumps({"same": retry_calls == [retry_key], "attempts": retried["idem"]["attempts"]}, ensure_ascii=False),
+            )
+
+            # E. 비교(Compare) 모드 — 3명 동시 질의 · 한 명 500 · 지연/길이 비교 · 채택
+            gid2, qid2 = api_ids["gemini-api"], api_ids["groq-api"]
+            page.evaluate(
+                "(a) => { sessionStorage.setItem('ai_office_key_' + a.g, 'v170-gem'); sessionStorage.setItem('ai_office_key_' + a.q, 'v170-groq'); }",
+                {"g": gid2, "q": qid2},
+            )
+            page.reload(wait_until="load")
+            page.wait_for_selector(".pipeline .step", timeout=10000)
+            v170_step(5)
+            page.wait_for_selector("#compare-panel", timeout=12000)
+            page.wait_for_timeout(300)
+            page.evaluate(
+                """(ids) => {
+                    for (const id of ids) {
+                      const b = document.querySelector('[data-cmp-member][data-member="' + id + '"]');
+                      if (b && !b.checked) { b.checked = true; b.dispatchEvent(new Event('change', { bubbles: true })); }
+                    }
+                }""",
+                [gid2, qid2, local_id],
+            )
+            page.wait_for_timeout(400)
+            page.unroute("http://127.0.0.1:8085/**")
+            cmp_calls = {"gem": [], "groq": [], "local": []}
+
+            def v170_cmp_gem(route):
+                cmp_calls["gem"].append(route.request.headers)
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({"candidates": [{"content": {"parts": [{"text": "V170-GEM-ANSWER" * 8}]}, "finishReason": "STOP"}]}),
+                )
+
+            def v170_cmp_groq(route):
+                cmp_calls["groq"].append(route.request.headers)
+                route.fulfill(status=500, content_type="application/json", body=json.dumps({"error": {"message": "v170-boom"}}))
+
+            def v170_cmp_local(route):
+                cmp_calls["local"].append(route.request.headers)
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({"model": "probe-model", "choices": [{"message": {"content": "V170-LOCAL-CMP"}, "finish_reason": "stop"}]}),
+                )
+
+            page.route("https://generativelanguage.googleapis.com/**", v170_cmp_gem)
+            page.route("https://api.groq.com/**", v170_cmp_groq)
+            page.route("http://127.0.0.1:8085/**", v170_cmp_local)
+            page.click('[data-action="cmp-run"]')
+            page.wait_for_function(
+                """(a) => { const t = window.AIOffice.getState().tasks.find((x) => x.id === a);
+                    const s = t.steps.find((x) => x.index === 5); return !!(s.compare && s.compare.entries.length === 3); }""",
+                arg=v170_task,
+                timeout=40000,
+            )
+            page.wait_for_timeout(500)
+            cmp_state = v170_snapshot(5)
+            cmp_ui = page.evaluate(
+                """() => ({
+                    cols: document.querySelectorAll('#compare-panel .cmp-col').length,
+                    apply: document.querySelectorAll('[data-action="cmp-apply"]').length,
+                    metrics: Array.from(document.querySelectorAll('#compare-panel [data-cmp-metrics]')).map((e) => e.innerText),
+                    summary: (document.querySelector('#compare-panel [data-cmp-summary]') || {}).innerText || '',
+                    panel: (document.querySelector('#compare-panel') || {}).innerText || '',
+                })"""
+            )
+            by_member = {e["key"].split(":")[-1]: e for e in cmp_state["compare"]["entries"]}
+            check(
+                "v170 · ② 비교(Compare) 모드 — 3명 동시 질의(Promise.allSettled) · 한 명이 500이어도 나머지 응답 유지",
+                cmp_state["compare"]["n"] == 3
+                and cmp_ui["cols"] == 3
+                and cmp_ui["apply"] == 2
+                and [e["status"] for e in cmp_state["compare"]["entries"]] == ["OK", "ERROR", "OK"]
+                and "v170-boom" in cmp_state["compare"]["entries"][1]["msg"]
+                and cmp_state["compare"]["entries"][0]["text"].startswith("V170-GEM-ANSWER")
+                and cmp_state["compare"]["entries"][2]["text"].startswith("V170-LOCAL-CMP")
+                and all(len(cmp_calls[k]) == 1 for k in ("gem", "groq", "local")),
+                json.dumps({e["name"]: (e["status"], e["code"]) for e in cmp_state["compare"]["entries"]}, ensure_ascii=False),
+            )
+            check(
+                "v170 · ② 비교 표에 지연·길이 지표와 '가장 빠름/가장 긴 답변' 요약이 실제 응답 값으로 붙는다",
+                cmp_ui["cols"] == 3
+                and len(cmp_ui["metrics"]) == 3
+                and sum(1 for m in cmp_ui["metrics"] if "자" in m) == 2
+                and "HTTP 500" in cmp_ui["metrics"][1]
+                and "응답 2/3" in cmp_ui["summary"]
+                and "가장" in cmp_ui["summary"]
+                and "아직 채택한 답변이 없습니다" in cmp_ui["summary"],
+                json.dumps(cmp_ui["metrics"], ensure_ascii=False)[:160] + " | " + cmp_ui["summary"][:90],
+            )
+            check(
+                "v170 · ③ 비교 실행도 멤버별 Idempotency-Key를 쓰고, 로컬 브리지에만 헤더로 보낸다",
+                all(e["key"].startswith("aioffice-compare-") for e in cmp_state["compare"]["entries"])
+                and len({e["key"].split(":")[0] for e in cmp_state["compare"]["entries"]}) == 1
+                and cmp_calls["local"][0].get("idempotency-key") == cmp_state["compare"]["entries"][2]["key"]
+                and "idempotency-key" not in {k.lower() for k in cmp_calls["gem"][0].keys()},
+                json.dumps({k: (v.get("idempotency-key") or "-")[:26] for k, v in (("local", cmp_calls["local"][0]), ("gem", cmp_calls["gem"][0]))}, ensure_ascii=False),
+            )
+            v170_el_shot(page, "#compare-panel", "ai-office-v170-compare-panel-1440.png")
+
+            page.click(f'[data-action="cmp-apply"][data-member="{gid2}"]')
+            page.wait_for_timeout(600)
+            adopted = v170_snapshot(5)
+            check(
+                "v170 · ② [이 답변 채택] — 고른 답변이 단계 결과가 되고 어느 멤버를 채택했는지 남는다",
+                adopted["status"] == "COMPLETED"
+                and adopted["result"].startswith("V170-GEM-ANSWER")
+                and adopted["compare"]["applied"]["memberId"] == gid2
+                and "채택됨" in page.locator("#compare-panel").inner_text(),
+                json.dumps({"applied": adopted["compare"]["applied"], "result": adopted["result"][:24]}, ensure_ascii=False)[:200],
+            )
+
+            # F. 2~4명 제한
+            for extra in ("openrouter-api", "openai-api"):
+                page.evaluate("(a) => sessionStorage.setItem('ai_office_key_' + a.id, 'v170-set')", {"id": api_ids[extra]})
+            page.reload(wait_until="load")
+            page.wait_for_selector(".pipeline .step", timeout=10000)
+            v170_step(6)
+            page.wait_for_selector("#compare-panel", timeout=12000)
+            cap = page.evaluate(
+                """(ids) => {
+                    let guard = 0;
+                    while (document.querySelector('[data-cmp-member]:checked') && guard < 20) {
+                      const b = document.querySelector('[data-cmp-member]:checked');
+                      b.checked = false;
+                      b.dispatchEvent(new Event('change', { bubbles: true }));
+                      guard += 1;
+                    }
+                    const out = [0];
+                    for (const id of ids) {
+                      const b = document.querySelector('[data-cmp-member][data-member="' + id + '"]');
+                      if (b && !b.checked && !b.disabled) { b.checked = true; b.dispatchEvent(new Event('change', { bubbles: true })); }
+                      out.push(document.querySelectorAll('[data-cmp-member]:checked').length);
+                    }
+                    return out;
+                }""",
+                [gid2, qid2, local_id, api_ids["openrouter-api"], api_ids["openai-api"]],
+            )
+            page.wait_for_timeout(400)
+            page.evaluate(
+                """() => {
+                    let guard = 0;
+                    while (document.querySelectorAll('[data-cmp-member]:checked').length > 1 && guard < 20) {
+                      const b = document.querySelector('[data-cmp-member]:checked');
+                      b.checked = false;
+                      b.dispatchEvent(new Event('change', { bubbles: true }));
+                      guard += 1;
+                    }
+                }"""
+            )
+            page.wait_for_timeout(400)
+            one_left = page.evaluate(
+                """() => ({
+                    checked: document.querySelectorAll('[data-cmp-member]:checked').length,
+                    disabled: document.querySelector('[data-action="cmp-run"]').disabled,
+                    text: document.querySelector('#compare-panel').innerText,
+                })"""
+            )
+            check(
+                "v170 · ② 비교 모드는 2~4명만 — 5번째 선택은 막히고, 1명이면 실행 버튼이 잠긴다",
+                cap == [0, 1, 2, 3, 4, 4] and one_left["checked"] == 1 and one_left["disabled"] and "2명 이상" in one_left["text"],
+                json.dumps({"cap": cap, "checked": one_left["checked"], "disabled": one_left["disabled"]}, ensure_ascii=False),
+            )
+
+            # G. 390px — 로컬 브리지 카드 + 비교 패널(결과 포함) 넘침 0
+            v170_state = page.evaluate("() => localStorage.getItem('ai_office_state_v1') || ''")
+            for vw, vh in ((390, 844),):
+                vctx = browser.new_context(
+                    viewport={"width": vw, "height": vh},
+                    device_scale_factor=2,
+                    is_mobile=True,
+                    has_touch=True,
+                    locale="ko-KR",
+                )
+                vpage = vctx.new_page()
+                vpage.on("pageerror", lambda e: page_errors.append("[v170-mobile] " + str(e)))
+                vpage.goto(f"{base}/#/team", wait_until="load")
+                vpage.evaluate("s => { try { localStorage.setItem('ai_office_state_v1', s); } catch (e) {} }", v170_state)
+                vpage.goto(f"{base}/index.html#/team", wait_until="load")
+                vpage.wait_for_selector("#local-bridge", timeout=12000)
+                vpage.wait_for_timeout(400)
+                ov_bridge = vpage.evaluate(OVERFLOW_JS)
+                check(
+                    f"v170 · overflow @{vw} · 로컬 브리지 카드",
+                    ov_bridge["overflow"] <= 0,
+                    f"overflow={ov_bridge['overflow']}px" + (f" offenders={ov_bridge['offenders']}" if ov_bridge["overflow"] > 0 else ""),
+                )
+                vpage.goto(f"{base}/index.html#/tasks/{v170_task}", wait_until="load")
+                vpage.wait_for_selector(".pipeline .step", timeout=12000)
+                vpage.wait_for_timeout(500)
+                ov_cmp = vpage.evaluate(OVERFLOW_JS)
+                check(
+                    f"v170 · overflow @{vw} · 비교 패널(3명 결과 포함)",
+                    ov_cmp["overflow"] <= 0,
+                    f"overflow={ov_cmp['overflow']}px" + (f" offenders={ov_cmp['offenders']}" if ov_cmp["overflow"] > 0 else ""),
+                )
+                vpage.wait_for_timeout(200)
+                vpage.evaluate("() => window.scrollTo(0, 0)")
+                vpage.screenshot(path=str(WF_SHOTS / f"ai-office-v170-compare-{vw}.png"))
+                vctx.close()
+
+            page.unroute("http://127.0.0.1:8085/**")
+            page.unroute("https://generativelanguage.googleapis.com/**")
+            page.unroute("https://api.groq.com/**")
+            page.goto(f"{base}/#/team")
+            page.wait_for_selector("#local-bridge", timeout=10000)
+            page.wait_for_timeout(400)
+            v170_shot(page, "ai-office-v170-team-1440.png")
+
             # ── 10. desktop screenshot + console error gate ────────────────
             page.goto(f"{base}/#/dashboard")
             page.wait_for_selector(".hero h1")
@@ -3528,7 +4089,7 @@ def run(headed=False):
                 """async () => {
                     const html = await (await fetch('index.html', { cache: 'no-store' })).text();
                     const mods = {};
-                    for (const m of ['data','planner','workflow','github','claude','llm','diff','keyshare','relay','app']) {
+                    for (const m of ['data','planner','workflow','github','claude','llm','idem','diff','keyshare','relay','app']) {
                       const text = await (await fetch(`js/${m}.js`, { cache: 'no-store' })).text();
                       mods[m] = Array.from(text.matchAll(/\\?v=([0-9.]+)/g)).map((x) => x[1]);
                     }
@@ -3539,8 +4100,8 @@ def run(headed=False):
             for vs in version_report["mods"].values():
                 versions |= set(vs)
             check(
-                "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.6.1이다",
-                versions == {"1.6.1"} and len(version_report["html"]) >= 2 and set(version_report["mods"]["app"]) == {"1.6.1"},
+                "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.7.0이다",
+                versions == {"1.7.0"} and len(version_report["html"]) >= 2 and set(version_report["mods"]["app"]) == {"1.7.0"},
                 json.dumps({"html": version_report["html"], "versions": sorted(versions)}, ensure_ascii=False),
             )
 
@@ -3585,8 +4146,24 @@ def run(headed=False):
                 # the deliberate invalid-key tests: providers answer 4xx and Chrome logs
                 # the resource (the app turned them into auth errors; checks above)
                 and not (
-                    any(h in e["url"] for h in ("api.anthropic.com", "generativelanguage.googleapis.com", "api.groq.com", "openrouter.ai", "api.openai.com", "api.x.ai", "api.cohere.com", "api.z.ai"))
-                    and any(code in e["text"] for code in ("400", "401", "402", "403", "429", "ERR_FAILED"))
+                    any(
+                        h in e["url"]
+                        for h in (
+                            "api.anthropic.com",
+                            "generativelanguage.googleapis.com",
+                            "api.groq.com",
+                            "openrouter.ai",
+                            "api.openai.com",
+                            "api.x.ai",
+                            "api.cohere.com",
+                            "api.z.ai",
+                            # v1.7.0 — 로컬 브리지 검증용 스텁(500)과 의도적 abort
+                            "127.0.0.1:8085",
+                            "127.0.0.1:4321",
+                            "127.0.0.1:8790",
+                        )
+                    )
+                    and any(code in e["text"] for code in ("400", "401", "402", "403", "429", "500", "ERR_FAILED", "ERR_CONNECTION"))
                 )
             ]
             gh_console = [e for e in console_errors if "api.github.com" in e["url"]]

@@ -9,7 +9,7 @@
 - HTML5 + CSS3 + **Vanilla JS ES modules**. 번들러·npm·서버 코드 없음. `file://`로는 동작하지 않는다(정적 서버 필요).
 - 실행: `python3 -m http.server 8080` → `http://localhost:8080`
 - 배포: GitHub Pages(`main` 루트) → `https://narcionv-dev.github.io/ai-office/`
-- 캐시: `index.html`의 `styles.css?v=`·`js/app.js?v=`와 `js/*.js`의 import `?v=`를 같은 값으로 유지한다(현재 `1.6.1`).
+- 캐시: `index.html`의 `styles.css?v=`·`js/app.js?v=`와 `js/*.js`의 import `?v=`를 같은 값으로 유지한다(현재 `1.7.0`).
 
 ## 2. 파일 구조
 
@@ -23,7 +23,8 @@ ai-office/
 │   ├── workflow.js     상태 머신·AI Task Card·이전 결과 주입·QA·수정 작업 루프
 │   ├── github.js       GitHub REST API v3 읽기/쓰기(브랜치·커밋·PR), PAT·시크릿 검사
 │   ├── claude.js       Anthropic Messages API 어댑터 + 키 슬롯
-│   ├── llm.js          LLM 프로바이더 레지스트리·호출·연결 테스트·무료 API 상태판
+│   ├── llm.js          LLM 프로바이더 레지스트리·호출·연결 테스트·무료 API 상태판·로컬 브리지
+│   ├── idem.js         Idempotency-Key 발급·실행 상태(SENDING/DONE/UNCERTAIN)·확인 안내
 │   ├── keyshare.js     PIN 키 번들(WebCrypto AES-GCM + PBKDF2) 내보내기/불러오기
 │   ├── relay.js        Cloudflare Workers 릴레이 설정(sessionStorage)·호출·worker.js 템플릿
 │   ├── diff.js         순수 LCS 라인 diff(+N/-M, unified 텍스트)
@@ -130,13 +131,50 @@ ai-office/
 - 내보내기는 sessionStorage의 키만 모으고, 불러오기는 복호화한 키를 **sessionStorage에만** 쓴다(멤버 id 우선, 없으면 같은 프로바이더의 멤버로 연결).
   PIN이 틀리거나 문자열이 깨지면 AES-GCM 복호화가 실패해 **아무 키도 저장하지 않고** 이유를 보여 준다(localStorage·백업 JSON에는 어떤 경우에도 키가 없다).
 
+### 5.3 로컬 AI 브리지 (`js/llm.js` · `js/data.js` LOCAL_BRIDGES, v1.7.0)
+
+- 대상: `Picklimation`(`http://127.0.0.1:8085/v1/chat/completions`) · `Modutomation`(`http://127.0.0.1:8790/v1/chat/completions`)
+  · 사용자가 넣은 `로컬 브리지 (커스텀)` — 모두 OpenAI 호환 + `Authorization: Bearer <owner.key 값>`.
+- `localProviderFor(endpoint)`가 loopback(`127.0.0.1`·`localhost`·`::1`)이면 포트로 브리지를 찾아 일반 프로바이더와 같은 모양으로 돌려준다.
+  `providerForEndpoint()`가 이를 먼저 보고, `isApiMember()`는 로컬 브리지를 항상 API 멤버로 켠다(릴레이 조건 없음).
+- **모델 ID는 코드가 만들지 않는다** — 프리셋의 `model`은 `''`이고, 비어 있으면 `callLLM`이 `NO_MODEL`로 거절한다(추측 모델명 전송 금지).
+- **HTTPS 페이지 제약** — `localBridgeRisk()`가 `location`을 읽어 로컬 페이지(`ok`)와 HTTPS 페이지(`warn`)를 나눠,
+  혼합 콘텐츠·Private Network Access 차단 가능성과 ① 로컬 실행(`python3 -m http.server 8080`) ② HTTPS 터널(Cloudflare Tunnel·ngrok)
+  ③ 브리지 측 CORS·PNA 응답 헤더 설정을 안내한다. 우회 코드는 없고, 막히면 `NETWORK` 실제 오류로 표시된다.
+- 멤버 추가는 `#/team`의 `#local-bridge` 카드(`add-local-bridge` 액션) — 같은 주소 중복과 loopback 밖 주소는 거절한다.
+
+### 5.4 비교(Compare) 모드 (`#compare-panel`, v1.7.0)
+
+- `W.COMPARE_LIMITS = { min: 2, max: 4 }` · `W.compareSelectionProblem(count)`로 선택을 검사한다.
+- 실행: `runCompareStep()`이 같은 작업 카드를 선택 멤버에게 `Promise.allSettled`로 동시에 보내고,
+  성공/거절을 `step.compare.entries[]`(`status: OK|ERROR|UNCERTAIN`, `latencyMs`·`chars`·`outputTokens`·`idempotencyKey`·`message`)로 나눠 담는다.
+  한 멤버가 500·타임아웃이어도 다른 응답은 남고, 실패 칸에는 그 실제 오류만 들어간다(대신 채우지 않음).
+- 화면: `#compare-panel` 그리드 + `data-cmp-metrics`(지연·글자수·토큰·HTTP) + `data-cmp-summary`(응답 수·가장 빠름·가장 긴 답변·채택).
+  `[이 답변 채택]` → `W.applyCompareResult()` → `applyParallelResult(source: 'COMPARE')` + `step.compare.applied` 기록.
+- `step.compare`는 선택 필드(마이그레이션 없음).
+
+### 5.5 Idempotency-Key · uncertain 보류 (`js/idem.js`, v1.7.0)
+
+- 형식: `aioffice-<scope>-<uuid>`(scope: `step`·`retry`·`compare`·`parallel`·`debate`·`revision`). 키는 상태(`step.idem`)에만 저장되고 비밀값이 없다.
+- 상태: `SENDING → DONE | UNCERTAIN | FAILED | ABSENT`. `attempts`·`headerSent`·`code`·`message`·`settledAt`을 같이 기록한다.
+- **헤더 전송 정책** — `idempotencyHeaderAllowed()`가 참인 경로(Worker 릴레이 · 로컬 브리지)에만 `Idempotency-Key` 헤더를 붙인다.
+  공개 프로바이더의 CORS 허용 목록에 없는 헤더는 preflight를 깨뜨리므로 기본은 보내지 않고, 설정 `idempotencyHeader`(기본 `false`)로 직접 호출까지 확장할 수 있다.
+  릴레이 경유 Anthropic 호출은 `claude.js`가 같은 조건에서 헤더를 붙인다.
+- **중복 클릭 차단** — 전송 중에는 버튼이 `disabled`이고, `runApiStep`이 `IDEM.isSending(step)`을 다시 검사해 한 번 더 보내지 않는다.
+- **uncertain** — `TIMEOUT`·`NETWORK`·`RELAY_NETWORK`는 결과를 쓰지 않고 `markUncertain()`으로 보류한다. 화면(`#idem-panel`)은 확인 순서 4단계,
+  키 표시, `[같은 키로 재시도]`(`retryRun` — 키 유지, `attempts+1`) · `[결과 붙여넣기]` · `[전송 안 됨으로 표시]`(`markAbsent`)를 제공한다.
+- 새로고침으로 끊긴 `SENDING`은 `STALE_MS`(90초) 뒤 stale로 읽어 `[전송 확인 필요로 표시]`를 보여 준다.
+
 ## 6. 검증
 
 ```bash
 python3 tests/verify.py     # 로컬 서버 기동 → 헤드리스 검증 → 서버 종료
 ```
 
-- 1440×900·390×844(신규 v1.5.0·v1.6.0 화면은 360×640 추가)에서 9개 라우트 가로 넘침 0px, 콘솔/페이지 오류 0건, ES 모듈 10개 로드.
+- 1440×900·390×844(신규 v1.5.0·v1.6.0 화면은 360×640 추가)에서 9개 라우트 가로 넘침 0px, 콘솔/페이지 오류 0건, ES 모듈 11개 로드.
+- v1.7.0: 로컬 브리지 카드(프리셋·owner.key Bearer·HTTPS 제약 안내), 프리셋 → API 멤버(모델 빈값·중복/외부 주소 거절),
+  `NO_MODEL` 거절(요청 0건), Bearer·모델·작업 카드 본문·`Idempotency-Key` 헤더, 전송 중 중복 클릭 차단(요청 1건), 네트워크 끊김 → `UNCERTAIN`(결과 없음·자동 재전송 없음),
+  같은 키 재시도(2회차), 비교 3명 동시 질의·500 격리·지표/요약·채택·2~4명 제한, 390 넘침(총 220항목).
 - v1.6.0: PIN 번들 내보내기/불러오기/잘못된 PIN 거절/`localStorage`·백업 미포함, `#/dashboard` 무료 API 상태판(키 있음·429 제한·폴백 가능),
   [팀 키 번들 불러오기] 모달, `#/tasks` 노션 `[이름]` 양식 복사(단계 결과·토론 합의안), Worker 템플릿 보기/복사,
   릴레이 저장·확인·경유 호출(엔벨로프 target·키 헤더·패스코드, 직접 호출 0), 릴레이 없이는 CORS 제한 멤버가 API가 아니고 릴레이를 넣으면 켜짐(총 203항목).

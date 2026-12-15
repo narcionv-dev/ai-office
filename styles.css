@@ -2940,6 +2940,67 @@ pre,
   align-self: flex-start;
 }
 
+/* ── v1.7.0 · 비교(Compare) 모드 · Idempotency 보류 안내 ────────────────── */
+
+.cmp-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  min-width: 0;
+}
+
+.cmp-metrics {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  padding: 4px 7px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.cmp-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 11px;
+  color: var(--text-2);
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  min-width: 0;
+}
+
+.cmp-summary strong {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.idem-uncertain {
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+}
+
+.idem-guide {
+  margin: 0;
+  padding-left: 16px;
+  list-style: decimal;
+  display: grid;
+  gap: 3px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+@media (max-width: 520px) {
+  .cmp-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ── 단계별 피드백 재실행 ───────────────────────────────────────────────── */
 
 .rev-block {

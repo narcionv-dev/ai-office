@@ -21,7 +21,7 @@ import {
   uniqueTaskId,
   memberById,
   projectById,
-} from './data.js?v=1.6.1';
+} from './data.js?v=1.7.0';
 
 export { STEP_STATUS, TASK_STATUS, QA_VERDICT };
 
@@ -46,6 +46,29 @@ export const PARALLEL_MODES = [
     hint: '1차 답변을 모두 받은 뒤 서로의 결과를 지적·보완하고, 마지막에 합의안 1개를 정리합니다.',
   },
 ];
+
+/**
+ * v1.7.0 — 비교(Compare) 모드. 병렬 패널과 별도 패널(#compare-panel)로 동작한다.
+ * 2~4명을 골라 같은 카드를 동시에 보내고(Promise.allSettled), 지연·길이·오류를
+ * 나란히 놓고 하나를 채택한다.
+ */
+export const COMPARE_MODE = {
+  key: 'COMPARE',
+  label: '비교(Compare) 모드',
+  short: '비교',
+  hint: '2~4명을 골라 같은 카드를 동시에 보내고, 응답을 지연·길이·오류까지 나란히 놓고 하나를 채택합니다.',
+};
+
+/** 비교 모드는 2~4명만 받는다(그 이상은 화면에서 읽기 어렵고 호출만 늘어난다). */
+export const COMPARE_LIMITS = { min: 2, max: 4 };
+
+/** 비교 모드에 쓸 수 있는 선택인가 — 안 되면 이유를 문자열로 돌려준다. */
+export function compareSelectionProblem(count) {
+  const n = Number(count) || 0;
+  if (n < COMPARE_LIMITS.min) return `비교 모드는 키가 있는 API 멤버를 ${COMPARE_LIMITS.min}명 이상 골라야 합니다 (지금 ${n}명).`;
+  if (n > COMPARE_LIMITS.max) return `비교 모드는 한 번에 ${COMPARE_LIMITS.max}명까지만 보냅니다 (지금 ${n}명).`;
+  return '';
+}
 
 /* ── Activity / notification helpers (mutate state; caller saves) ──────────── */
 
@@ -586,6 +609,25 @@ export function applyParallelResult(task, step, text, state, meta = {}) {
     message: `${step.index}단계 ${step.name} — ${meta.source || '병렬 모드'} 결과를 단계 결과로 반영했습니다${next ? ` (다음: ${next.index}단계 ${next.name})` : ''}.`,
   });
   return { applied: 'RESULT', next };
+}
+
+/**
+ * 비교(Compare) 모드 — 채택한 답변을 단계 결과로 반영하고,
+ * 어느 멤버의 답을 채택했는지 step.compare.applied에 남긴다.
+ * (단계 결과 쓰기·다음 단계 열기는 applyParallelResult와 같은 규칙)
+ */
+export function applyCompareResult(task, step, text, state, meta = {}) {
+  const out = applyParallelResult(task, step, text, state, { ...meta, source: 'COMPARE' });
+  if (step.compare) {
+    step.compare.applied = {
+      memberId: meta.memberId || '',
+      name: meta.memberName || meta.memberId || '',
+      at: nowIso(),
+      applied: out.applied,
+      key: meta.idempotencyKey || '',
+    };
+  }
+  return out;
 }
 
 /* ── Status transitions ──────────────────────────────────────────────────── */

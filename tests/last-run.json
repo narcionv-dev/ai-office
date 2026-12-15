@@ -1,11 +1,11 @@
 {
-  "at": "2026-12-15T09:27:28",
+  "at": "2026-12-16T08:07:00",
   "ok": true,
   "results": [
     {
       "name": "app boots and modules load",
       "ok": true,
-      "detail": "window.AIOffice.version=1.6.1"
+      "detail": "window.AIOffice.version=1.7.0"
     },
     {
       "name": "all 8 ES modules import cleanly",
@@ -145,7 +145,7 @@
     {
       "name": "START TASK opens Task Detail",
       "ok": true,
-      "detail": "TASK-20261215-003"
+      "detail": "TASK-20261216-001"
     },
     {
       "name": "Task Detail shows 9 pipeline steps",
@@ -160,7 +160,7 @@
     {
       "name": "GitHub workflow metadata attached",
       "ok": true,
-      "detail": "{\"stage\": \"task\", \"branch\": \"feat/task-20261215-003\"}"
+      "detail": "{\"stage\": \"task\", \"branch\": \"feat/task-20261216-001\"}"
     },
     {
       "name": "COPY PROMPT puts the full structured card on the clipboard",
@@ -225,7 +225,7 @@
     {
       "name": "Create Fix Task builds the fix loop (ChatGPT → Pickle 1 → QA)",
       "ok": true,
-      "detail": "{\"id\": \"TASK-20261215-004\", \"parent\": \"TASK-20261215-003\", \"steps\": 4, \"type\": \"FIX\"}"
+      "detail": "{\"id\": \"TASK-20261216-002\", \"parent\": \"TASK-20261216-001\", \"steps\": 4, \"type\": \"FIX\"}"
     },
     {
       "name": "new project can be added",
@@ -450,17 +450,17 @@
     {
       "name": "API 응답에 프로바이더·모델·토큰 메타가 기록된다",
       "ok": true,
-      "detail": "[{\"provider\": \"anthropic\", \"providerLabel\": \"Anthropic (Claude)\", \"memberId\": \"ai-claude-api\", \"memberName\": \"Claude (API)\", \"model\": \"claude-sonnet-4-20250514\", \"requestedModel\": \"claude-sonnet-4-20250514\", \"latencyMs\": 25, \"at\": \"2026-12-15T00:25:28.327Z\", \"stopReason\": \"end_turn\", \"inputTokens\": "
+      "detail": "[{\"provider\": \"anthropic\", \"providerLabel\": \"Anthropic (Claude)\", \"memberId\": \"ai-claude-api\", \"memberName\": \"Claude (API)\", \"model\": \"claude-sonnet-4-20250514\", \"requestedModel\": \"claude-sonnet-4-20250514\", \"latencyMs\": 22, \"at\": \"2026-12-15T23:04:41.421Z\", \"stopReason\": \"end_turn\", \"inputTokens\": "
     },
     {
       "name": "작업 화면에 API 응답 결과와 프로바이더/모델 메타가 보인다",
       "ok": true,
-      "detail": "작업 / TASK-20261215-006 렌즈 비교 화면에 API 실행 단계를 붙여 검증 RUNNING MEDIUM FEATURE 까비오피스 C"
+      "detail": "작업 / TASK-20261216-004 렌즈 비교 화면에 API 실행 단계를 붙여 검증 RUNNING MEDIUM FEATURE 까비오피스 C"
     },
     {
       "name": "6개 키를 넣어도 localStorage에는 키 값이 없다",
       "ok": true,
-      "detail": "121750 chars"
+      "detail": "124509 chars"
     },
     {
       "name": "Cohere v2 실제 요청 형식(모델·messages·max_tokens·Bearer)으로 연결 테스트",
@@ -500,7 +500,7 @@
     {
       "name": "429 자동 폴백: Gemini 한도 → Groq로 이어서 성공, 결과 저장",
       "ok": true,
-      "detail": "{\"calls\": [\"gemini\", \"groq\"], \"run\": {\"provider\": \"groq\", \"providerLabel\": \"Groq\", \"memberId\": \"ai-groq-gpt-oss\", \"memberName\": \"Groq GPT-OSS (무료 개발)\", \"model\": \"openai/gpt-oss-120b\", \"requestedModel\": \"openai/gpt-oss-120b\", \"latencyMs\": 15, \"at\": \"2026-12-15T00:25:33.954Z\", \"stopReason\": \"stop\", \"inputTokens\": 9, \"out"
+      "detail": "{\"calls\": [\"gemini\", \"groq\"], \"run\": {\"provider\": \"groq\", \"providerLabel\": \"Groq\", \"memberId\": \"ai-groq-gpt-oss\", \"memberName\": \"Groq GPT-OSS (무료 개발)\", \"model\": \"openai/gpt-oss-120b\", \"requestedModel\": \"openai/gpt-oss-120b\", \"latencyMs\": 17, \"at\": \"2026-12-15T23:04:47.052Z\", \"stopReason\": \"stop\", \"inputTokens\": 9, \"out"
     },
     {
       "name": "폴백 이력이 응답 메타·활동 로그·화면에 남는다",
@@ -533,24 +533,14 @@
       "detail": "overflow=0px"
     },
     {
-      "name": "GitHub tab loads real narcionv-dev/kkabi-office data",
+      "name": "GitHub 403/한도 초과 시 앱이 가짜 데이터 대신 원인과 안내를 표시",
       "ok": true,
-      "detail": "GITHUB & DOCS GitHub·문서 공개 저장소는 토큰 없이 읽습니다. 실제 api.github.com 응답만 표시하고, 없는 것을 있는"
+      "detail": "GITHUB & DOCS GitHub·문서 공개 저장소는 토큰 없이 읽습니다. 실제 api.github.com 응답만 표시하고, 없는 것을 있는 것처럼 그리지 않습니다. 까비오피스 · kkabi-office 만화뷰어 · comic-viewer-android 밈 키보드 · k-meme-a"
     },
     {
-      "name": "no GitHub error notice",
+      "name": "실데이터 없음이 화면에 명시됨(모른 채 성공처럼 그리지 않음)",
       "ok": true,
       "detail": ""
-    },
-    {
-      "name": "AI/ docs listed from the repo",
-      "ok": true,
-      "detail": "docs=7"
-    },
-    {
-      "name": "AI/MASTER.md content is the real file",
-      "ok": true,
-      "detail": "3917 chars"
     },
     {
       "name": "워크플로 1단계: 루트 파일 목록(폴더 우선·이름순)",
@@ -580,12 +570,12 @@
     {
       "name": "수정안 입력 → diff +2 / -1 즉시 갱신(색상 라인·단계 표시)",
       "ok": true,
-      "detail": "{\"stats\": [\"+2\", \"-1\"], \"add\": 2, \"del\": 1, \"stages\": [true, true, true, false], \"commitDisabled\": false, \"branch\": \"feature/update-app-20261215-0925\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
+      "detail": "{\"stats\": [\"+2\", \"-1\"], \"add\": 2, \"del\": 1, \"stages\": [true, true, true, false], \"commitDisabled\": false, \"branch\": \"feature/update-app-20261216-0804\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
     },
     {
       "name": "새 브랜치·커밋 메시지·PR 제목 자동 제안",
       "ok": true,
-      "detail": "{\"branch\": \"feature/update-app-20261215-0925\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
+      "detail": "{\"branch\": \"feature/update-app-20261216-0804\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
     },
     {
       "name": "원본 복원 → '변경 없음' + 커밋 비활성",
@@ -660,7 +650,7 @@
     {
       "name": "파일을 고르면 작업 결과가 수정안(diff)으로 들어가고 브랜치·PR 제목이 작업 기준으로 채워진다",
       "ok": true,
-      "detail": "{\"branch\": \"feature/app-task-20261210-001-20261215-0925\", \"title\": \"[TASK-20261210-001] 렌즈 설계 탭 DBL 슬라이더 마감 — 요구사항 분석\", \"diffRows\": 22}"
+      "detail": "{\"branch\": \"feature/app-task-20261210-001-20261216-0805\", \"title\": \"[TASK-20261210-001] 렌즈 설계 탭 DBL 슬라이더 마감 — 요구사항 분석\", \"diffRows\": 22}"
     },
     {
       "name": "overflow @390 · GitHub 워크플로(파일·에디터·diff)",
@@ -705,7 +695,7 @@
     {
       "name": "v150 · 단계별 피드백 재실행(API): 지시 + 직전 결과를 프롬프트에 넣고 실제 호출로 결과 갱신",
       "ok": true,
-      "detail": "{\"rev\": {\"attempt\": 3, \"at\": \"2026-12-15T00:26:17.451Z\", \"comment\": \"REVISION-COMMENT: 390px에서 카드 간격을 12px로 줄여줘\", \"source\": \"API_REVISION\", \"providerLabel\": \"Google Gemini\", \"model\": \"gemini-2.5-flash\", \"previousLength\": 15, \"length\": 14}, \"after\": \"WAITING\"}"
+      "detail": "{\"rev\": {\"attempt\": 3, \"at\": \"2026-12-15T23:05:31.197Z\", \"comment\": \"REVISION-COMMENT: 390px에서 카드 간격을 12px로 줄여줘\", \"source\": \"API_REVISION\", \"providerLabel\": \"Google Gemini\", \"model\": \"gemini-2.5-flash\", \"previousLength\": 15, \"length\": 14}, \"after\": \"WAITING\"}"
     },
     {
       "name": "v150 · 단계별 피드백 재실행(MANUAL): 수정 카드 복사·붙여넣기로 결과 갱신",
@@ -735,7 +725,7 @@
     {
       "name": "v150 · Create Fix Task: 재현 경로와 테스트 기준이 작업 설명·단계·카드로 넘어간다",
       "ok": true,
-      "detail": "{\"id\": \"TASK-20261215-009\", \"steps\": 4, \"reqRepro\": true, \"reqTest\": true, \"focus\": \"이슈의 재현 경로(Steps to Reproduce)를 그대로 따라가 원\", \"digest\": true, \"repro\": true, \"cardRepro\": true, \"cardTest\": true, \"cardLen\": 3414}"
+      "detail": "{\"id\": \"TASK-20261216-007\", \"steps\": 4, \"reqRepro\": true, \"reqTest\": true, \"focus\": \"이슈의 재현 경로(Steps to Reproduce)를 그대로 따라가 원\", \"digest\": true, \"repro\": true, \"cardRepro\": true, \"cardTest\": true, \"cardLen\": 3414}"
     },
     {
       "name": "v150 · overflow @390 · 병렬·토론 결과 + 재실행 폼",
@@ -775,7 +765,7 @@
     {
       "name": "v160 · PIN으로 API 키를 AIOFFICE-KEY:1: 1줄로 내보낸다(형식·길이)",
       "ok": true,
-      "detail": "434자 · AIOFFICE-KEY:1:7pGOPjZBzPKy_g0ADPM…"
+      "detail": "434자 · AIOFFICE-KEY:1:UaxfYZAfLih9knCN80S…"
     },
     {
       "name": "v160 · 번들에는 평문 키가 없고, localStorage·백업 JSON에도 키가 들어가지 않는다",
@@ -790,7 +780,7 @@
     {
       "name": "v160 · 올바른 PIN으로 불러오면 키가 sessionStorage에만 복원된다",
       "ok": true,
-      "detail": "{\"tone\": \"ok\", \"text\": \"✓\\n키 2개를 sessionStorage에 불러왔습니다 (번들 2026.12.15 09:26).\\n키 저장\\nGemini (무료 API)\\nGemini\\n키 저장\\nGroq (무료 API)\\nGroq\"}"
+      "detail": "{\"tone\": \"ok\", \"text\": \"✓\\n키 2개를 sessionStorage에 불러왔습니다 (번들 2026.12.16 08:05).\\n키 저장\\nGemini (무료 API)\\nGemini\\n키 저장\\nGroq (무료 API)\\nGroq\"}"
     },
     {
       "name": "v160 · #/dashboard 오늘의 무료 API 상태판: 무료 프로바이더별 연결됨/키 있음/폴백 가능",
@@ -817,8 +807,8 @@
       "ok": true,
       "detail": [
         "[까바]",
-        "## TASK-20261215-008 · 1단계 요구사항 분석 — 단계 결과",
-        "> AI OFFICE · 까비오피스 · 작성 까바 · 2026.12.15 09:26"
+        "## TASK-20261216-006 · 1단계 요구사항 분석 — 단계 결과",
+        "> AI OFFICE · 까비오피스 · 작성 까바 · 2026.12.16 08:06"
       ]
     },
     {
@@ -835,7 +825,7 @@
       "detail": {
         "head": [
           "[까바]",
-          "## TASK-20261215-008 · 1단계 요구사항 분석 — 토론 합의안 (Gemini (무료 API))"
+          "## TASK-20261216-006 · 1단계 요구사항 분석 — 토론 합의안 (Gemini (무료 API))"
         ],
         "consensus": "V160-GEM-CONSENSUS"
       }
@@ -923,6 +913,91 @@
       "name": "v160 · overflow @360 · 작업 상세 (노션 양식 버튼 포함)",
       "ok": true,
       "detail": "overflow=0px notions=1"
+    },
+    {
+      "name": "v170 · ① 로컬 브리지 프리셋 카드 — Picklimation(8085) · Modutomation(8790) · 커스텀 + owner.key Bearer 안내",
+      "ok": true,
+      "detail": "{\"boxes\": [\"picklimation\", \"modutomation\", \"custom\"], \"addButtons\": 3, \"localHost\": \"127.0.0.1\"}"
+    },
+    {
+      "name": "v170 · ① 프리셋이 실제 API 멤버로 추가되고 모델 ID는 비어 있다 · localhost 밖 주소·중복은 거절",
+      "ok": true,
+      "detail": "[{\"id\": \"ai-picklimation\", \"name\": \"Picklimation (로컬)\", \"endpoint\": \"http://127.0.0.1:8085/v1/chat/completions\", \"model\": \"\", \"type\": \"API\", \"custom\": true, \"roles\": [\"BUILDER\", \"REVIEWER\"]}, {\"id\": \"ai-modutomation\", \"name\": \"Modutomation (로컬)\", \"endpoint\": \""
+    },
+    {
+      "name": "v170 · ① 멤버가 생긴 카드는 [프리셋 추가] 대신 멤버 있음 · 모델 ID 필요를 보여 준다",
+      "ok": true,
+      "detail": "Picklimation 로컬 브리지 멤버 있음 http://127.0.0.1:8085/v1/chat/completions Authorization: Bearer <owner.key 값> · 모델 ID는 브리지에서 확인해 넣습니다(이 앱이 추측하지 않음"
+    },
+    {
+      "name": "v170 · ① 모델 ID가 비면 호출하지 않고 NO_MODEL로 알린다(추측 모델명을 대신 보내지 않음)",
+      "ok": true,
+      "detail": "code=NO_MODEL, calls=0"
+    },
+    {
+      "name": "v170 · ① 로컬 브리지 호출 — Bearer owner.key · 모델 ID · 작업 카드 본문 · Idempotency-Key 헤더",
+      "ok": true,
+      "detail": "{\"state\": \"DONE\", \"hdr\": \"aioffice-step-8a069e90-9887-4b15-94e8-e9\", \"model\": \"probe-model\"}"
+    },
+    {
+      "name": "v170 · ③ 결과 화면에 Idempotency-Key와 '헤더로 보냄' 표시가 남는다",
+      "ok": true,
+      "detail": "aioffice-step-8a069e90-9887-4b15-94e8-e95c0175"
+    },
+    {
+      "name": "v170 · ③ 전송 중에는 버튼이 잠기고, 한 번 더 눌러도 같은 카드를 두 번 보내지 않는다",
+      "ok": true,
+      "detail": "{\"state\": \"SENDING\", \"held\": 1, \"toast\": \"•\\n이미 API 실행이 진행 중입니다. 끝난 뒤 다시 시도하세요.\"}"
+    },
+    {
+      "name": "v170 · ③ 붙잡아 둔 첫 요청만 실제로 나갔고 결과가 그 요청으로 기록된다",
+      "ok": true,
+      "detail": "calls=1, result=V170-HELD-ANSWER"
+    },
+    {
+      "name": "v170 · ③ 네트워크 끊김은 실패가 아니라 '전송 확인 필요' — 결과를 쓰지 않고 자동 재전송도 하지 않는다",
+      "ok": true,
+      "detail": "{\"state\": \"UNCERTAIN\", \"calls\": 1, \"panel\": \"전송 확인 필요 (uncertain)\\n자동 재전송 안 함\\n⚠️\\nPicklimation 로컬 브리지 응답을 받\"}"
+    },
+    {
+      "name": "v170 · ③ 재시도는 같은 Idempotency-Key를 다시 쓴다(2회차) · 결과 기록",
+      "ok": true,
+      "detail": "{\"same\": true, \"attempts\": 2}"
+    },
+    {
+      "name": "v170 · ② 비교(Compare) 모드 — 3명 동시 질의(Promise.allSettled) · 한 명이 500이어도 나머지 응답 유지",
+      "ok": true,
+      "detail": "{\"Gemini (무료 API)\": [\"OK\", \"OK\"], \"Groq (무료 API)\": [\"ERROR\", \"SERVER\"], \"Picklimation (로컬)\": [\"OK\", \"OK\"]}"
+    },
+    {
+      "name": "v170 · ② 비교 표에 지연·길이 지표와 '가장 빠름/가장 긴 답변' 요약이 실제 응답 값으로 붙는다",
+      "ok": true,
+      "detail": "[\"0.0s · 120자 · HTTP 200\", \"— · — · HTTP 500\", \"0.0s · 14자 · HTTP 200\"] | 응답 2/3 · 오류 1\n가장 빠름 Gemini (무료 API) 0.0s\n가장 긴 답변 Gemini (무료 API) 120자\n아직 채택한 답변이 없습니다"
+    },
+    {
+      "name": "v170 · ③ 비교 실행도 멤버별 Idempotency-Key를 쓰고, 로컬 브리지에만 헤더로 보낸다",
+      "ok": true,
+      "detail": "{\"local\": \"aioffice-compare-6e8985d0-\", \"gem\": \"-\"}"
+    },
+    {
+      "name": "v170 · ② [이 답변 채택] — 고른 답변이 단계 결과가 되고 어느 멤버를 채택했는지 남는다",
+      "ok": true,
+      "detail": "{\"applied\": {\"memberId\": \"ai-gemini-api\", \"name\": \"Gemini (무료 API)\", \"at\": \"2026-12-15T23:06:40.837Z\", \"applied\": \"RESULT\", \"key\": \"aioffice-compare-6e8985d0-b6a2-40af-afd5-d041199b552a:1\"}, \"result\":"
+    },
+    {
+      "name": "v170 · ② 비교 모드는 2~4명만 — 5번째 선택은 막히고, 1명이면 실행 버튼이 잠긴다",
+      "ok": true,
+      "detail": "{\"cap\": [0, 1, 2, 3, 4, 4], \"checked\": 1, \"disabled\": true}"
+    },
+    {
+      "name": "v170 · overflow @390 · 로컬 브리지 카드",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "v170 · overflow @390 · 비교 패널(3명 결과 포함)",
+      "ok": true,
+      "detail": "overflow=0px"
     },
     {
       "name": "overflow @390 · dashboard",
@@ -1020,19 +1095,19 @@
       "detail": "overflow=0px"
     },
     {
-      "name": "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.6.1이다",
+      "name": "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.7.0이다",
       "ok": true,
-      "detail": "{\"html\": [\"1.6.1\", \"1.6.1\"], \"versions\": [\"1.6.1\"]}"
+      "detail": "{\"html\": [\"1.7.0\", \"1.7.0\"], \"versions\": [\"1.7.0\"]}"
     },
     {
       "name": "localStorage holds no token-like secret",
       "ok": true,
-      "detail": "209374 chars"
+      "detail": "246265 chars"
     },
     {
       "name": "sessionStorage only holds optional key slots (empty here)",
       "ok": true,
-      "detail": "ai_office_key_ai-groq-api,ai_office_key_ai-nvidia-nim,ai_office_relay_url,ai_office_key_ai-gemini-api,ai_office_relay_pass"
+      "detail": "ai_office_key_ai-picklimation,ai_office_key_ai-groq-api,ai_office_key_ai-openai-api,ai_office_key_ai-openrouter-api,ai_office_key_ai-gemini-api"
     },
     {
       "name": "0 console errors (GitHub 403 · 의도한 API 키 오류 리소스 로그 제외)",

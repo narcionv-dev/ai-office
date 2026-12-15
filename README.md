@@ -11,6 +11,7 @@
 - GitHub는 실제 `https://api.github.com`만 사용. 가짜 엔드포인트 없음
 - API 멤버는 **실제 LLM API를 브라우저에서 직접 호출**합니다(Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI · Z.ai · Cohere). 실패하면 그 프로바이더의 실제 오류를 보여주고, 가짜 응답은 만들지 않습니다. 브라우저 CORS로 막히는 무료 API(NVIDIA NIM · HASA · Cloudflare Workers AI · SambaNova)는 직접 호출 대신 이유·키 링크를 안내하고, **직접 배포한 Cloudflare Workers 릴레이**를 설정하면 그 Worker를 거쳐 실행됩니다.
 - 팀끼리 API 키를 나눌 때는 **PIN으로 암호화한 1줄 키 번들**(`AIOFFICE-KEY:1:…`, WebCrypto AES-GCM + PBKDF2)을 쓰고, 불러온 키도 `sessionStorage`에만 둡니다.
+- **v1.7.0** — 다른 Pickle 비서의 **로컬 AI 브리지**(Picklimation·Modutomation·커스텀)를 멤버로 붙이고, **비교(Compare) 모드**(2~4명 동시 질의·나란히 비교·바로 채택), **Idempotency-Key + 전송 확인 필요(uncertain)** 로 중복 전송과 불확실한 재전송을 다룹니다.
 
 ---
 
@@ -55,9 +56,11 @@ work/ai-office/
 │   ├── workflow.js     상태 머신, AI Task Card 생성, 이전 AI 결과 주입, QA, 수정 작업 루프
 │   ├── github.js       GitHub REST API v3 읽기/쓰기(브랜치·커밋·PR), PAT·시크릿 검사(sessionStorage)
 │   ├── claude.js       Anthropic Messages API 어댑터(헤더·오류 분류) + 키 슬롯
-│   ├── llm.js          LLM 프로바이더 레지스트리·호출·연결 테스트·429 폴백·무료 API 상태판
+│   ├── llm.js          LLM 프로바이더 레지스트리·호출·연결 테스트·429 폴백·무료 API 상태판·로컬 브리지
 │   │                   (Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI · Z.ai · Cohere,
-│   │                    + 직접 호출 제약 목록 NVIDIA · HASA · Cloudflare · SambaNova — 릴레이 시 API)
+│   │                    + 직접 호출 제약 목록 NVIDIA · HASA · Cloudflare · SambaNova — 릴레이 시 API,
+│   │                    + 로컬 브리지 127.0.0.1:8085 / :8790 / 커스텀)
+│   ├── idem.js         Idempotency-Key 발급·실행 상태(SENDING/DONE/UNCERTAIN)·확인 안내 문구
 │   ├── keyshare.js     PIN 키 번들(WebCrypto AES-GCM + PBKDF2) 암호화 내보내기/불러오기
 │   ├── relay.js        Cloudflare Workers 릴레이 설정(sessionStorage)·호출·worker.js 템플릿
 │   ├── diff.js         순수 LCS 라인 diff(추가/삭제/유지, +N/-M, unified 텍스트)
@@ -271,6 +274,40 @@ ROLE / TASK ID / PROJECT / PRIORITY
 - 키가 없거나 오프라인일 때는 **모의 미리보기(데모)** 로 흐름만 볼 수 있습니다.
   `[모의 응답 · 실제 API 호출 아님]` 로 표시되고 **단계 결과로는 저장되지 않습니다**.
 
+### 비교(Compare) 모드 (v1.7.0)
+
+작업 상세의 **비교(Compare) 모드** 패널에서 키가 있는 API 멤버 **2~4명**을 골라 같은 작업 카드를 `Promise.allSettled`로 동시에 보냅니다.
+
+- 열마다 지연·글자수·토큰·HTTP 상태를 함께 보여 주고, 아래에 **응답 수 / 가장 빠름 / 가장 긴 답변 / 채택 여부**를 요약합니다.
+- 한 멤버가 500·타임아웃으로 실패해도 다른 응답은 그대로 남고, 실패한 칸에는 그 **실제 오류**만 들어갑니다.
+- **[이 답변 채택]** 은 `applyCompareResult()`로 단계 결과에 바로 반영하고 `step.compare.applied`(멤버·시각·Idempotency-Key)를 남깁니다.
+- 5번째 선택은 막고, 1명만 고르면 실행 버튼이 잠깁니다.
+
+### 로컬 AI 브리지 프리셋 (v1.7.0)
+
+`#/team`의 **로컬 AI 브리지** 카드는 다른 Pickle 비서가 자기 PC에서 띄워 둔 OpenAI 호환 서버를 멤버로 붙입니다.
+
+| 프리셋 | Endpoint | 인증 |
+| --- | --- | --- |
+| Picklimation | `http://127.0.0.1:8085/v1/chat/completions` | `Authorization: Bearer <owner.key 값>` |
+| Modutomation | `http://127.0.0.1:8790/v1/chat/completions` | `Authorization: Bearer <owner.key 값>` |
+| 커스텀 | 사용자가 넣은 `http://127.0.0.1:PORT/...` | 브리지가 요구하면 같은 방식 |
+
+- 키(예: `owner.key`)는 설정 → 멤버 API 키에 넣고 **sessionStorage에만** 저장합니다.
+- **모델 ID는 비워 둡니다** — 브리지마다 다르고 이 앱이 알 수 없어서, 비어 있으면 `NO_MODEL`로 거절하고 추측한 모델명을 보내지 않습니다.
+- HTTPS(배포 주소) 페이지에서는 브라우저가 `127.0.0.1` 호출을 막을 수 있습니다(혼합 콘텐츠·Private Network Access).
+  화면이 ① 이 앱을 로컬 실행(`python3 -m http.server 8080`) ② 브리지를 HTTPS 터널(Cloudflare Tunnel·ngrok)로 노출 ③ 브리지 측 CORS·PNA 응답 헤더 설정을 안내하며,
+  우회하지 않고 막히면 실제 네트워크 오류로 보여 줍니다.
+
+### Idempotency-Key · 전송 확인 필요 (uncertain, v1.7.0)
+
+- 실행 요청마다 `aioffice-<scope>-<uuid>` 키를 만들고 `step.idem`에 남깁니다(API 실행·재시도·병렬·토론·비교·재실행).
+- 전송 중에는 버튼이 잠기고 상태 검사로 한 번 더 막아 **같은 카드를 두 번 보내지 않습니다**.
+- 타임아웃·네트워크 끊김(`TIMEOUT`·`NETWORK`·`RELAY_NETWORK`)은 실패가 아니라 **전송 확인 필요(UNCERTAIN)** 로 보류합니다 —
+  결과를 쓰지 않고 자동 재전송도 하지 않으며, 확인 순서 4단계와 `[같은 키로 재시도]`·`[결과 붙여넣기]`·`[전송 안 됨으로 표시]`를 제공합니다.
+- 헤더는 CORS 허용 목록을 깨뜨리지 않도록 **릴레이·로컬 브리지에만** 보내고(설정에서 직접 호출까지 확장 가능), 키 자체는 모든 실행에 기록합니다.
+- 새로고침으로 끊긴 전송 중 상태는 90초 뒤 stale로 읽어 `[전송 확인 필요로 표시]`를 보여 줍니다.
+
 ### 단계별 피드백 재실행
 
 각 단계 결과 아래 `한 줄 수정 지시 → 재실행`. 이전 단계 결과 · 이 단계의 직전 결과 · 지시를 프롬프트에 넣어 다시 실행합니다.
@@ -383,10 +420,13 @@ AI OFFICE가 대신 만들어 주지 않습니다.
 python3 tests/verify.py      # 로컬 서버 기동 → 1440×900 / 390×844 헤드리스 검증 → 서버 종료
 ```
 
-검증 항목(205개): JS 모듈 로드(10개), 콘솔/페이지 오류 0건, 두 뷰포트(1440×900·390×844, 신규 UI는 360×640 추가) 가로 넘침 0px,
+검증 항목(220개): JS 모듈 로드(11개), 콘솔/페이지 오류 0건, 두 뷰포트(1440×900·390×844, 신규 UI는 360×640 추가) 가로 넘침 0px,
 **PIN 키 번들(내보내기 1줄·올바른 PIN 복원·잘못된 PIN 거절·localStorage/백업 JSON 미포함·전체 초기화) ·
 무료 API 상태판(키 있음·429 제한·폴백 가능)과 팀 키 번들 불러오기 모달 · 노션 [이름] 양식 복사(단계 결과·토론 합의안·작성자명 변경) ·
 worker.js 템플릿·릴레이 저장·확인·경유 호출(직접 호스트 호출 0, CORS 제한 NVIDIA NIM 포함)**,
+**로컬 브리지 프리셋(카드·프리셋 추가·모델 빈값·중복/외부 주소 거절·NO_MODEL 요청 0건·Bearer owner.key·Idempotency-Key 헤더) ·
+비교(Compare) 3명 동시 질의·500 격리·지표/요약·채택·2~4명 제한 · 전송 중 중복 클릭 차단(요청 1건) ·
+네트워크 끊김 → uncertain(결과 없음·자동 재전송 없음) · 같은 키 재시도(2회차)**,
 **병렬 모드(두 무료 API에 같은 카드 동시 전송·나란히 표시·답변 채택) · 모의 미리보기(실제 호출 0건·적용 불가) ·
 토론 모드 3라운드(ANSWER/CRITIQUE/CONSENSUS)와 합의안 · 단계 재실행(API/수동)과 다음 단계 순서 유지 ·
 프로젝트 메모리 1클릭 승격(미리 채움·중복 방지·카드 반영) · 페르소나 4종 판정 저장 · 재현 경로 → Create Fix Task 전달**,

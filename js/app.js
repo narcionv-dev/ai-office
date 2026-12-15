@@ -34,14 +34,19 @@ import {
   normalizeInitials,
   uniqueMemberId,
   nowIso,
-} from './data.js?v=1.6.1';
-import { planTask, PLAN_SAMPLES } from './planner.js?v=1.6.1';
-import * as W from './workflow.js?v=1.6.1';
-import * as GH from './github.js?v=1.6.1';
-import * as LLM from './llm.js?v=1.6.1';
-import * as D from './diff.js?v=1.6.1';
-import * as KEYS from './keyshare.js?v=1.6.1';
-import * as RELAY from './relay.js?v=1.6.1';
+  LOCAL_BRIDGES,
+  localBridgeById,
+  localBridgeOfEndpoint,
+  isLoopbackEndpoint,
+} from './data.js?v=1.7.0';
+import { planTask, PLAN_SAMPLES } from './planner.js?v=1.7.0';
+import * as W from './workflow.js?v=1.7.0';
+import * as GH from './github.js?v=1.7.0';
+import * as LLM from './llm.js?v=1.7.0';
+import * as D from './diff.js?v=1.7.0';
+import * as KEYS from './keyshare.js?v=1.7.0';
+import * as RELAY from './relay.js?v=1.7.0';
+import * as IDEM from './idem.js?v=1.7.0';
 
 /* ── State ───────────────────────────────────────────────────────────────── */
 
@@ -65,6 +70,9 @@ const ui = {
   // v1.5.0 — 병렬/토론 멤버 선택(세션 메모리), 실행 중 표시, 수정 재실행 초안
   parSel: {}, // `${taskId}:${stepIndex}` -> [memberId]
   parRun: null, // { taskId, stepIndex, mode, phase, done, total }
+  // v1.7.0 — 비교(Compare) 모드: 멤버 선택·상관 진행
+  cmpSel: {}, // `${taskId}:${stepIndex}` -> [memberId] (2~4명)
+  cmpRun: null, // { taskId, stepIndex, done, total }
   rev: null, // { taskId, stepIndex, comment, card, source }
   // v1.6.0 — PIN 키 번들(세션 메모리: 내보낸 1줄·결과 안내), 릴레이 확인 결과, 마지막 노션 양식
   bundleOut: '', // 이번 탭에서 만든 1줄 문자열(새로고침하면 사라짐)
@@ -431,7 +439,7 @@ function viewDashboard() {
     <section class="hero">
       <div class="hero-top">
         <div>
-          <div class="eyebrow">AI OFFICE · v1.6</div>
+          <div class="eyebrow">AI OFFICE · v1.7</div>
           <h1>여러 AI를 한 팀처럼 굴리는 작업실</h1>
           <p>기획(ChatGPT) → 디자인(Muse) → 개발(Pickle 1) → QA(Pickle 2) → 모션(Kling) → 저장(GitHub).
           각 단계의 결과가 다음 AI의 작업 카드에 자동으로 이어집니다.</p>
@@ -1022,6 +1030,204 @@ function parallelPanel(task, step) {
     </div>`;
 }
 
+/* ── v1.7.0 · 비교(Compare) 모드 — 2~4명 동시 질의 · 나란히 비교 · 바로 채택 ── */
+
+function cmpSelKey(task, step) {
+  return `${task.id}:${step.index}`;
+}
+
+function compareSelection(task, step, cands) {
+  const ids = cands.map((c) => c.member.id);
+  const key = cmpSelKey(task, step);
+  if (Array.isArray(ui.cmpSel[key])) return ui.cmpSel[key].filter((id) => ids.includes(id));
+  const remembered = (step.compare && Array.isArray(step.compare.memberIds) ? step.compare.memberIds : []).filter((id) =>
+    ids.includes(id),
+  );
+  const keyed = cands.filter((c) => c.hasKey).map((c) => c.member.id);
+  const def = (remembered.length ? remembered : keyed).slice(0, W.COMPARE_LIMITS.max);
+  ui.cmpSel[key] = def;
+  return def;
+}
+
+const CMP_STATUS = { OK: 'OK', ERROR: '오류', NO_KEY: '키 없음' };
+
+/** 비교 표에 찍는 숫자 — 응답에서 실제로 받은 값만 쓴다(없으면 —). */
+function cmpMetrics(entry) {
+  const chars = entry.chars || (entry.text ? String(entry.text).length : 0);
+  return [
+    entry.latencyMs ? `${(entry.latencyMs / 1000).toFixed(1)}s` : '—',
+    chars ? `${chars.toLocaleString()}자` : '—',
+    entry.outputTokens ? `out ${entry.outputTokens}` : '',
+    entry.httpStatus ? `HTTP ${entry.httpStatus}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function compareEntryHtml(entry, task, step, { running }) {
+  const ok = entry.status === 'OK';
+  const tone = ok ? 'ok' : entry.status === 'NO_KEY' ? 'skip' : 'fail';
+  const applied = step.compare && step.compare.applied && step.compare.applied.memberId === entry.memberId;
+  return `<div class="par-col cmp-col ${ok ? '' : 'is-err'}" data-cmp-col="${esc(entry.memberId || '')}">
+    <div class="par-head">
+      <span class="par-name">${esc(entry.name || 'AI')}</span>
+      <span class="badge badge-${tone}">${esc(CMP_STATUS[entry.status] || entry.status)}</span>
+    </div>
+    <div class="par-meta">${esc(entry.providerLabel || 'API')} · ${esc(entry.model || '모델 미지정')}</div>
+    <div class="cmp-metrics" data-cmp-metrics>${esc(cmpMetrics(entry))}</div>
+    ${
+      ok
+        ? `<div class="par-text">${esc(clipText(entry.text, 1600))}</div>`
+        : `<div class="par-text par-err">${esc(entry.message || '실제 오류 메시지 없음')}</div>`
+    }
+    ${entry.idempotencyKey ? `<div class="hint mono">Idempotency-Key ${esc(entry.idempotencyKey)}${entry.idempotencyHeaderSent ? ' · 헤더 전송' : ''}</div>` : ''}
+    ${
+      ok
+        ? `<div class="page-actions">
+             <button class="btn btn-sm ${applied ? 'btn-primary' : ''}" type="button" data-action="cmp-apply" data-task="${esc(task.id)}" data-step="${step.index}" data-member="${esc(entry.memberId)}">${applied ? '✓ 채택됨 — 다시 채택' : '이 답변 채택'}</button>
+             <button class="btn btn-sm btn-ghost" type="button" data-action="cmp-copy" data-task="${esc(task.id)}" data-step="${step.index}" data-member="${esc(entry.memberId)}">답변 복사</button>
+           </div>`
+        : running
+          ? `<span class="hint">응답 대기 중…</span>`
+          : ''
+    }
+  </div>`;
+}
+
+/**
+ * 비교 패널 — 같은 작업 카드를 2~4명에게 동시에 보내고(Promise.allSettled),
+ * 응답·지연·길이·오류를 나란히 놓고 하나를 바로 채택한다.
+ * 실패한 멤버는 그 자리에 실제 오류로 남기고, 다른 멤버 응답을 대신 채우지 않는다.
+ */
+function comparePanel(task, step) {
+  const cands = LLM.parallelCandidates({ team: state.team, hasKey: LLM.getMemberKey });
+  const sel = compareSelection(task, step, cands);
+  const cmp = step.compare;
+  const running = Boolean(ui.cmpRun && ui.cmpRun.taskId === task.id && ui.cmpRun.stepIndex === step.index);
+  const problem = W.compareSelectionProblem(sel.length);
+  const entries = (cmp && cmp.entries) || [];
+  const okEntries = entries.filter((e) => e.status === 'OK');
+
+  const memberRows = cands.length
+    ? `<div class="par-members">${cands
+        .map(
+          (c) => `<label class="par-member ${c.hasKey ? '' : 'is-nokey'}">
+            <input type="checkbox" data-cmp-member="1" data-task="${esc(task.id)}" data-step="${step.index}" data-member="${esc(
+              c.member.id,
+            )}" ${sel.includes(c.member.id) ? 'checked' : ''} ${c.hasKey ? '' : 'disabled'} />
+            <span class="par-member-body">
+              <span class="par-member-name">${esc(c.member.name)}</span>
+              <span class="par-member-sub">${esc(c.provider ? c.provider.short : 'API')} · ${esc(
+                LLM.resolveModel(c.member) || '모델 미지정',
+              )}${c.free ? ' · 무료' : ''}</span>
+            </span>
+            <span class="badge badge-${c.hasKey ? 'ok' : 'skip'}">${c.hasKey ? '키 있음' : '키 없음'}</span>
+          </label>`,
+        )
+        .join('')}</div>`
+    : `<div class="empty small">API로 연결된 AI 멤버가 없습니다. <a href="#/team">AI 팀</a>에서 멤버를 추가하고 키를 넣으면 비교할 수 있습니다.</div>`;
+
+  const fastest = okEntries.filter((e) => e.latencyMs).sort((a, b) => a.latencyMs - b.latencyMs)[0] || null;
+  const longest = okEntries.slice().sort((a, b) => (b.chars || 0) - (a.chars || 0))[0] || null;
+  const summary =
+    entries.length && okEntries.length
+      ? `<div class="cmp-summary" data-cmp-summary>
+           <span>응답 <strong>${okEntries.length}/${entries.length}</strong>${entries.length - okEntries.length ? ` · 오류 ${entries.length - okEntries.length}` : ''}</span>
+           ${fastest ? `<span>가장 빠름 <strong>${esc(fastest.name)}</strong> ${(fastest.latencyMs / 1000).toFixed(1)}s</span>` : ''}
+           ${longest ? `<span>가장 긴 답변 <strong>${esc(longest.name)}</strong> ${(longest.chars || 0).toLocaleString()}자</span>` : ''}
+           ${cmp && cmp.applied ? `<span>채택 <strong>${esc(cmp.applied.name)}</strong> · ${esc(fmtDate(cmp.applied.at))}</span>` : '<span>아직 채택한 답변이 없습니다</span>'}
+         </div>`
+      : '';
+
+  return `
+    <div class="card" id="compare-panel">
+      <div class="card-head">
+        <h2>비교(Compare) 모드 <span class="count">${sel.length}/${W.COMPARE_LIMITS.max}명 선택</span></h2>
+        <span class="hint">같은 작업 카드 · 동시 질의 · 나란히 비교</span>
+      </div>
+      <div class="card-body stack" style="gap:10px">
+        <div class="hint">키가 있는 API 멤버 <strong>${W.COMPARE_LIMITS.min}~${W.COMPARE_LIMITS.max}명</strong>을 고르면 같은 카드를 <strong>동시에</strong> 보내고, 응답을 지연·길이·오류와 함께 나란히 보여 줍니다. 한 멤버가 실패해도 나머지 응답은 그대로 남고, 마음에 드는 답변을 <strong>[이 답변 채택]</strong>으로 이 단계 결과에 바로 넣습니다.</div>
+        ${memberRows}
+        <div class="page-actions">
+          <button class="btn btn-sm btn-primary" type="button" data-action="cmp-run" data-task="${esc(task.id)}" data-step="${step.index}" ${running || Boolean(problem) || !cands.length ? 'disabled' : ''}>⇄ 비교 실행 (${sel.length}명)</button>
+          <span class="hint">${esc(problem || '준비됨 — 누르면 선택한 멤버에게 동시에 보냅니다.')}</span>
+        </div>
+        ${running ? `<div class="notice"><span class="n-icon">⏳</span><div><strong>비교 실행 중…</strong> ${ui.cmpRun.done || 0}/${ui.cmpRun.total || sel.length} 응답</div></div>` : ''}
+        ${cmp && cmp.at && !running ? `<div class="hint">마지막 비교 ${esc(fmtDate(cmp.at))} · ${entries.length}명 · ${esc((cmp.mode || 'COMPARE').toString())}${cmp.partial ? ' · 일부 응답 없음(불확실)' : ''}</div>` : ''}
+        ${entries.length ? `<div class="cmp-grid" data-cmp-grid>${entries.map((e) => compareEntryHtml(e, task, step, { running })).join('')}</div>${summary}` : ''}
+      </div>
+    </div>`;
+}
+
+/**
+ * Idempotency-Key / 전송 확인 필요(uncertain) 안내 — 실행 중·보류 상태를 화면에 남긴다.
+ * 타임아웃·네트워크 끊김은 “성공/실패”가 아니라 “전송 확인 필요”다.
+ */
+function idemNoticeHtml(task, step) {
+  const idem = step.idem;
+  if (!idem) return '';
+  const keyLine = `<div class="hint mono">Idempotency-Key <span data-idem-key>${esc(idem.key)}</span> · ${esc(
+    IDEM.headerLine(step),
+  )}</div>`;
+  if (idem.state === IDEM.IDEM_STATE.UNCERTAIN) {
+    return `<div class="card idem-uncertain" id="idem-panel" data-idem-state="UNCERTAIN">
+      <div class="card-head">
+        <h2>전송 확인 필요 (uncertain)</h2>
+        <span class="badge badge-work">자동 재전송 안 함</span>
+      </div>
+      <div class="card-body stack" style="gap:8px">
+        <div class="notice warn"><span class="n-icon">⚠️</span><div><strong>${esc(idem.providerLabel || 'API')} 응답을 받지 못했습니다 (${esc(
+          idem.code || 'NETWORK',
+        )}).</strong> 요청이 상대에 도착했는지 알 수 없어 결과를 쓰지 않고 보류했습니다. 중복 실행을 피하려고 같은 요청을 자동으로 다시 보내지 않았습니다.</div></div>
+        ${keyLine}
+        <div class="hint">${esc(idem.message || '')}</div>
+        <ol class="idem-guide">${IDEM.UNCERTAIN_GUIDE.map((g) => `<li>${esc(g)}</li>`).join('')}</ol>
+        <div class="page-actions">
+          <button class="btn btn-sm btn-primary" type="button" data-action="idem-retry" data-task="${esc(task.id)}" data-step="${step.index}">같은 키로 재시도</button>
+          <button class="btn btn-sm" type="button" data-action="idem-paste" data-task="${esc(task.id)}" data-step="${step.index}">결과 붙여넣기</button>
+          <button class="btn btn-sm btn-ghost" type="button" data-action="idem-absent" data-task="${esc(task.id)}" data-step="${step.index}">전송 안 됨으로 표시</button>
+        </div>
+        <span class="hint">재시도는 <strong>같은 키</strong>를 다시 씁니다. Idempotency-Key를 지원하지 않는 서버는 같은 요청을 한 번 더 실행할 수 있습니다.</span>
+      </div>
+    </div>`;
+  }
+  if (IDEM.isSending(step)) {
+    return `<div class="notice" data-idem-state="SENDING"><span class="n-icon">📨</span><div><strong>전송 중</strong> — 이 요청의 Idempotency-Key <span class="mono">${esc(
+      idem.key,
+    )}</span> 로 보냈습니다. 끝날 때까지 같은 요청을 다시 보낼 수 없습니다.</div></div>`;
+  }
+  if (IDEM.isStaleSending(step)) {
+    return `<div class="notice warn" data-idem-state="STALE"><span class="n-icon">⌛</span><div><strong>전송 중 상태가 남아 있습니다</strong> — 새로고침·탭 종료로 응답을 받지 못한 것 같습니다(
+      ${esc(fmtDate(idem.at))}, Idempotency-Key <span class="mono">${esc(idem.key)}</span>). 전송 여부를 확인한 뒤 보류 상태로 넘기세요. <button class="btn btn-sm btn-ghost" type="button" data-action="idem-mark-uncertain" data-task="${esc(
+        task.id,
+      )}" data-step="${step.index}">전송 확인 필요로 표시</button></div></div>`;
+  }
+  if (idem.state === IDEM.IDEM_STATE.ABSENT) {
+    return `<div class="hint" data-idem-state="ABSENT">Idempotency-Key <span class="mono">${esc(idem.key)}</span> · 전송 안 됨을 확인해 보류를 해제했습니다${idem.absentNote ? ` (${esc(idem.absentNote)})` : ''}.</div>`;
+  }
+  return `<div class="hint" data-idem-state="${esc(idem.state)}">Idempotency-Key <span class="mono">${esc(idem.key)}</span> · ${esc(
+    (IDEM.IDEM_LABEL[idem.state] || {}).label || idem.state,
+  )}${idem.attempts > 1 ? ` · ${idem.attempts}회차` : ''}</div>`;
+}
+
+/**
+ * 로컬 브리지 단계 안내 — 모델 ID가 비었는지, 이 페이지에서 호출이 막힐 수 있는지
+ * 를 사실대로 적는다. 우회 코드는 넣지 않는다.
+ */
+function localBridgeStepNotice(member, prov) {
+  const risk = LLM.localBridgeRisk();
+  const noModel = !String(LLM.resolveModel(member) || '').trim();
+  return `<div class="notice ${risk.level === 'ok' ? '' : 'warn'}" id="local-bridge-notice">
+    <span class="n-icon">${risk.level === 'ok' ? '🧩' : '🔌'}</span>
+    <div>
+      <strong>${esc(prov.label)}</strong> — ${esc(risk.title)}
+      <div class="hint">${esc(risk.detail)}</div>
+      ${noModel ? `<div class="notice err" style="margin-top:6px"><span class="n-icon">!</span><div><strong>모델 ID가 비어 있습니다.</strong> 브리지가 지원하는 모델 ID를 <a href="#/settings">설정 → 멤버 모델</a>에 넣기 전에는 호출하지 않습니다(추측한 모델명을 대신 보내지 않음).</div></div>` : ''}
+      <ul class="hint idem-guide" style="margin:6px 0 0">${risk.options.map((o) => `<li>${esc(o)}</li>`).join('')}</ul>
+    </div>
+  </div>`;
+}
+
 function viewTaskDetail(taskId) {
   const task = taskById(state, taskId);
   if (!task) {
@@ -1169,18 +1375,20 @@ function viewTaskDetail(taskId) {
                 : ''
             }
             ${
-              step.apiError
+              step.apiError && !IDEM.isUncertain(step)
                 ? `<div class="notice err" data-api-error><span class="n-icon">✕</span><div><strong>${esc(step.apiError.providerLabel || 'API')} 오류${step.apiError.status ? ` (${esc(step.apiError.status)})` : ''} · ${esc(step.apiError.code || '')}</strong> <span class="badge badge-${
                     (LLM.connectionBadge({ status: 'ERROR', code: step.apiError.code, statusCode: step.apiError.status }).tone === 'warn' ? 'work' : 'fail')
                   }" data-api-badge>${esc(LLM.connectionBadge({ status: 'ERROR', code: step.apiError.code, statusCode: step.apiError.status }).badge)}</span><div>${esc(step.apiError.message)}</div><div class="hint">가짜 결과는 넣지 않았습니다. 키·모델·크레딧을 확인한 뒤 [▶ API 실행]을 다시 누르면 이 단계에서 재시도합니다.</div></div></div>`
                 : ''
             }
+            ${idemNoticeHtml(task, step)}
             ${apiMember && !apiRunning && !LLM.getMemberKey(aiMember.id) ? `<div class="notice warn"><span class="n-icon">🔑</span><div>${esc(LLM.providerLabel(aiMember))} 키가 없습니다. <a href="#/settings">설정</a>에서 키를 넣으면 [▶ API 실행]이 동작합니다. 키는 sessionStorage에만 저장됩니다.</div></div>` : ''}
             ${
               apiMember && apiProv && apiProv.relayOnly && !RELAY.relayConfigured()
                 ? `<div class="notice warn"><span class="n-icon">🔀</span><div><strong>${esc(apiProv.short)} API는 브라우저 직접 호출이 CORS로 막혀 있습니다.</strong> <a href="#/settings">설정 → 무료 릴레이</a>에 Cloudflare Worker URL과 팀 패스코드를 넣으면 이 단계가 릴레이로 실행됩니다.</div></div>`
                 : ''
             }
+            ${apiMember && LLM.isLocalProvider(apiProv) ? localBridgeStepNotice(aiMember, apiProv) : ''}
 
             <div>
               <div class="section-title">AI Task Card (복사해서 ${esc(roleName(step.role))}에 붙여넣기)</div>
@@ -1250,6 +1458,7 @@ function viewTaskDetail(taskId) {
           </div>
         </div>
         ${parallelPanel(task, step)}
+        ${comparePanel(task, step)}
       </div>
 
       <div class="stack">
@@ -1343,6 +1552,120 @@ function apiCheckLabel(m) {
   return c.short || '';
 }
 
+/**
+ * v1.7.0 — 로컬 AI 브리지 카드 (#/team)
+ * Picklimation(127.0.0.1:8085) · Modutomation(127.0.0.1:8790) · 커스텀 OpenAI 호환 엔드포인트를
+ * 멤버로 추가한다. HTTPS 페이지에서의 차단 가능성은 숨기지 않고 그대로 적는다.
+ */
+function localBridgeCardHtml() {
+  const risk = LLM.localBridgeRisk();
+  const existing = (endpoint) =>
+    state.team.find((m) => m.connectionType === 'API' && String(m.endpoint || '').trim() === String(endpoint || '').trim()) || null;
+  const rows = LOCAL_BRIDGES.map((b) => {
+    const member = existing(b.endpoint);
+    const keySet = member ? Boolean(LLM.getMemberKey(member.id)) : false;
+    const modelSet = member ? Boolean(String(LLM.resolveModel(member) || '').trim()) : false;
+    return `<div class="connector-box" data-local-bridge="${esc(b.id)}">
+      <div class="connector-box-head">
+        <strong>${esc(b.label)}</strong>
+        <span class="badge badge-${member ? 'ok' : 'skip'}">${member ? '멤버 있음' : '프리셋'}</span>
+      </div>
+      <span class="hint mono">${esc(b.endpoint)}</span>
+      <div class="hint">${esc(b.auth)} · ${esc(b.note)}</div>
+      <div class="tag-row">
+        ${member ? `<span class="badge badge-${keySet ? 'ok' : 'fail'}">${keySet ? '키 있음' : '키 없음'}</span>` : ''}
+        ${member ? `<span class="badge badge-${modelSet ? 'ok' : 'work'}">${modelSet ? `모델 ${esc(LLM.resolveModel(member))}` : '모델 ID 필요'}</span>` : ''}
+      </div>
+      <div class="page-actions">
+        ${
+          member
+            ? `<a class="btn btn-sm btn-ghost" href="#/settings">키·모델 설정</a>`
+            : `<button class="btn btn-sm btn-primary" type="button" data-action="add-local-bridge" data-bridge="${esc(b.id)}">프리셋 추가</button>`
+        }
+      </div>
+    </div>`;
+  }).join('');
+
+  return `<div class="card" id="local-bridge" style="margin-top:14px">
+    <div class="card-head">
+      <h2>로컬 AI 브리지 <span class="count">${LOCAL_BRIDGES.length + 1}</span></h2>
+      <span class="badge badge-${risk.level === 'ok' ? 'ok' : 'work'}">${risk.level === 'ok' ? '로컬 페이지' : 'HTTPS 페이지'}</span>
+    </div>
+    <div class="card-body stack" style="gap:10px">
+      <p class="small muted" style="margin:0">다른 Pickle 비서가 자기 PC에서 띄워 둔 OpenAI 호환 브리지를 AI OFFICE 멤버로 붙입니다. 브리지가 요구하는 키(예: <span class="mono">owner.key</span>)와 모델 ID는 이 앱이 알 수 없으므로 비워 둡니다 — 직접 확인해 넣어야 호출됩니다. 배포된 HTTPS 페이지(<span class="mono">https://narcionv-dev.github.io/ai-office/</span>)에서 열면 브라우저가 127.0.0.1 호출을 막을 수 있습니다.</p>
+      <div class="notice ${risk.level === 'ok' ? '' : 'warn'}" id="local-bridge-risk">
+        <span class="n-icon">${risk.level === 'ok' ? '🧩' : '🔒'}</span>
+        <div><strong>${esc(risk.title)}</strong><div class="hint">${esc(risk.detail)}</div>
+          <ul class="hint idem-guide" style="margin:6px 0 0">${risk.options.map((o) => `<li>${esc(o)}</li>`).join('')}</ul>
+        </div>
+      </div>
+      <div class="grid grid-2" style="gap:10px">${rows}</div>
+      <div class="connector-box" data-local-bridge="custom">
+        <div class="connector-box-head"><strong>커스텀 로컬 브리지</strong><span class="badge badge-api">OpenAI 호환</span></div>
+        <div class="field">
+          <label for="lb-endpoint">Endpoint (127.0.0.1 · localhost만)</label>
+          <input id="lb-endpoint" class="input mono" data-input="lb-endpoint" placeholder="http://127.0.0.1:PORT/v1/chat/completions" autocomplete="off" />
+          <span class="hint">경로는 <span class="mono">/v1/chat/completions</span> 형식이면 됩니다. 포트는 브리지 설정에서 확인하세요.</span>
+        </div>
+        <div class="page-actions">
+          <button class="btn btn-sm" type="button" data-action="add-local-bridge" data-bridge="custom">커스텀 프리셋 추가</button>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function addLocalBridgeMember({ bridge = null, endpoint = '' } = {}) {
+  const target = String(bridge ? bridge.endpoint : endpoint).trim();
+  const dup = state.team.find((m) => m.connectionType === 'API' && String(m.endpoint || '').trim() === target);
+  if (dup) {
+    toast(`이미 ${dup.name} 멤버가 이 주소로 연결되어 있습니다.`, 'warn');
+    return null;
+  }
+  let label = bridge ? bridge.name : '';
+  if (!label) {
+    try {
+      const u = new URL(target);
+      label = `로컬 브리지 (${u.hostname}:${u.port || (u.protocol === 'https:' ? 443 : 80)})`;
+    } catch (err) {
+      label = '로컬 브리지';
+    }
+  }
+  const member = {
+    id: uniqueMemberId(state, label),
+    name: label,
+    provider: bridge ? bridge.provider : 'Local',
+    roles: bridge ? [...bridge.roles] : ['BUILDER', 'CUSTOM'],
+    connectionType: 'API',
+    apiStatus: API_STATUS.UNKNOWN,
+    enabled: true,
+    endpoint: target,
+    // 모델 ID는 브리지마다 다르므로 비워 둔다 — 확인해 넣어야 호출된다.
+    model: '',
+    instructions: bridge
+      ? bridge.instructions
+      : '내 PC에서 띄운 OpenAI 호환 로컬 엔드포인트로 직접 호출되는 AI. 모델 ID와 키는 브리지 설정에서 확인해 넣는다.',
+    accent: bridge ? bridge.accent : '#06b6d4',
+    initials: normalizeInitials('', label),
+    webUrl: '',
+    custom: true,
+    localBridge: bridge ? bridge.id : 'custom',
+  };
+  state.team.push(member);
+  W.activityPush(state, {
+    type: 'MEMBER_ADDED',
+    level: 'info',
+    message: `로컬 브리지 멤버 추가 — ${label} (${target}). 키·모델 ID는 설정에서 넣습니다.`,
+  });
+  save();
+  render();
+  toast(
+    `${label} 멤버를 추가했습니다. 설정에서 ${bridge ? 'owner.key 값과' : '키(필요한 경우)와'} 모델 ID를 넣으면 [▶ API 실행]이 실제로 호출합니다.`,
+    'ok',
+  );
+  return member;
+}
+
 function viewTeam() {
   const cards = state.team
     .map((m) => {
@@ -1361,6 +1684,7 @@ function viewTeam() {
             ${apiCheckBadge(m)}
             <span class="badge badge-${m.connectionType === 'MANUAL' ? 'manual' : 'api'}">${esc(m.connectionType)}</span>
             ${isApi ? `<span class="badge badge-api">${esc(prov ? prov.short : 'API')} · API</span>` : ''}
+            ${prov && prov.localBridge ? '<span class="badge badge-ready">로컬 브리지</span>' : ''}
             ${prov && prov.relayOnly ? `<span class="badge badge-${isApi ? 'ok' : 'work'}" title="${esc(prov.reason || '')}">${isApi ? '릴레이 API' : '릴레이 필요'}</span>` : ''}
             ${m.custom ? '<span class="badge badge-ready">직접 추가</span>' : ''}
           </div>
@@ -1427,6 +1751,8 @@ function viewTeam() {
 
     ${relayCardHtml()}
 
+    ${localBridgeCardHtml()}
+
     <div class="card" style="margin-top:14px" id="cors-guide">
       <div class="card-head">
         <h2>무료 API — 브라우저 직접 호출 제약 <span class="count">${LLM.CONSTRAINED_PROVIDERS.length}</span></h2>
@@ -1481,9 +1807,11 @@ function memberModal(memberId) {
           </select>
         </div>
         <div class="field"><label>모델</label><input class="input" data-mf="model" list="mf-model-list" value="${esc(m.model || '')}" /><span class="hint">${
-          isApi
-            ? `${esc(prov ? prov.label : 'API')} 모델 ID를 넣습니다 (기본 ${esc(LLM.defaultModelFor(m))}).`
-            : '예: Claude Sonnet 4, Gemini 2.5 Pro. API로 연결하면 모델 ID가 필요합니다.'
+          isApi && prov && prov.localBridge
+            ? `${esc(prov.label)} 모델 ID를 넣으세요 — 비어 있으면 호출하지 않습니다(모델명을 대신 만들지 않음). 브리지의 /v1/models에서 확인합니다.`
+            : isApi
+              ? `${esc(prov ? prov.label : 'API')} 모델 ID를 넣습니다 (기본 ${esc(LLM.defaultModelFor(m))}).`
+              : '예: Claude Sonnet 4, Gemini 2.5 Pro. API로 연결하면 모델 ID가 필요합니다.'
         }</span></div>
         <datalist id="mf-model-list">${LLM.modelOptions(m).map((x) => `<option value="${esc(x.id)}">${esc(x.label)}</option>`).join('')}</datalist>
         <div class="field span-2"><label>Endpoint</label><input class="input mono" data-mf="endpoint" value="${esc(m.endpoint || '')}" placeholder="https://api.anthropic.com/v1/messages" /><span class="hint">${
@@ -3035,6 +3363,14 @@ function viewSettings() {
               </div>
               <span class="hint">단계 실행이 <strong>429(무료 한도)</strong>로 막히면 키가 있는 다른 무료 멤버(Gemini → Groq → OpenRouter → Z.ai → Cohere)로 이어서 재시도하고, 폴백 이력을 결과·활동 로그에 남깁니다. 모두 실패하면 실제 오류만 보여 줍니다.</span>
             </div>
+            <div class="field">
+              <label>Idempotency-Key (중복 실행 방지)</label>
+              <div class="chip-row">
+                <button class="chip ${state.settings.idempotencyHeader !== true ? 'is-on' : ''}" type="button" data-action="set-idem-header" data-value="off">안전한 경로만 (기본)</button>
+                <button class="chip ${state.settings.idempotencyHeader === true ? 'is-on' : ''}" type="button" data-action="set-idem-header" data-value="on">모든 직접 호출에 헤더 전송</button>
+              </div>
+              <span class="hint">실행 요청마다 고유 <span class="code">Idempotency-Key</span>를 만들고, 재시도는 <strong>같은 키</strong>를 다시 씁니다. 타임아웃·네트워크 끊김은 결과를 쓰지 않고 <strong>전송 확인 필요</strong> 보류로 남깁니다. 공개 프로바이더의 CORS 허용 목록에 없는 헤더는 preflight를 깨뜨리므로, 기본은 릴레이·로컬 브리지에만 헤더로 보냅니다(키는 모든 실행에 기록).</span>
+            </div>
           </div>
         </div>
 
@@ -3076,9 +3412,11 @@ function viewSettings() {
                   <div class="connector-box-head">
                     <strong>${esc(m.name)}</strong>
                     ${prov ? `<span class="badge badge-api">${esc(prov.short)}${prov.freeTier ? ' · 무료' : ''}</span>` : ''}
+                    ${prov && prov.localBridge ? '<span class="badge badge-ready">로컬 브리지</span>' : ''}
                     <span class="badge badge-${hasKey ? 'ok' : isApi ? 'fail' : 'skip'}">${hasKey ? '키 있음' : '키 없음'}</span>
                   </div>
                   <span class="hint mono">${esc(m.endpoint || '엔드포인트 미지정')}</span>
+                  ${prov && prov.localBridge ? `<div class="hint">로컬 브리지 — 키(${esc(prov.keyName || '인증 값')})와 모델 ID를 직접 확인해 넣습니다. HTTPS 페이지에서는 브라우저가 127.0.0.1 호출을 막을 수 있습니다(<a href="#/team">AI 팀 화면 안내</a>).</div>` : ''}
                   ${
                     isApi
                       ? `<div class="field">
@@ -3096,7 +3434,7 @@ function viewSettings() {
                   <div class="field">
                     <label for="ck-key-${esc(m.id)}">API Key</label>
                     <div class="page-actions">
-                      <input id="ck-key-${esc(m.id)}" class="input" type="password" data-input="member-key" data-member="${esc(m.id)}" placeholder="${hasKey ? '저장됨 (변경하려면 입력)' : isApi ? `${esc(prov.short)} 키 (필수)` : '키 없음 (선택)'}" autocomplete="off" style="flex:1;min-width:160px" />
+                      <input id="ck-key-${esc(m.id)}" class="input" type="password" data-input="member-key" data-member="${esc(m.id)}" placeholder="${hasKey ? '저장됨 (변경하려면 입력)' : isApi ? (prov && prov.localBridge ? `${esc(prov.keyName || '키')} 값 (필수)` : `${esc(prov.short)} 키 (필수)`) : '키 없음 (선택)'}" autocomplete="off" style="flex:1;min-width:160px" />
                       <button class="btn btn-sm" type="button" data-action="save-member-key" data-member="${esc(m.id)}">저장</button>
                       <button class="btn btn-sm btn-ghost" type="button" data-action="clear-member-key" data-member="${esc(m.id)}">삭제</button>
                       ${isApi ? `<button class="btn btn-sm" type="button" data-action="test-member" data-member="${esc(m.id)}">연결 테스트</button>` : ''}
@@ -3138,11 +3476,12 @@ function viewSettings() {
         <div class="card">
           <div class="card-head"><h2>이 앱에 대해</h2></div>
           <div class="card-body stack" style="gap:10px">
-            <p class="small">AI OFFICE v1.6 — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). Claude API 연동 포함. GitHub Pages에 그대로 올릴 수 있습니다.</p>
+            <p class="small">AI OFFICE v1.7 — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). Claude API 연동 포함. GitHub Pages에 그대로 올릴 수 있습니다.</p>
             <div class="kv">
-              <dt>파일</dt><dd class="mono small">index.html · styles.css · js/data.js · js/planner.js · js/workflow.js · js/github.js · js/claude.js · js/llm.js · js/app.js</dd>
+              <dt>파일</dt><dd class="mono small">index.html · styles.css · js/data.js · js/planner.js · js/workflow.js · js/github.js · js/claude.js · js/llm.js · js/idem.js · js/app.js</dd>
               <dt>워크플로</dt><dd>9단계 · 선택 단계 1개(모션)</dd>
               <dt>QA</dt><dd>15항목 + PASS/FAIL/WARNING + 이슈 루프</dd>
+              <dt>실행</dt><dd>API 실행 · 병렬 · 토론 · 비교(Compare) · Idempotency-Key</dd>
             </div>
             <div class="notice"><span class="n-icon">ℹ️</span><div>MANUAL 멤버는 API로 호출하지 않습니다. 이 앱은 "AI를 대신 실행"하는 대신 "AI 사이의 핸드오프를 정확히 넘기는" 도구입니다.</div></div>
           </div>
@@ -3430,6 +3769,17 @@ const actions = {
       toast('이미 API 실행이 진행 중입니다. 끝난 뒤 다시 시도하세요.', 'warn');
       return;
     }
+    // v1.7.0 — 전송 여부가 불확실한 단계는 새 키로 보내지 않는다(중복 실행 위험).
+    if (IDEM.isUncertain(step)) {
+      confirmModal({
+        title: '전송 확인 필요 (uncertain)',
+        message: `이 단계는 응답을 받지 못해 보류 중입니다(Idempotency-Key ${IDEM.idemKey(step)}). 같은 키로 다시 시도하면 Idempotency-Key를 지원하는 서버는 중복 실행하지 않습니다. 먼저 브리지·프로바이더 로그에서 요청이 있었는지 확인하는 것을 권장합니다.`,
+        confirmLabel: '같은 키로 재시도',
+        action: 'idem-retry',
+        dataset: { task: task.id, step: step.index },
+      });
+      return;
+    }
     if (step.status === STEP_STATUS.COMPLETED && step.result) {
       confirmModal({
         title: 'API 다시 실행',
@@ -3650,7 +4000,7 @@ const actions = {
       setVal('endpoint', preset.endpoint || '');
       const conn = q('connectionType');
       if (conn) {
-        conn.value = preset.connectionType === 'API' && preset.endpoint ? 'API' : 'MANUAL';
+        conn.value = preset.connectionType === 'API' ? 'API' : 'MANUAL';
         conn.dispatchEvent(new Event('change', { bubbles: true }));
       }
       document.querySelectorAll('[data-nm="roles"] input').forEach((i) => {
@@ -3664,7 +4014,7 @@ const actions = {
     if (nameEl) nameEl.focus();
     toast(
       preset
-        ? `${preset.name} 프리셋을 채웠습니다. 그대로 추가하거나 이름·지시문을 바꾸세요.`
+        ? `${preset.name} 프리셋을 채웠습니다.${preset.keyHint ? ` ${preset.keyHint}` : ' 그대로 추가하거나 이름·지시문을 바꾸세요.'}`
         : '직접 입력 — 이름만 적고 Enter를 눌러도 추가됩니다.',
     );
   },
@@ -4094,6 +4444,147 @@ const actions = {
     } catch (err) {
       toast(err.message || '반영 실패', 'err');
     }
+  },
+
+  /* ── v1.7.0 · 비교(Compare) 모드 ─────────────────────────────────── */
+  'cmp-run'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    if (!task || !step) return;
+    if (ui.cmpRun || ui.parRun || ui.apiRun) {
+      toast('다른 실행이 진행 중입니다. 끝난 뒤 다시 시도하세요.', 'warn');
+      return;
+    }
+    if (IDEM.isSending(step)) {
+      toast(`이 단계는 방금 요청을 보냈습니다 (Idempotency-Key ${IDEM.idemKey(step)}). 응답이 올 때까지 다시 보내지 않습니다.`, 'warn');
+      return;
+    }
+    const cands = LLM.parallelCandidates({ team: state.team, hasKey: LLM.getMemberKey });
+    const sel = compareSelection(task, step, cands).filter((id) => cands.some((c) => c.member.id === id && c.hasKey));
+    const problem = W.compareSelectionProblem(sel.length);
+    if (problem) {
+      toast(problem, 'warn');
+      return;
+    }
+    const members = sel.map((id) => memberById(state, id)).filter(Boolean);
+    runCompareStep(task, step, members);
+  },
+  'cmp-apply'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    const entry = step && step.compare && (step.compare.entries || []).find((e) => e.memberId === node.dataset.member);
+    if (!task || !step || !entry) return;
+    if (entry.status !== 'OK' || !String(entry.text || '').trim()) {
+      toast('채택할 수 있는 답변이 없습니다. 실제 오류를 확인하세요.', 'warn');
+      return;
+    }
+    try {
+      const out = W.applyCompareResult(task, step, entry.text, state, {
+        comment: `비교(Compare) 모드 — ${entry.name} 답변 채택`,
+        providerLabel: entry.providerLabel,
+        model: entry.model,
+        memberId: entry.memberId,
+        memberName: entry.name,
+        idempotencyKey: entry.idempotencyKey || '',
+      });
+      save();
+      render();
+      toast(
+        out.applied === 'RESULT'
+          ? `${entry.name} 답변을 ${step.index}단계 결과로 저장했습니다${out.next ? ` → ${out.next.index}단계 ${out.next.name} 준비됨` : ''}.`
+          : `${entry.name} 답변으로 ${step.index}단계 결과를 갱신했습니다 (다음 단계 순서 유지).`,
+      );
+    } catch (err) {
+      toast(err.message || '채택 실패', 'err');
+    }
+  },
+  async 'cmp-copy'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    const entry = step && step.compare && (step.compare.entries || []).find((e) => e.memberId === node.dataset.member);
+    if (!entry) return;
+    const ok = await copyText(String(entry.text || ''));
+    toast(ok ? `${entry.name} 답변을 복사했습니다.` : '클립보드에 복사하지 못했습니다.', ok ? 'ok' : 'err');
+  },
+
+  /* ── v1.7.0 · Idempotency-Key / 전송 확인 필요(uncertain) ─────────── */
+  async 'idem-retry'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    if (!task || !step) return;
+    if (ui.apiRun) {
+      toast('이미 API 실행이 진행 중입니다.', 'warn');
+      return;
+    }
+    if (IDEM.isSending(step)) {
+      toast('아직 전송 중입니다. 응답이 올 때까지 기다리세요.', 'warn');
+      return;
+    }
+    const member = memberById(state, step.role);
+    if (!member || !LLM.isApiMember(member)) {
+      toast('이 단계의 담당 AI가 API 멤버가 아닙니다. 담당 AI를 API 멤버로 바꾸거나 [결과 붙여넣기]를 쓰세요.', 'warn');
+      return;
+    }
+    await runApiStep(task, step, member, { retry: true });
+  },
+  'idem-paste'(node) {
+    actions['open-paste']({ dataset: { task: node.dataset.task, step: node.dataset.step } });
+  },
+  'idem-absent'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    if (!task || !step || !step.idem) return;
+    IDEM.markAbsent(step, '사용자 확인 — 요청이 나가지 않음');
+    step.apiError = null;
+    W.activityPush(state, {
+      type: 'IDEM_ABSENT',
+      level: 'info',
+      actor: step.role,
+      taskId: task.id,
+      message: `${step.index}단계 ${step.name} — Idempotency-Key ${IDEM.idemKey(step)} 전송 안 됨을 사용자가 확인해 보류를 해제했습니다.`,
+    });
+    save();
+    render();
+    toast('보류를 해제했습니다. 같은 키로 다시 실행할 수 있습니다.', 'ok');
+  },
+  'idem-mark-uncertain'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    if (!task || !step || !step.idem) return;
+    IDEM.markUncertain(step, {
+      code: 'INTERRUPTED',
+      message: '페이지를 새로고침하거나 탭을 닫아 응답을 받지 못했습니다. 요청이 도착했는지 서버 로그로 확인하세요.',
+    });
+    save();
+    render();
+    toast('전송 확인 필요 상태로 표시했습니다. 자동으로 다시 보내지 않습니다.', 'warn');
+  },
+  'set-idem-header'(node) {
+    state.settings.idempotencyHeader = node.dataset.value === 'on';
+    save();
+    render();
+    toast(
+      state.settings.idempotencyHeader
+        ? 'Idempotency-Key 헤더를 모든 직접 호출에도 보냅니다 — 프로바이더가 이 헤더를 CORS 허용 목록에 두지 않으면 호출이 막힐 수 있습니다.'
+        : 'Idempotency-Key는 안전한 경로(로컬 브리지·릴레이)에만 헤더로 보냅니다.',
+      state.settings.idempotencyHeader ? 'warn' : 'ok',
+    );
+  },
+  'add-local-bridge'(node) {
+    const kind = node.dataset.bridge || '';
+    if (kind === 'custom') {
+      const el = document.getElementById('lb-endpoint');
+      const endpoint = el ? el.value.trim() : '';
+      if (!isLoopbackEndpoint(endpoint)) {
+        toast('127.0.0.1 · localhost 주소를 넣어 주세요. 예: http://127.0.0.1:1234/v1/chat/completions', 'warn');
+        return;
+      }
+      addLocalBridgeMember({ endpoint });
+      return;
+    }
+    const bridge = localBridgeById(kind);
+    if (!bridge) return;
+    addLocalBridgeMember({ bridge });
   },
 
   /* ── v1.5.0 · 단계별 피드백 재실행 ───────────────────────────────── */
@@ -4801,7 +5292,7 @@ async function openDoc(projectId, path) {
 /* ── v1.5.0 · 병렬 / 토론 실행 · 단계 재실행 ─────────────────────────────── */
 
 /** One real API call for a parallel/debate participant — errors stay with that member. */
-async function callMemberOnce(member, prompt, maxTokens) {
+async function callMemberOnce(member, prompt, maxTokens, idempotencyKey = '') {
   const p = LLM.providerOf(member);
   const key = LLM.getMemberKey(member.id);
   const base = {
@@ -4832,6 +5323,8 @@ async function callMemberOnce(member, prompt, maxTokens) {
       prompt,
       system: member.instructions || '',
       maxTokens,
+      idempotencyKey,
+      forceIdempotencyHeader: state.settings.idempotencyHeader === true,
     });
     member.apiStatus = API_STATUS.CONNECTED;
     return {
@@ -4865,6 +5358,10 @@ async function callMemberOnce(member, prompt, maxTokens) {
  */
 async function runParallelStep(task, step, members, mode) {
   const prompt = W.buildTaskCard(task, step, state);
+  // v1.7.0 — 같은 실행의 호출마다 Idempotency-Key를 붙인다(실행 1개 = runKey 1개).
+  const runKey = IDEM.newRunKey(mode === 'DEBATE' ? 'debate' : 'parallel');
+  let runSeq = 0;
+  const nextKey = () => `${runKey}:${(runSeq += 1)}`;
   const total = mode === 'DEBATE' ? members.length * 2 + 1 : members.length;
   ui.parRun = { taskId: task.id, stepIndex: step.index, mode, phase: '라운드 1 · 1차 병렬 답변', done: 0, total };
   step.parallel = {
@@ -4888,7 +5385,7 @@ async function runParallelStep(task, step, members, mode) {
   render();
 
   try {
-    const answers = await Promise.all(members.map((m) => callMemberOnce(m, prompt, PAR_TOKENS.answer)));
+    const answers = await Promise.all(members.map((m) => callMemberOnce(m, prompt, PAR_TOKENS.answer, nextKey())));
     step.parallel.results = answers;
     step.parallel.rounds = [{ round: 1, kind: 'ANSWER', at: nowIso(), entries: answers }];
     const ok = answers.filter((a) => a.status === 'OK' && String(a.text || '').trim());
@@ -4907,7 +5404,12 @@ async function runParallelStep(task, step, members, mode) {
         const critiques = await Promise.all(
           ok.map((a) => {
             const m = memberById(state, a.memberId);
-            return callMemberOnce(m, W.buildParallelCritiqueCard(task, step, state, { member: m, answers: ok }), PAR_TOKENS.critique);
+            return callMemberOnce(
+              m,
+              W.buildParallelCritiqueCard(task, step, state, { member: m, answers: ok }),
+              PAR_TOKENS.critique,
+              nextKey(),
+            );
           }),
         );
         step.parallel.rounds.push({ round: 2, kind: 'CRITIQUE', at: nowIso(), entries: critiques });
@@ -4920,6 +5422,7 @@ async function runParallelStep(task, step, members, mode) {
           speaker,
           W.buildParallelConsensusCard(task, step, state, { answers: ok, critiques }),
           PAR_TOKENS.consensus,
+          nextKey(),
         );
         step.parallel.rounds.push({ round: 3, kind: 'CONSENSUS', at: nowIso(), entries: [cons] });
         if (cons.status === 'OK' && String(cons.text || '').trim()) step.parallel.consensus = cons;
@@ -5002,6 +5505,138 @@ function runDemoParallel(task, step, members, mode) {
 }
 
 /**
+ * 비교(Compare) 모드용 단일 호출 — 실패하면 그대로 throw해 Promise.allSettled가
+ * 멤버별 결과로 나누어 담게 한다(하나가 실패해도 다른 응답은 살아남는다).
+ */
+async function callMemberRaw(member, prompt, maxTokens, idempotencyKey) {
+  const p = LLM.providerOf(member);
+  const key = LLM.getMemberKey(member.id);
+  if (!p || !key) {
+    const err = new Error(
+      `${p ? p.label : 'API'} 키가 없어 호출하지 않았습니다. ${p && p.keyName ? `${p.keyName} 값을 설정에서 넣으세요.` : '설정에서 키를 넣으세요.'}`,
+    );
+    err.code = 'NO_KEY';
+    err.providerLabel = p ? p.label : 'API';
+    throw err;
+  }
+  const out = await LLM.callLLM({
+    provider: p,
+    endpoint: member.endpoint,
+    apiKey: key,
+    model: LLM.resolveModel(member),
+    prompt,
+    system: member.instructions || '',
+    maxTokens,
+    idempotencyKey,
+    forceIdempotencyHeader: state.settings.idempotencyHeader === true,
+  });
+  member.apiStatus = API_STATUS.CONNECTED;
+  return { out, provider: p };
+}
+
+/**
+ * 비교(Compare) 실행 — 선택한 2~4명에게 같은 작업 카드를 동시에 보낸다.
+ * Promise.allSettled라서 한 명이 500·타임아웃으로 실패해도 다른 응답은 그대로 남고,
+ * 실패한 자리에는 그 실제 오류만 들어간다. 채택은 사용자가 누를 때만 일어난다.
+ */
+async function runCompareStep(task, step, members) {
+  const card = W.buildTaskCard(task, step, state);
+  const runKey = IDEM.newRunKey('compare');
+  ui.cmpRun = { taskId: task.id, stepIndex: step.index, total: members.length, done: 0, runKey };
+  step.compare = {
+    mode: 'COMPARE',
+    at: nowIso(),
+    memberIds: members.map((m) => m.id),
+    entries: [],
+    applied: null,
+    partial: false,
+    runKey,
+  };
+  W.activityPush(state, {
+    type: 'COMPARE_STARTED',
+    level: 'info',
+    actor: 'system',
+    taskId: task.id,
+    message: `${step.index}단계 ${step.name} — 비교 모드 시작 (${members.map((m) => m.name).join(', ')}) · Idempotency-Key ${runKey}`,
+  });
+  save();
+  render();
+
+  let settled = [];
+  try {
+    settled = await Promise.allSettled(
+      members.map((m, i) => callMemberRaw(m, card, PAR_TOKENS.answer, `${runKey}:${i + 1}`)),
+    );
+  } catch (err) {
+    settled = members.map(() => ({ status: 'rejected', reason: err }));
+  }
+
+  const entries = settled.map((res, i) => {
+    const member = members[i];
+    const p = LLM.providerOf(member);
+    const base = {
+      memberId: member.id,
+      name: member.name,
+      providerId: p ? p.id : '',
+      providerLabel: p ? p.label : 'API',
+      model: LLM.resolveModel(member) || '',
+      idempotencyKey: `${runKey}:${i + 1}`,
+    };
+    if (res.status === 'fulfilled') {
+      const out = res.value.out;
+      return {
+        ...base,
+        status: 'OK',
+        code: 'OK',
+        httpStatus: 200,
+        latencyMs: out.latencyMs || 0,
+        chars: String(out.text || '').length,
+        outputTokens: (out.usage && out.usage.outputTokens) || 0,
+        idempotencyHeaderSent: Boolean(out.idempotency && out.idempotency.headerSent),
+        text: clipText(out.text, PAR_TEXT_CAP),
+        message: '',
+      };
+    }
+    const err = res.reason || {};
+    const uncertain = IDEM.isUncertainCode(err.code);
+    if (err.code !== 'NO_KEY') member.apiStatus = API_STATUS.ERROR;
+    return {
+      ...base,
+      status: uncertain ? 'UNCERTAIN' : 'ERROR',
+      code: err.code || 'ERROR',
+      httpStatus: err.status || null,
+      latencyMs: 0,
+      chars: 0,
+      text: '',
+      uncertain,
+      message: LLM.redactKey(err.message || '알 수 없는 오류', LLM.getMemberKey(member.id)),
+    };
+  });
+
+  step.compare.entries = entries;
+  step.compare.partial = entries.some((e) => e.uncertain);
+  const okCount = entries.filter((e) => e.status === 'OK').length;
+  ui.cmpRun = null;
+  W.activityPush(state, {
+    type: 'COMPARE_DONE',
+    level: okCount ? 'success' : 'error',
+    actor: 'system',
+    taskId: task.id,
+    message: `${step.index}단계 ${step.name} — 비교 모드 응답 ${okCount}/${entries.length}${
+      entries.length - okCount ? ` · 실제 오류/불확실 ${entries.length - okCount}` : ''
+    } · Idempotency-Key ${runKey}`,
+  });
+  save();
+  render();
+  toast(
+    okCount
+      ? `비교 실행 — ${okCount}/${entries.length}명 응답. 마음에 드는 답변을 [이 답변 채택]으로 넣으세요.`
+      : '응답을 받은 멤버가 없습니다. 각 칸의 실제 오류를 확인하세요.',
+    okCount ? 'ok' : 'err',
+  );
+}
+
+/**
  * 단계별 피드백 재실행.
  * 지시 + 직전 결과를 넣은 카드를 다시 만들고, API 키가 있으면 바로 호출,
  * 없으면 복사·붙여넣기 창을 열어 결과를 회수한다. 다음 단계 순서는 그대로 둔다.
@@ -5012,6 +5647,7 @@ async function runRevision(task, step, comment) {
   const card = W.buildTaskCard(task, step, state, { revision: { comment, attempt, previousResult: step.result || '' } });
   ui.rev = { taskId: task.id, stepIndex: step.index, comment };
   const canApi = Boolean(member && LLM.isApiMember(member) && LLM.getMemberKey(member.id));
+  const revKey = IDEM.newRunKey('revision');
 
   if (canApi) {
     const prov = LLM.providerOf(member);
@@ -5023,7 +5659,7 @@ async function runRevision(task, step, comment) {
     let entry = null;
     try {
       for (const cand of queue) {
-        entry = await callMemberOnce(cand, card, PAR_TOKENS.answer);
+        entry = await callMemberOnce(cand, card, PAR_TOKENS.answer, `${revKey}:${cand.id}:${attempts.length + 1}`);
         attempts.push(entry);
         if (entry.status === 'OK') break;
         const rateLimited = entry.httpStatus === 429 || entry.code === 'RATE_LIMIT';
@@ -5093,21 +5729,38 @@ async function runRevision(task, step, comment) {
  * Failure → the provider's real error message is kept on the step, no result is
  *           written, and the step stays WORKING so [▶ API 실행] is the retry.
  */
-async function runApiStep(task, step, member) {
+async function runApiStep(task, step, member, opts = {}) {
   const prov = LLM.providerOf(member);
   const key = LLM.getMemberKey(member.id);
   const keyPlace = prov ? prov.keysUrl : 'https://console.anthropic.com/settings/keys';
+  // v1.7.0 — 전송 중 중복 클릭 차단: 같은 단계가 아직 SENDING이면 다시 보내지 않는다.
+  if (IDEM.isSending(step)) {
+    toast(
+      `이미 같은 요청을 보냈습니다 (Idempotency-Key ${IDEM.idemKey(step)}). 응답이 올 때까지 다시 보내지 않습니다.`,
+      'warn',
+    );
+    return null;
+  }
   if (!key) {
-    toast(`${member.name} API 키가 없습니다 — 설정에서 키를 넣어 주세요.`, 'warn');
+    const keyGuide = prov && prov.keyName ? `${prov.keyName} 파일의 값을 붙여넣으세요.` : 'API 키를 붙여넣으세요.';
+    toast(`${member.name} API 키가 없습니다 — 설정에서 ${keyGuide}`, 'warn');
     openModal({
       title: `${prov ? prov.label : 'API'} 키가 필요합니다`,
       body: `<div class="notice warn"><span class="n-icon">🔑</span><div>이 단계의 담당 AI <strong>${esc(member.name)}</strong>은(는) ${esc(prov ? prov.label : 'API')}로 실행됩니다. 키가 없으면 실제 호출을 할 수 없고, 가짜 결과도 만들지 않습니다.</div></div>
         <ol class="step-list" style="padding-left:16px;list-style:decimal;display:grid;gap:6px">
-          <li><a href="${esc(keyPlace)}" target="_blank" rel="noopener noreferrer">${esc(keyPlace)}</a>에서 API 키를 만듭니다.${prov && prov.freeTier ? ' (무료 티어 발급 가능)' : ''}</li>
+          ${
+            prov && prov.localBridge
+              ? `<li>브리지가 요구하는 키(${esc(prov.keyName || '인증 값')})를 브리지 폴더·설정에서 확인합니다. Authorization: Bearer 헤더로 보냅니다.</li>`
+              : `<li><a href="${esc(keyPlace)}" target="_blank" rel="noopener noreferrer">${esc(keyPlace)}</a>에서 API 키를 만듭니다.${prov && prov.freeTier ? ' (무료 티어 발급 가능)' : ''}</li>`
+          }
           <li><a href="#/settings">설정 → 멤버 API 키</a>에서 <strong>${esc(member.name)}</strong> 칸에 키를 넣고 [저장]을 누릅니다.</li>
-          <li>[연결 테스트]로 “Reply with OK” 응답을 확인한 뒤 작업으로 돌아옵니다.</li>
+          ${
+            prov && prov.localBridge
+              ? `<li>모델 ID도 함께 넣습니다 — 브리지의 <span class="mono">/v1/models</span> 응답이나 브리지 설정에서 확인한 값이어야 합니다.</li>`
+              : `<li>[연결 테스트]로 “Reply with OK” 응답을 확인한 뒤 작업으로 돌아옵니다.</li>`
+          }
         </ol>
-        <p class="hint">모델: <span class="code">${esc(LLM.resolveModel(member))}</span> · 엔드포인트: <span class="code">${esc(member.endpoint)}</span></p>
+        <p class="hint">모델: <span class="code">${esc(LLM.resolveModel(member) || '미지정')}</span> · 엔드포인트: <span class="code">${esc(member.endpoint)}</span></p>
         <p class="hint">키는 sessionStorage에만 보관되어 탭을 닫으면 사라지고, localStorage·백업 JSON에는 들어가지 않습니다.</p>`,
       footer: `<button class="btn" type="button" data-action="close-modal">닫기</button>
         <button class="btn btn-primary" type="button" data-action="go-settings">설정 열기</button>`,
@@ -5118,7 +5771,37 @@ async function runApiStep(task, step, member) {
   const model = LLM.resolveModel(member);
   const card = W.buildTaskCard(task, step, state);
   W.startApiStep(task, step, state, card, { model });
-  ui.apiRun = { taskId: task.id, stepIndex: step.index, startedAt: Date.now(), model, provider: prov ? prov.id : '' };
+  // Idempotency-Key — 재시도는 같은 키, 새 실행은 새 키. 헤더로 보낼 수 있는 경로인지도
+  // 시작 시점에 정해 step.idem에 남긴다(결과를 받은 뒤 화면에서 그대로 보여 준다).
+  const forceIdemHeader = state.settings.idempotencyHeader === true;
+  const idemHeaderSent = LLM.idempotencyHeaderAllowed(prov, member.endpoint) || forceIdemHeader;
+  const idem = opts.retry
+    ? IDEM.retryRun(step, {
+        memberId: member.id,
+        memberName: member.name,
+        providerId: prov ? prov.id : '',
+        providerLabel: prov ? prov.label : 'API',
+        model,
+        headerSent: idemHeaderSent,
+        scope: 'step',
+      })
+    : IDEM.beginRun(step, {
+        memberId: member.id,
+        memberName: member.name,
+        providerId: prov ? prov.id : '',
+        providerLabel: prov ? prov.label : 'API',
+        model,
+        headerSent: idemHeaderSent,
+        scope: 'step',
+      });
+  ui.apiRun = {
+    taskId: task.id,
+    stepIndex: step.index,
+    startedAt: Date.now(),
+    model,
+    provider: prov ? prov.id : '',
+    idempotencyKey: idem.key,
+  };
   save();
   render();
 
@@ -5149,6 +5832,8 @@ async function runApiStep(task, step, member) {
           prompt: card,
           system: current.instructions || '',
           maxTokens: LLM.MAX_TOKENS,
+          idempotencyKey: idem.key,
+          forceIdempotencyHeader: forceIdemHeader,
         });
         out.memberId = current.id;
         out.memberName = current.name;
@@ -5213,13 +5898,19 @@ async function runApiStep(task, step, member) {
     };
     current.apiStatus = API_STATUS.CONNECTED;
     ui.apiRun = null;
+    IDEM.finishRun(step, IDEM.IDEM_STATE.DONE, {
+      headerSent: Boolean(out.idempotency && out.idempotency.headerSent) || idemHeaderSent,
+      status: 200,
+      model: out.model,
+      providerLabel: out.providerLabel,
+    });
     const next = W.applyResult(task, step, out.text, state);
     W.activityPush(state, {
       type: 'API_DONE',
       level: 'success',
       actor: current.id,
       taskId: task.id,
-      message: `${step.index}단계 ${step.name} — ${out.providerLabel} 응답 ${out.text.length.toLocaleString()}자 저장 (${out.model}, ${(out.latencyMs / 1000).toFixed(1)}s)${attempts.length ? ` · 429 폴백 ${attempts.length}회` : ''}.`,
+      message: `${step.index}단계 ${step.name} — ${out.providerLabel} 응답 ${out.text.length.toLocaleString()}자 저장 (${out.model}, ${(out.latencyMs / 1000).toFixed(1)}s)${attempts.length ? ` · 429 폴백 ${attempts.length}회` : ''} · Idempotency-Key ${idem.key}.`,
     });
     save();
     render();
@@ -5233,6 +5924,10 @@ async function runApiStep(task, step, member) {
     const message = (err && err.message) || '알 수 없는 오류';
     ui.apiRun = null;
     current.apiStatus = API_STATUS.ERROR;
+    const code = (err && err.code) || 'ERROR';
+    // 타임아웃·네트워크 끊김은 “실패”가 아니라 “전송 확인 필요”다. 결과를 쓰지 않고
+    // 보류해 두고, 사용자가 확인한 뒤 같은 키로 재시도하게 한다.
+    const uncertain = IDEM.isUncertainCode(code);
     const combined =
       attempts.length > 1
         ? `${attempts.length}개 API가 모두 실패했습니다(429 폴백 포함). ${attempts
@@ -5240,7 +5935,7 @@ async function runApiStep(task, step, member) {
             .join(' | ')}`
         : message;
     W.failApiStep(task, step, state, combined, {
-      code: (err && err.code) || 'ERROR',
+      code,
       status: (err && err.status) || null,
       model: LLM.resolveModel(current),
       providerLabel: LLM.providerLabel(current),
@@ -5248,6 +5943,29 @@ async function runApiStep(task, step, member) {
     if (attempts.length > 1) {
       step.apiError.attempts = attempts;
     }
+    if (uncertain) {
+      IDEM.markUncertain(step, {
+        code,
+        status: (err && err.status) || null,
+        message: combined,
+        headerSent: idemHeaderSent,
+      });
+      W.activityPush(state, {
+        type: 'IDEM_UNCERTAIN',
+        level: 'warn',
+        actor: current.id,
+        taskId: task.id,
+        message: `${step.index}단계 ${step.name} — 응답 없음(${code})으로 결과를 쓰지 않고 보류했습니다. Idempotency-Key ${idem.key} · 자동 재전송 안 함.`,
+      });
+      save();
+      render();
+      toast(
+        `응답을 받지 못했습니다 (${code}) — 전송 확인 필요로 보류했습니다. 중복 실행을 막으려고 자동으로 다시 보내지 않았습니다. Idempotency-Key ${idem.key}`,
+        'warn',
+      );
+      return null;
+    }
+    IDEM.finishRun(step, IDEM.IDEM_STATE.FAILED, { code, status: (err && err.status) || null, headerSent: idemHeaderSent });
     save();
     render();
     toast(`${LLM.providerLabel(current)} 오류: ${message}`, 'err');
@@ -5705,6 +6423,23 @@ document.addEventListener('change', (ev) => {
     render();
     return;
   }
+  if (t.dataset.cmpMember) {
+    const task = taskById(state, t.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(t.dataset.step));
+    if (!task || !step) return;
+    const cands = LLM.parallelCandidates({ team: state.team, hasKey: LLM.getMemberKey });
+    const cur = compareSelection(task, step, cands).slice();
+    const id = t.dataset.member;
+    const next = t.checked ? [...new Set([...cur, id])] : cur.filter((x) => x !== id);
+    if (next.length > W.COMPARE_LIMITS.max) {
+      t.checked = false;
+      toast(`비교 모드는 한 번에 ${W.COMPARE_LIMITS.max}명까지입니다.`, 'warn');
+      return;
+    }
+    ui.cmpSel[cmpSelKey(task, step)] = next;
+    render();
+    return;
+  }
   if (t.dataset.parMember) {
     const task = taskById(state, t.dataset.task);
     const step = task && task.steps.find((s) => s.index === Number(t.dataset.step));
@@ -5843,11 +6578,14 @@ if (!window.__AIOFFICE_BOOTED__) {
     apiRunning: () => (ui.apiRun ? { ...ui.apiRun } : null),
     workflowState: () => (ui.wf ? { ...ui.wf } : null),
     parallelRun: () => (ui.parRun ? { ...ui.parRun } : null),
+    compareRun: () => (ui.cmpRun ? { ...ui.cmpRun } : null),
+    idem: IDEM,
+    localBridges: LOCAL_BRIDGES,
     revisionDraft: () => (ui.rev ? { ...ui.rev } : null),
     lastNotion: () => ui.lastNotion,
     bundleState: () => ({ out: ui.bundleOut, result: ui.bundleResult ? { ...ui.bundleResult } : null }),
     keyshare: KEYS,
     relay: RELAY,
-    version: '1.6.1',
+    version: '1.7.0',
   };
 }

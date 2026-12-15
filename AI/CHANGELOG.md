@@ -12,6 +12,40 @@
 
 ---
 
+---
+
+## 2026-12-16 (v1.7.0 — 로컬 AI 브리지 프리셋 · 비교(Compare) 모드 · Idempotency-Key, 까비)
+- **날짜**: 2026-12-16
+- **작업 내용**:
+  - **① 로컬 브리지 프리셋** — `#/team`에 `로컬 AI 브리지` 카드를 추가했다. `Picklimation`(`http://127.0.0.1:8085/v1/chat/completions`),
+    `Modutomation`(`http://127.0.0.1:8790/v1/chat/completions`), 그리고 입력한 주소로 만드는 `커스텀 OpenAI 호환 로컬 엔드포인트`를
+    한 번에 멤버로 추가한다. 키는 브리지가 요구하는 `owner.key` 값을 설정 → 멤버 API 키에 넣고(`Authorization: Bearer`),
+    **모델 ID는 이 앱이 알지 못하므로 비워 두고** 설정에서 넣게 했다. 비어 있으면 `callLLM`이 `NO_MODEL`로 거절하며 추측한 모델명을 보내지 않는다.
+    같은 주소 중복 추가와 `127.0.0.1`·`localhost` 밖 주소는 거절한다.
+  - **HTTPS 페이지 제약을 숨기지 않음** — `LLM.localBridgeRisk()`가 현재 페이지 프로토콜을 읽어, HTTPS(배포 주소)면
+    혼합 콘텐츠·Private Network Access로 `http://127.0.0.1` 호출이 막힐 수 있음을 경고하고 ① 이 앱을 로컬 실행(`python3 -m http.server 8080`)
+    ② HTTPS 터널(Cloudflare Tunnel·ngrok) ③ 브리지 측 CORS·PNA 응답 헤더 설정 세 가지를 안내한다. 우회 코드는 넣지 않았고, 막히면 실제 네트워크 오류로 표시된다.
+  - **② 비교(Compare) 모드** — 작업 상세에 `#compare-panel`을 추가했다. 키가 있는 API 멤버 **2~4명**을 골라 같은 작업 카드를
+    `Promise.allSettled`로 동시에 보내고, 응답을 지연·길이(자)·토큰·HTTP 상태와 함께 나란히 놓는다. 한 멤버가 500·타임아웃으로 실패해도
+    다른 응답은 그대로 남고 실패 칸에는 그 실제 오류만 들어간다. `[이 답변 채택]`은 `applyCompareResult()`로 단계 결과에 반영하고
+    `step.compare.applied`(멤버·시각·Idempotency-Key)를 남긴다. 5번째 선택은 막고, 1명이면 실행 버튼을 잠근다.
+  - **③ Idempotency-Key + uncertain(전송 확인 필요)** — `js/idem.js`(신규)가 실행마다 `aioffice-<scope>-<uuid>` 키를 만들고
+    `step.idem`에 `SENDING → DONE | UNCERTAIN | FAILED | ABSENT`로 기록한다. 전송 중에는 버튼이 잠기고 상태 검사로 한 번 더 막으며,
+    타임아웃·네트워크 끊김(`TIMEOUT`·`NETWORK`·`RELAY_NETWORK`)은 실패가 아니라 **보류**로 남겨 결과를 쓰지 않고 자동 재전송도 하지 않는다.
+    화면에는 확인 순서 4단계와 `[같은 키로 재시도]`·`[결과 붙여넣기]`·`[전송 안 됨으로 표시]`를 두고, 재시도는 **같은 키**를 다시 쓴다(2회차 기록).
+    새로고침으로 끊긴 `SENDING`은 90초 뒤 stale로 읽어 `[전송 확인 필요로 표시]`를 제공한다. 헤더는 CORS 허용 목록을 깨뜨리지 않도록
+    **릴레이·로컬 브리지에만** 보내고(설정에서 직접 호출까지 확장 가능), 키는 모든 실행(API 실행·재시도·병렬·토론·비교·재실행)에 기록한다.
+  - 설정에 `Idempotency-Key` 동작 칩(안전한 경로만 / 모든 직접 호출)과 로컬 브리지 키·모델 안내를 추가하고, 버전 표기 `v1.6 → v1.7`을 갱신했다.
+- **변경 파일**: `js/idem.js`(신규) · `js/llm.js` · `js/claude.js` · `js/workflow.js` · `js/data.js` · `js/app.js` · `styles.css` ·
+  `index.html` · `tests/verify.py` · `README.md` · `AI/TECHNICAL.md` · `AI/CHANGELOG.md` · `AI/CURRENT_TASK.md`
+- **변경 이유**: 사용자 승인(v1.7.0 개선 3가지) — ⑴ 다른 Pickle 비서의 로컬 브리지를 AI OFFICE 멤버로 붙이기(Picklimation·Modutomation),
+  ⑵ 여러 AI 답변을 나란히 비교해 바로 채택, ⑶ 전송 중복·불확실 전송을 다루는 안전장치
+- **테스트 결과**: `python3 -u tests/verify.py` **ALL PASS (220/220)** — v1.7.0 검사 15개 추가(로컬 브리지 카드·프리셋·중복/외부 주소 거절·NO_MODEL·
+  Bearer owner.key·Idempotency-Key 헤더·전송 중 중복 클릭 차단·uncertain·같은 키 재시도·비교 3명 동시 질의/500 격리·지표 요약·채택·2~4명 제한·390 넘침 2개).
+  스크린샷 `work/ai-office-shots/ai-office-v170-*.png`
+- **주의사항**: 새 저장 키 없음(`ai_office_state_v1` 스키마 그대로, `step.idem`·`step.compare`는 선택 필드). API 키·토큰은 여전히 sessionStorage에만 있고
+  `localStorage`·백업 JSON에 없다(검사 통과). 로컬 브리지의 모델 ID는 사용자가 확인해 넣어야 하며, 배포 HTTPS 페이지에서는 브라우저가 loopback 호출을 막을 수 있다.
+
 ## 2026-12-15 (v1.6.1 — 누진마크 수집·검증 공동 작업 세팅, 까비)
 - **날짜**: 2026-12-15
 - **작업 내용**:

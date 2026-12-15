@@ -34,14 +34,14 @@ import {
   normalizeInitials,
   uniqueMemberId,
   nowIso,
-} from './data.js?v=1.6.0';
-import { planTask, PLAN_SAMPLES } from './planner.js?v=1.6.0';
-import * as W from './workflow.js?v=1.6.0';
-import * as GH from './github.js?v=1.6.0';
-import * as LLM from './llm.js?v=1.6.0';
-import * as D from './diff.js?v=1.6.0';
-import * as KEYS from './keyshare.js?v=1.6.0';
-import * as RELAY from './relay.js?v=1.6.0';
+} from './data.js?v=1.6.1';
+import { planTask, PLAN_SAMPLES } from './planner.js?v=1.6.1';
+import * as W from './workflow.js?v=1.6.1';
+import * as GH from './github.js?v=1.6.1';
+import * as LLM from './llm.js?v=1.6.1';
+import * as D from './diff.js?v=1.6.1';
+import * as KEYS from './keyshare.js?v=1.6.1';
+import * as RELAY from './relay.js?v=1.6.1';
 
 /* ── State ───────────────────────────────────────────────────────────────── */
 
@@ -5848,6 +5848,6 @@ if (!window.__AIOFFICE_BOOTED__) {
     bundleState: () => ({ out: ui.bundleOut, result: ui.bundleResult ? { ...ui.bundleResult } : null }),
     keyshare: KEYS,
     relay: RELAY,
-    version: '1.6.0',
+    version: '1.6.1',
   };
 }

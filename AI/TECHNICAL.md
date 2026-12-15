@@ -9,7 +9,7 @@
 - HTML5 + CSS3 + **Vanilla JS ES modules**. 번들러·npm·서버 코드 없음. `file://`로는 동작하지 않는다(정적 서버 필요).
 - 실행: `python3 -m http.server 8080` → `http://localhost:8080`
 - 배포: GitHub Pages(`main` 루트) → `https://narcionv-dev.github.io/ai-office/`
-- 캐시: `index.html`의 `styles.css?v=`·`js/app.js?v=`와 `js/*.js`의 import `?v=`를 같은 값으로 유지한다(현재 `1.6.0`).
+- 캐시: `index.html`의 `styles.css?v=`·`js/app.js?v=`와 `js/*.js`의 import `?v=`를 같은 값으로 유지한다(현재 `1.6.1`).
 
 ## 2. 파일 구조
 
@@ -42,7 +42,7 @@ ai-office/
 | `ai_office_relay_url` · `ai_office_relay_pass` | sessionStorage | Cloudflare Workers 릴레이 주소·팀 패스코드(둘 다 있어야 릴레이 사용) |
 | `docs` | 상태 안 | 프로젝트별 `AI/*.md` 캐시(`content·sha·fetchedAt`) |
 
-- `loadState()` → `migrate()`: 기본 상태와 병합하고, 시드 팀·프로젝트가 없으면 채우며, 프로젝트별로 **빠진 시드 프로젝트와 빠진 `docPaths`만** 보충한다(사용자가 고친 메모·작업·문서 내용은 유지).
+- `loadState()` → `migrate()`: 기본 상태와 병합하고, 시드 팀·프로젝트가 없으면 채우며, 프로젝트별로 **빠진 시드 프로젝트와 빠진 `docPaths`만**, 작업은 **`id`가 없는 시드 작업만** 보충한다(사용자가 고친 메모·작업·단계 결과·문서 내용은 유지).
 - 저장 실패(용량 초과)는 `false`를 돌려주고 토스트로 알린다.
 - 백업 JSON에는 상태만 들어가고 키는 들어가지 않는다.
 
@@ -54,7 +54,7 @@ ai-office/
   docPaths: ['AI/MASTER.md', ...], seed: true }
 ```
 
-시드 6개: `kkabi-office`(까비오피스) · `comic-viewer-android`(만화뷰어) · `k-meme-android`(밈 키보드) · `poke-watchface`(갤럭시 워치페이스) · `ai-office`(AI OFFICE) · `narcion-spec/option-pro`(단초점 렌즈 가이드, `docPaths: []` — 까바 측 관리 저장소).
+시드 6개: `kkabi-office`(까비오피스, `docPaths` 7종 — `AI/MARK_COLLECTION.md` 포함) · `comic-viewer-android`(만화뷰어) · `k-meme-android`(밈 키보드) · `poke-watchface`(갤럭시 워치페이스) · `ai-office`(AI OFFICE) · `narcion-spec/option-pro`(단초점 렌즈 가이드, `docPaths: []` — 까바 측 관리 저장소).
 
 ### 작업
 

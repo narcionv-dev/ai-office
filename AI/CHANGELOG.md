@@ -12,6 +12,32 @@
 
 ---
 
+## 2026-12-15 (v1.6.1 — 누진마크 수집·검증 공동 작업 세팅, 까비)
+- **날짜**: 2026-12-15
+- **작업 내용**:
+  - **새 시드 작업 `TASK-20261215-002` 「누진마크 수집·검증 및 공식 카탈로그 대조 (공동 협업)」** — `projectId: 'kkabi-office'`,
+    `status: RUNNING` · `priority: HIGH` · `type: FEATURE`. 요구사항: 국내외 다빈도 브랜드(케미·한미·대명·에실로·자이스·호야·니콘·토카이·세이코 +
+    Clic-Optic·Grez Optic) 공식 식별표 수집 · 6열+MFH+출처 스키마 정규화 · `/mark/` `공식 확인` 배지 승격(근거 없는 승격 금지) ·
+    도형 패드 건수·정렬(국내 우선)·굴절률 1.53 구간 분리 개선 반영
+  - **1단계(요구사항 분석) `COMPLETED`** — 수집 대상 브랜드·우선순위, 실제 코드 기준 데이터 스키마(`OPTICIAN_MARKINGS_KR` 6열 /
+    `OPTICIAN_MARKINGS` 객체 / `makeItem()` 파생 필드), 검증 원칙, 역할 분담(사용자·까바·까비·Muse·키링),
+    산출물(`kkabi-office` `AI/MARK_COLLECTION.md`, PR #30)을 결과로 기록. **2단계(UX 분석)는 `READY`** 로 두어 누구나 이어서
+    작업·토론·노션 양식 복사를 바로 할 수 있게 했다
+  - **`kkabi-office` 시드 프로젝트 갱신** — 설명에 `/mark/` 추가, `keyPaths`에 `/mark/ (mark/index.html)`·`mark/markings.js` 추가,
+    `AI/*.md` 설명에 `MARK_COLLECTION` 포함, 규칙 2줄(공식 확인 승격 기준·`AI/MARK_COLLECTION.md` 준수)·금지 1줄(`/mark/` URL 보호)·
+    디자인(`/mark/` 모던 블루)·`memory.current`(sw v77, 4,783건·30개 제조사·공식 확인 0건) 최신화, `docPaths`에 `AI/MARK_COLLECTION.md` 추가(6→7종)
+  - **마이그레이션** — `migrate()`가 `mergeSeedTasks()`로 **`id`가 없는 시드 작업만** 앞에 더하고, 기존 사용자 작업·단계 결과·메모는
+    덮어쓰지 않는다. `mergeSeedProjects()`의 `docPaths` 보충도 그대로 동작(기존 사용자 `memory.current` 유지 확인)
+  - `?v=` 캐시 버전 `1.6.0 →` **`1.6.1`**(`index.html`·`styles.css`·`js/*.js` import 14곳), `js/app.js` `version: '1.6.1'`
+- **변경 파일**: `js/data.js` · `js/app.js` · `js/planner.js` · `js/workflow.js` · `js/github.js` · `js/llm.js` · `js/claude.js` ·
+  `js/relay.js` · `js/keyshare.js` · `js/diff.js` · `index.html` · `tests/verify.py` · `README.md` · `AI/TECHNICAL.md` · `AI/CHANGELOG.md`
+- **변경 이유**: `/mark/` 데이터 4,783건이 전부 `카탈로그 확인 필요` 상태인데, 수집·검증을 까비·까바·Muse·키링·사용자가 나눠 하려면
+  AI OFFICE에서 공통 작업·기준 문서·역할이 한 화면에 있어야 한다
+- **테스트 결과**: `python3 -u tests/verify.py` **ALL PASS (205/205)** — 새 검사 3개 포함(시드 작업 상태·docPaths 7종·기존 상태
+  마이그레이션에서 시드 작업 추가 + 사용자 작업·결과 보존). 1440×900·390×844 가로 넘침 0px, 콘솔/페이지 오류 0건
+- **주의사항**: 새 저장 키 없음(`ai_office_state_v1` 스키마 그대로). 기존 사용자는 화면을 새로 고치면 시드 작업이 앞에 추가되며,
+  같은 `id`(`TASK-20261215-002`)를 직접 만든 경우에는 더하지 않는다. `/mark/` 데이터·`kkabi-office` 코드는 이 앱에서 고치지 않는다(까바·까비 몫)
+
 ## 2026-12-15 (v1.6.0 — PIN 팀 키 번들 · 무료 API 상태판 · 노션 양식 · Cloudflare 릴레이, 까바 PR)
 - **날짜**: 2026-12-15
 - **작업 내용**:

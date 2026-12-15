@@ -285,7 +285,7 @@ def run(headed=False):
             page.goto(f"{base}/#/dashboard", wait_until="load")
             page.wait_for_selector(".hero h1", timeout=15000)
             version = page.evaluate("() => window.AIOffice && window.AIOffice.version")
-            check("app boots and modules load", version == "1.6.0", f"window.AIOffice.version={version}")
+            check("app boots and modules load", version == "1.6.1", f"window.AIOffice.version={version}")
             asset_v = page.evaluate(
                 "() => { const s = document.querySelector('script[type=module]'); return s ? (s.getAttribute('src') || '').split('v=')[1] || '1' : '1'; }"
             )
@@ -311,18 +311,33 @@ def run(headed=False):
                 ", ".join(m["name"] + ":" + m["connectionType"] for m in state0["team"]),
             )
             check(
-                "seed: 6 real projects (4 with AI/*.md)",
+                "seed: 6 real projects (kkabi-office 7 docs incl. MARK_COLLECTION)",
                 len(state0["projects"]) == 6
                 and all(
-                    len(p.get("docPaths") or []) == (0 if p["repo"] == "option-pro" else 6)
+                    len(p.get("docPaths") or []) == (0 if p["repo"] == "option-pro" else (7 if p["repo"] == "kkabi-office" else 6))
                     for p in state0["projects"]
-                ),
+                )
+                and any("AI/MARK_COLLECTION.md" in (p.get("docPaths") or []) for p in state0["projects"] if p["repo"] == "kkabi-office"),
                 ", ".join(p["owner"] + "/" + p["repo"] + ":" + str(len(p.get("docPaths") or [])) for p in state0["projects"]),
             )
             check(
                 "seed: 9-step workflow / 15 QA items / 10 GitHub stages",
                 len(state0["tasks"][0]["steps"]) == 9 and len(state0["tasks"][0]["qa"]["checklist"]) == 15,
                 f"steps={len(state0['tasks'][0]['steps'])}, qa={len(state0['tasks'][0]['qa']['checklist'])}",
+            )
+            mark_seed = next((t for t in state0["tasks"] if t["id"] == "TASK-20261215-002"), None)
+            check(
+                "seed: 누진마크 공동 수집 작업 TASK-20261215-002 (RUNNING · 1단계 완료 · 2단계 READY)",
+                bool(mark_seed)
+                and mark_seed["projectId"] == "kkabi-office"
+                and mark_seed["status"] == "RUNNING"
+                and mark_seed["priority"] == "HIGH"
+                and mark_seed["type"] == "FEATURE"
+                and len(mark_seed["steps"]) == 9
+                and mark_seed["steps"][0]["status"] == "COMPLETED"
+                and "역할 분담" in (mark_seed["steps"][0]["result"] or "")
+                and mark_seed["steps"][1]["status"] == "READY",
+                (mark_seed["status"] + " / step1=" + mark_seed["steps"][0]["status"] + " / step2=" + mark_seed["steps"][1]["status"]) if mark_seed else "missing",
             )
             manual_bad = [m["name"] for m in state0["team"] if m["connectionType"] == "MANUAL" and m["endpoint"]]
             check("MANUAL members have no endpoint (not pretended connected)", not manual_bad, str(manual_bad) if manual_bad else "ok")
@@ -715,12 +730,52 @@ def run(headed=False):
                 "an old saved state gains the new seed projects + AI docPaths on load",
                 len(migrated_projects) == 6
                 and all(
-                    len(p.get("docPaths") or []) == (0 if p["repo"] == "option-pro" else 6)
+                    len(p.get("docPaths") or []) == (0 if p["repo"] == "option-pro" else (7 if p["repo"] == "kkabi-office" else 6))
                     for p in migrated_projects
                 )
+                and "AI/MARK_COLLECTION.md"
+                in next(p for p in migrated_projects if p["repo"] == "kkabi-office")["docPaths"]
                 and next(p for p in migrated_projects if p["repo"] == "kkabi-office")["memory"]["current"]
                 == "사용자가 고친 메모",
                 ", ".join(p["repo"] + ":" + str(len(p.get("docPaths") or [])) for p in migrated_projects),
+            )
+
+            # ── 8b-4. v1.6.1 — 새 시드 작업(누진마크 공동 수집)이 기존 저장 상태에도 더해진다 ──
+            page.evaluate(
+                """() => {
+                    const s = JSON.parse(localStorage.getItem('ai_office_state_v1'));
+                    s.tasks = s.tasks.filter((t) => t.id !== 'TASK-20261215-002');
+                    s.tasks.push({
+                      id: 'TASK-USER-KEEP', title: '사용자가 만든 작업', goal: '', priority: 'LOW', type: 'FIX',
+                      projectId: 'kkabi-office', status: 'PLANNED', createdAt: '2026-12-14T10:00:00+09:00',
+                      requirements: [], doNot: [], acceptance: [], tags: [], scopeFiles: [], needsMotion: false,
+                      source: 'COMMAND_CENTER',
+                      steps: [{ key: 'requirements', status: 'COMPLETED', result: '사용자 결과 보존 확인' }],
+                      qa: { checklist: [], issues: [] },
+                    });
+                    localStorage.setItem('ai_office_state_v1', JSON.stringify(s));
+                }"""
+            )
+            page.reload(wait_until="load")
+            page.wait_for_selector('[data-action="new-member"]', timeout=8000)
+            mig_tasks = page.evaluate("() => window.AIOffice.getState().tasks")
+            mark_task = next((t for t in mig_tasks if t["id"] == "TASK-20261215-002"), None)
+            user_task = next((t for t in mig_tasks if t["id"] == "TASK-USER-KEEP"), None)
+            check(
+                "v1.6.1 기존 저장 상태에 TASK-20261215-002가 더해지고 사용자 작업·단계 결과는 덮어쓰지 않는다",
+                bool(mark_task)
+                and mark_task["projectId"] == "kkabi-office"
+                and mark_task["status"] == "RUNNING"
+                and mark_task["priority"] == "HIGH"
+                and mark_task["type"] == "FEATURE"
+                and len(mark_task["steps"]) == 9
+                and mark_task["steps"][0]["status"] == "COMPLETED"
+                and "역할 분담" in (mark_task["steps"][0]["result"] or "")
+                and mark_task["steps"][1]["status"] == "READY"
+                and bool(user_task)
+                and user_task["title"] == "사용자가 만든 작업"
+                and user_task["steps"][0]["result"] == "사용자 결과 보존 확인",
+                f"mark_task={'ok' if mark_task else 'missing'}, user_task={'ok' if user_task else 'missing'}",
             )
 
             # ── 8c. custom AI member: add → assign a step → copy/paste → edit → delete ──
@@ -3484,8 +3539,8 @@ def run(headed=False):
             for vs in version_report["mods"].values():
                 versions |= set(vs)
             check(
-                "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.6.0이다",
-                versions == {"1.6.0"} and len(version_report["html"]) >= 2 and set(version_report["mods"]["app"]) == {"1.6.0"},
+                "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.6.1이다",
+                versions == {"1.6.1"} and len(version_report["html"]) >= 2 and set(version_report["mods"]["app"]) == {"1.6.1"},
                 json.dumps({"html": version_report["html"], "versions": sorted(versions)}, ensure_ascii=False),
             )
 

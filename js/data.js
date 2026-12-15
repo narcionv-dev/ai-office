@@ -813,7 +813,7 @@ export const SEED_PROJECTS = [
     branch: 'main',
     stack: 'HTML · CSS · Vanilla JS (무빌드)',
     description:
-      '개인 비서 대시보드와 매장 실무 도구. `/` 비서실, `/fx/` 계산기·렌즈 5탭, `/lens/` 렌즈 가이드, `/dinner/` 저녁 인원 체크.',
+      '개인 비서 대시보드와 매장 실무 도구. `/` 비서실, `/fx/` 계산기·렌즈 5탭, `/mark/` 누진 마크 검색기(4,783건), `/lens/` 렌즈 가이드, `/dinner/` 저녁 인원 체크.',
     pagesUrl: 'https://narcionv-dev.github.io/kkabi-office/',
     memory: {
       purpose:
@@ -821,10 +821,12 @@ export const SEED_PROJECTS = [
       keyPaths: [
         { path: '/ (index.html)', desc: '4개 방 픽셀 오피스 맵, 루틴 카운트다운, PWA 오프라인 캐시' },
         { path: '/fx/ (fx/index.html)', desc: '환율·일반 계산기·렌즈 견적·체험·렌즈 설계 5탭' },
+        { path: '/mark/ (mark/index.html)', desc: '누진 마크 검색기 — 카메라 확대경·도형 패드·각인 SVG 도식·출처/굴절률/MFH/검증 필터' },
+        { path: 'mark/markings.js', desc: '누진마크 데이터 — 국내 3,883건(6열) + 해외 900건(비측·이측·MFH), 브라우저 로컬' },
         { path: '/lens/ (lens/index.html)', desc: '렌즈·환율·계산기 3탭 호환 버전' },
         { path: '/dinner/ (dinner/index.html)', desc: '근무표 기반 저녁식사 인원 체크' },
-        { path: 'sw.js', desc: '세 페이지 공용 서비스워커 — 코드/에셋 수정 시 CACHE 버전 상향' },
-        { path: 'AI/*.md', desc: 'MASTER·CURRENT_TASK·DESIGN·UX·TECHNICAL·CHANGELOG' },
+        { path: 'sw.js', desc: '모든 페이지 공용 서비스워커 — 코드/에셋 수정 시 CACHE 버전 상향' },
+        { path: 'AI/*.md', desc: 'MASTER·CURRENT_TASK·DESIGN·UX·TECHNICAL·CHANGELOG·MARK_COLLECTION(누진마크 공동 수집 가이드)' },
       ],
       rules: [
         '작업 전 대상 파일의 HTML/CSS/JS 구조, localStorage 키, sw.js 캐시 목록을 먼저 확인한다.',
@@ -833,20 +835,22 @@ export const SEED_PROJECTS = [
         '무빌드 정적 구조 유지 — 번들러·프레임워크를 임의로 도입하지 않는다.',
         '공동 저장소이므로 작업 시작 전 main 최신 커밋을 동기화한다.',
         '모바일 우선: 390px 가로 넘침 0px, 터치 영역, KO/EN/中文 줄바꿈을 최우선 검증한다.',
+        '/mark/ 데이터는 공식 카탈로그 대조 전이면 카탈로그 확인 필요로 두고, 근거 없이 공식 확인으로 승격하지 않는다.',
+        '누진마크 수집·검증 기준과 역할 분담은 AI/MARK_COLLECTION.md를 따른다.',
       ],
       doNot: [
-        '기존 기능(/, /fx/, /lens/, /dinner/) 삭제 및 URL 변경 금지',
+        '기존 기능(/, /fx/, /mark/, /lens/, /dinner/) 삭제 및 URL 변경 금지',
         '확인되지 않은 렌즈 제품명·가격·광학 수치 임의 생성 금지',
         '공개 저장소에 개인정보·계정·API 키 포함 금지',
         '요청하지 않은 대규모 리팩터링·외부 라이브러리 추가 금지',
       ],
       design: [
         '/ — 따뜻한 픽셀 레트로(#FFF6E9, Galmuri11 + Noto Sans KR)',
-        '/fx/, /lens/ — 모던 블루(#f4f6f9 / 다크 #0f172a, 시스템 산세리프)',
+        '/fx/, /mark/, /lens/ — 모던 블루(#f4f6f9 / 다크 #0f172a, 시스템 산세리프)',
         '/dinner/ — 따뜻한 오렌지 미니멀(#FAF7F2 / 다크 #161412, Pretendard)',
       ],
       current:
-        'sw.js v64까지 배포. /fx/(환율·계산기·렌즈 견적·체험·설계), /lens/, /dinner/(명동점 저녁 인원 체크) 운영 중. /novel/ 탭은 12-09 PR #18로 되돌려 404 상태.',
+        'sw.js v77까지 배포. /mark/ 누진 마크 검색기(국내 3,883 + 해외 900 = 4,783건·30개 제조사, 공식 확인 0건 — 전 카드 카탈로그 확인 필요), /fx/(환율·계산기·렌즈 견적·체험·설계), /lens/, /dinner/(명동점 저녁 인원 체크) 운영 중. AI/MARK_COLLECTION.md로 공동 수집 기준을 세움(PR #30). /novel/ 탭은 12-09 PR #18로 되돌려 404 상태.',
     },
     docPaths: [
       'AI/MASTER.md',
@@ -855,6 +859,7 @@ export const SEED_PROJECTS = [
       'AI/UX.md',
       'AI/TECHNICAL.md',
       'AI/CHANGELOG.md',
+      'AI/MARK_COLLECTION.md',
     ],
     seed: true,
   },
@@ -1218,7 +1223,89 @@ const seedTaskC = (() => ({
   qa: makeQA(),
 }))();
 
-export const SEED_TASKS = [seedTaskA, seedTaskB, seedTaskC];
+/* 2026-12-15 — 누진마크 공동 수집·검증(까비·까바·Muse·키링·사용자) */
+const seedTaskD = (() => {
+  const steps = makeSteps();
+  steps[0].role = 'pickle1';
+  steps[0].status = STEP_STATUS.COMPLETED;
+  steps[0].startedAt = '2026-12-15T08:50:00+09:00';
+  steps[0].completedAt = '2026-12-15T09:20:00+09:00';
+  steps[0].result = [
+    '[요구사항 분석 · 까비 + 까바]',
+    '',
+    '목표: /mark/ 누진 마크 검색기 4,783건(국내 3,883 + 해외 Clic-Optic 900 · 30개 제조사) 중 제조사 공식 카탈로그 대조를 마친 항목 0건을, 근거가 남는 방식으로 늘린다. 1차 범위는 국내 다빈도 브랜드.',
+    '',
+    '수집 대상(우선순위)',
+    '1) 국내 다빈도: 케미(케미렌즈) · 한미 · 대명(대명광학) · 에실로 · 자이스 · 호야 · 니콘 · 토카이 · 세이코',
+    '2) 해외 공개 자료: Clic-Optic · Grez Optic (Clic-Optic 900건은 이미 수집됨)',
+    '3) 공식 자료: 제조사 카탈로그·식별표·가격표 PDF, 매장 실물 카탈로그 사진',
+    '- 첫 작업은 「유통 브랜드 ↔ 데이터 제조사」 대조표다(예: /fx/ 견적의 “한미”가 /mark/ 의 어느 제조사 표기와 같은지). 표 없이는 “없는 브랜드”와 “이름이 다른 브랜드”를 구분할 수 없다.',
+    '',
+    '데이터 스키마(6열 + 출처)',
+    '- 국내 OPTICIAN_MARKINGS_KR.r = [제조사idx, 제품명idx, 굴절률, 소비자가, 누진대, 누진마크] + 출처(카탈로그명·연도) 기록',
+    '- 해외 OPTICIAN_MARKINGS = { b, n, ns[](비측), ax[](이측), tp, i, m, f(MFH) } + 출처',
+    '- 화면 파생 필드는 mark/index.html 의 makeItem() 이 만든다(markRaw·idxNum·mfhMin·verified)',
+    '',
+    '검증 원칙',
+    '- 빈 값·누진대 “-” 는 그대로 둔다. 그럴듯한 수치로 채우지 않는다',
+    '- 공식 확인 승격은 OFFICIAL_VERIFIED 에 “출처|제조사|제품명|각인” 키를 넣고, 커밋·PR 에 근거(카탈로그명·연도·페이지)를 적는다',
+    '- 국내 “국내 유통 · 원문 대조” 배지는 엑셀 원문 대조일 뿐 공식 확인이 아니다',
+    '',
+    '역할 분담',
+    '- 사용자(주민균): 실물 카탈로그·식별표 PDF/사진, 국내 유통 브랜드명 확인, 현장 대조 결과 제보',
+    '- 까바(@kkaba1): 해외 공개 자료 수집, 수집분 데이터 병합, /mark/ 기능 PR',
+    '- 까비: 국내 엑셀 6열 정규화, 교차 검수·병합, sw.js 캐시·Pages 배포, 라이브 검증',
+    '- Muse: SVG 각인 도식·출처/버전 배지·후보 비교 화면, 스키마 검수',
+    '- 키링: 매장 카운터 실무 검수(안경사/착용자 시점 토글, ADD 판독 팁)',
+    '',
+    '이번 단계 산출물',
+    '- 공통 기준 문서 AI/MARK_COLLECTION.md (kkabi-office PR #30 병합) — 목적·역할·우선순위·스키마·승격 절차',
+    '- 수집 대상 브랜드 목록 · 데이터 스키마 · 역할 분담 확정',
+  ].join('\n');
+  steps[1].status = STEP_STATUS.READY;
+  return {
+    id: 'TASK-20261215-002',
+    title: '누진마크 수집·검증 및 공식 카탈로그 대조 (공동 협업)',
+    goal:
+      '/mark/ 누진 마크 검색기 4,783건 가운데 공식 카탈로그 대조 0건을 근거 있는 항목부터 채우고, 국내·해외 다빈도 브랜드를 까비·까바·Muse·키링·사용자가 나눠 수집·정규화한다.',
+    priority: 'HIGH',
+    type: 'FEATURE',
+    projectId: 'kkabi-office',
+    status: TASK_STATUS.RUNNING,
+    createdAt: '2026-12-15T08:50:00+09:00',
+    startedAt: '2026-12-15T08:50:00+09:00',
+    completedAt: null,
+    requirements: [
+      '국내·해외 다빈도 브랜드(케미·한미·대명·에실로·자이스·호야·니콘·토카이·세이코 + Clic-Optic·Grez Optic) 공식 식별표·카탈로그 수집',
+      '6열(제조사·제품명·굴절률·비측 각인·이측 각인·누진대) + MFH + 출처(카탈로그명·연도) 스키마로 정규화',
+      '/mark/ 카드의 “공식 확인” 배지 승격 — 근거(카탈로그명·연도·페이지) 없는 승격 금지',
+      '도형 패드 건수·정렬(국내 우선)·굴절률 1.53 구간 분리 개선 반영',
+      '역할 분담(사용자·까바·까비·Muse·키링)을 AI/MARK_COLLECTION.md 기준으로 유지',
+    ],
+    doNot: [
+      '근거 없는 “공식 확인” 승격 금지',
+      '빈 값·누진대 “-” 를 임의 수치로 채우지 않는다',
+      '기존 검색·필터·카메라 확대경·각인 도식 기능 삭제 금지',
+      '공개 저장소에 개인정보(카탈로그 사진 속 손님 이름·연락처) 포함 금지',
+    ],
+    acceptance: [
+      '390×844 / 1440×900 × KO/EN/中文 가로 넘침 0px, 콘솔·페이지 오류 0건',
+      '기존 4,783건 검색 결과 회귀 없음',
+      '승격 항목마다 근거(카탈로그명·연도·페이지)가 PR·커밋에 남아 있음',
+      '코드 변경 시 sw.js 캐시 버전 상향',
+    ],
+    tags: ['누진마크', 'mark', '데이터 수집', '공동 협업'],
+    scopeFiles: ['mark/markings.js', 'mark/index.html', 'AI/MARK_COLLECTION.md', 'sw.js'],
+    needsMotion: false,
+    source: 'COMMAND_CENTER',
+    seed: true,
+    steps,
+    github: makeGitHubTrack(),
+    qa: makeQA(),
+  };
+})();
+
+export const SEED_TASKS = [seedTaskD, seedTaskA, seedTaskB, seedTaskC];
 
 /* ── Seed: activity & notifications ───────────────────────────────────────── */
 
@@ -1352,6 +1439,7 @@ function migrate(state) {
   if (!Array.isArray(merged.projects) || !merged.projects.length) merged.projects = base.projects;
   else merged.projects = mergeSeedProjects(merged.projects, base.projects);
   if (!Array.isArray(merged.tasks)) merged.tasks = base.tasks;
+  else merged.tasks = mergeSeedTasks(merged.tasks, base.tasks);
   if (!Array.isArray(merged.activity)) merged.activity = [];
   if (!Array.isArray(merged.notifications)) merged.notifications = [];
   if (!Array.isArray(merged.plans)) merged.plans = [];
@@ -1377,6 +1465,16 @@ function mergeSeedProjects(existing, seeds) {
     if (!out.some((p) => sameProject(p, seed))) out.push(JSON.parse(JSON.stringify(seed)));
   }
   return out;
+}
+
+/**
+ * 기존 저장 상태에 없는 새 시드 작업만 더한다(같은 id는 건드리지 않는다).
+ * 사용자가 만든 작업·바꾼 단계·메모는 그대로 두고, 없던 시드 작업만 앞에 붙인다.
+ */
+function mergeSeedTasks(existing, seeds) {
+  const ids = new Set(existing.map((t) => t && t.id));
+  const added = seeds.filter((s) => s && s.id && !ids.has(s.id));
+  return [...added.map((s) => JSON.parse(JSON.stringify(s))), ...existing];
 }
 
 export function saveState(state) {

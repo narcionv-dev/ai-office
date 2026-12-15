@@ -177,7 +177,7 @@ work/ai-office/
 
 | 프로젝트 | 저장소 | 스택 | `AI/*.md` |
 | --- | --- | --- | --- |
-| 까비오피스 | `narcionv-dev/kkabi-office` | HTML · CSS · Vanilla JS (무빌드) | 6종 |
+| 까비오피스 | `narcionv-dev/kkabi-office` | HTML · CSS · Vanilla JS (무빌드) | 7종 (`AI/MARK_COLLECTION.md` 포함) |
 | 만화뷰어 | `narcionv-dev/comic-viewer-android` | Kotlin · Compose · Actions APK | 6종 |
 | 밈 키보드 | `narcionv-dev/k-meme-android` | Kotlin · Compose · Actions APK | 6종 |
 | 갤럭시 워치페이스 | `narcionv-dev/poke-watchface` | Watch Face Format v2 | 6종 |
@@ -383,14 +383,14 @@ AI OFFICE가 대신 만들어 주지 않습니다.
 python3 tests/verify.py      # 로컬 서버 기동 → 1440×900 / 390×844 헤드리스 검증 → 서버 종료
 ```
 
-검증 항목(203개): JS 모듈 로드(10개), 콘솔/페이지 오류 0건, 두 뷰포트(1440×900·390×844, 신규 UI는 360×640 추가) 가로 넘침 0px,
+검증 항목(205개): JS 모듈 로드(10개), 콘솔/페이지 오류 0건, 두 뷰포트(1440×900·390×844, 신규 UI는 360×640 추가) 가로 넘침 0px,
 **PIN 키 번들(내보내기 1줄·올바른 PIN 복원·잘못된 PIN 거절·localStorage/백업 JSON 미포함·전체 초기화) ·
 무료 API 상태판(키 있음·429 제한·폴백 가능)과 팀 키 번들 불러오기 모달 · 노션 [이름] 양식 복사(단계 결과·토론 합의안·작성자명 변경) ·
 worker.js 템플릿·릴레이 저장·확인·경유 호출(직접 호스트 호출 0, CORS 제한 NVIDIA NIM 포함)**,
 **병렬 모드(두 무료 API에 같은 카드 동시 전송·나란히 표시·답변 채택) · 모의 미리보기(실제 호출 0건·적용 불가) ·
 토론 모드 3라운드(ANSWER/CRITIQUE/CONSENSUS)와 합의안 · 단계 재실행(API/수동)과 다음 단계 순서 유지 ·
 프로젝트 메모리 1클릭 승격(미리 채움·중복 방지·카드 반영) · 페르소나 4종 판정 저장 · 재현 경로 → Create Fix Task 전달**,
-**시드 프로젝트 6개·`docPaths` 6종, 기존 저장 상태에 빠진 시드·docPaths만 채우는 마이그레이션**,
+**시드 프로젝트 6개·`docPaths` 6~7종, 기존 저장 상태에 빠진 시드·docPaths·시드 작업만 채우는 마이그레이션**,
 **무료 API CORS 제약 안내 4장(NVIDIA·HASA·Cloudflare·SambaNova)과 402 결제 함정 안내**,
 **0원 무료 AI 팀 세팅(5명 추가·기존 유지·중복 방지)**,
 커맨드 센터 → PLAN → START → 카드 복사 → 결과 붙여넣기 → 다음 카드에 결과 주입,

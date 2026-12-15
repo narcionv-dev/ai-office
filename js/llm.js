@@ -19,8 +19,8 @@
  * this module dispatches to it and implements the others.
  */
 
-import * as ANTHROPIC from './claude.js?v=1.6.0';
-import { relayConfigured, relayFetch, getRelayConfig } from './relay.js?v=1.6.0';
+import * as ANTHROPIC from './claude.js?v=1.6.1';
+import { relayConfigured, relayFetch, getRelayConfig } from './relay.js?v=1.6.1';
 
 export const MAX_TOKENS = 4096;
 

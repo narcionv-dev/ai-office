@@ -19,9 +19,9 @@
  * this module dispatches to it and implements the others.
  */
 
-import * as ANTHROPIC from './claude.js?v=1.7.0';
-import { relayConfigured, relayFetch, getRelayConfig } from './relay.js?v=1.7.0';
-import { LOCAL_BRIDGES, localBridgeOfEndpoint, isLoopbackEndpoint } from './data.js?v=1.7.0';
+import * as ANTHROPIC from './claude.js?v=1.8.0';
+import { relayConfigured, relayFetch, getRelayConfig } from './relay.js?v=1.8.0';
+import { LOCAL_BRIDGES, localBridgeOfEndpoint, isLoopbackEndpoint } from './data.js?v=1.8.0';
 
 export const MAX_TOKENS = 4096;
 

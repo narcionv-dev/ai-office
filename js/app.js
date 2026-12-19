@@ -38,15 +38,27 @@ import {
   localBridgeById,
   localBridgeOfEndpoint,
   isLoopbackEndpoint,
-} from './data.js?v=1.7.0';
-import { planTask, PLAN_SAMPLES } from './planner.js?v=1.7.0';
-import * as W from './workflow.js?v=1.7.0';
-import * as GH from './github.js?v=1.7.0';
-import * as LLM from './llm.js?v=1.7.0';
-import * as D from './diff.js?v=1.7.0';
-import * as KEYS from './keyshare.js?v=1.7.0';
-import * as RELAY from './relay.js?v=1.7.0';
-import * as IDEM from './idem.js?v=1.7.0';
+  TASK_PHASES,
+  TASK_PHASE,
+  taskPhaseMeta,
+  taskPhaseLabel,
+  taskPhaseTone,
+  APPROVAL_KINDS,
+  APPROVAL_STATUS,
+  approvalKindMeta,
+  approvalKindLabel,
+  approvalStatusLabel,
+  deriveTaskPhase,
+} from './data.js?v=1.8.0';
+import { planTask, PLAN_SAMPLES } from './planner.js?v=1.8.0';
+import * as W from './workflow.js?v=1.8.0';
+import * as GH from './github.js?v=1.8.0';
+import * as LLM from './llm.js?v=1.8.0';
+import * as D from './diff.js?v=1.8.0';
+import * as KEYS from './keyshare.js?v=1.8.0';
+import * as RELAY from './relay.js?v=1.8.0';
+import * as IDEM from './idem.js?v=1.8.0';
+import * as LOCKS from './locks.js?v=1.8.0';
 
 /* ── State ───────────────────────────────────────────────────────────────── */
 
@@ -79,6 +91,10 @@ const ui = {
   bundleResult: null, // { ok, message, applied:[], skipped:[] }
   relayTest: null, // { ok, message, latencyMs }
   lastNotion: '', // 마지막으로 복사한 노션 마크다운(검증·재복사용, localStorage 아님)
+  // v1.8.0 (Phase 3) — 확인 모달에서 기다리는 승인 레코드(취소하면 거절로 기록)
+  pendingApproval: null, // { taskId, ids: [] }
+  lockTtl: null, // 새로 락을 걸 때 쓸 TTL(ms), null이면 기본 2시간
+  lastTaskLog: '', // 마지막으로 만든 작업 로그 Markdown(복사·검증용)
 };
 
 /* ── Utilities ───────────────────────────────────────────────────────────── */
@@ -224,6 +240,77 @@ function badgeTask(status) {
 
 function badgePriority(p) {
   return `<span class="badge badge-${String(p || '').toLowerCase()}">${esc(p || '—')}</span>`;
+}
+
+/* ── v1.8.0 (Phase 3) · phase 배지 · 승인·락 도우미 ─────────────────────── */
+
+/** task.phase를 12상태 이름·번호와 함께 배지로 보여 준다. */
+function badgePhase(phase, { short = false } = {}) {
+  const meta = taskPhaseMeta(phase);
+  if (!meta) return `<span class="badge badge-idle">${esc(phase || '상태 없음')}</span>`;
+  return `<span class="badge badge-${taskPhaseTone(phase)}" title="${esc(`12상태 ${meta.n}/12 · ${meta.name} — ${meta.hint}`)}">${
+    short ? esc(meta.name) : `${meta.n}/12 ${esc(meta.name)}`
+  }</span>`;
+}
+
+/** 다른 작업이 락을 쥐고 있는 scopeFiles 수(경고 배지용). */
+function lockConflictCount(task) {
+  if (!task) return 0;
+  return LOCKS.taskLockConflicts(state, task).length;
+}
+
+/** 이 작업이 쥐고 있는 락. */
+function locksHeld(task) {
+  return task ? LOCKS.locksHeldByTask(state, task.id) : [];
+}
+
+/** 모달에서 기다리는 승인 레코드를 결정한다(승인/거절). */
+function decidePendingApproval(decision) {
+  const pending = ui.pendingApproval;
+  if (!pending) return;
+  ui.pendingApproval = null;
+  const task = pending.taskId ? taskById(state, pending.taskId) : null;
+  let decided = 0;
+  (pending.ids || []).forEach((id) => {
+    const out = W.decideApproval(state, task, id, decision);
+    if (out.ok) decided += 1;
+  });
+  if (decided) save();
+}
+
+/**
+ * 되돌리기 어려운 동작의 확인 모달을 열면서 승인 레코드를 남긴다.
+ * - 열 때: PENDING 레코드(`task.approvals[]` 또는 `state.approvals[]`) + phase WAITING_APPROVAL
+ * - [확인]을 누르면 APPROVED, [취소]·Esc로 닫으면 REJECTED로 기록된다.
+ */
+function approvalConfirm({ task = null, kinds = ['COMMIT'], summary = '', target = '', stepIndex = null, title, message, confirmLabel, danger = false, action, dataset = {} }) {
+  const list = Array.isArray(kinds) && kinds.length ? kinds : ['COMMIT'];
+  const records = list.map((kind) =>
+    W.requestApproval(state, task, {
+      kind,
+      summary: summary || `「${title || '확인'}」 확인 모달 승인`,
+      target,
+      actor: 'user',
+      stepIndex,
+    }),
+  );
+  ui.pendingApproval = { taskId: task ? task.id : '', ids: records.map((r) => r.id) };
+  save();
+  const kindLine = list.map((k) => approvalKindLabel(k)).join(' · ');
+  confirmModal({
+    title,
+    message: `${message} — 승인 종류: ${kindLine}. 이 결정은 ${task ? '작업의 승인 이력' : '승인 기록'}에 남습니다(기록은 실행을 되돌리지 않습니다).`,
+    confirmLabel,
+    danger,
+    action,
+    dataset,
+  });
+}
+
+/** 변경 diff가 "대규모 변경" 기준에 닿는지(200줄 이상 또는 삭제 50줄 이상). */
+function isLargeChange(stats) {
+  if (!stats) return false;
+  return (stats.added || 0) + (stats.removed || 0) >= 200 || (stats.removed || 0) >= 50;
 }
 
 function save() {
@@ -439,7 +526,7 @@ function viewDashboard() {
     <section class="hero">
       <div class="hero-top">
         <div>
-          <div class="eyebrow">AI OFFICE · v1.7</div>
+          <div class="eyebrow">AI OFFICE · v1.8</div>
           <h1>여러 AI를 한 팀처럼 굴리는 작업실</h1>
           <p>기획(ChatGPT) → 디자인(Muse) → 개발(Pickle 1) → QA(Pickle 2) → 모션(Kling) → 저장(GitHub).
           각 단계의 결과가 다음 AI의 작업 카드에 자동으로 이어집니다.</p>
@@ -812,6 +899,9 @@ function viewTasks() {
             <span>${esc(p ? p.name : t.projectId || '—')}</span>
             <span>·</span>
             <span>${step ? `${step.index}단계 ${esc(step.name)}` : '단계 없음'}</span>
+            <span>·</span>
+            <span class="tr-phase">${badgePhase(t.phase, { short: true })}</span>
+            ${lockConflictCount(t) ? `<span class="badge badge-fail" title="다른 작업이 락 중인 수정 범위 파일 있음">🔒 ${lockConflictCount(t)}</span>` : ''}
           </div>
         </div>
         <div class="tr-progress-cell">
@@ -829,7 +919,7 @@ function viewTasks() {
       <div>
         <div class="eyebrow">Tasks &amp; Pipeline</div>
         <h1>작업·파이프라인</h1>
-        <div class="sub">9단계 핸드오프 상태를 추적합니다. 단계별 카드를 복사해 각 AI에 붙여 넣고 결과를 회수하세요.</div>
+        <div class="sub">9단계 핸드오프 상태를 추적합니다. 카드에 표시된 12단계 상태(phase)는 단계·승인·GitHub 기록에서 계산되며, 작업 상세에서 승인 이력·파일 락·로그 내보내기를 볼 수 있습니다.</div>
       </div>
       <div class="page-actions"><a class="btn btn-primary" href="#/command">+ 새 작업</a></div>
     </div>
@@ -1228,6 +1318,154 @@ function localBridgeStepNotice(member, prov) {
   </div>`;
 }
 
+/* ── v1.8.0 (Phase 3) · 작업 상세 카드: 12상태 · 승인 · 락 · 로그 ────── */
+
+function phaseCard(task) {
+  const current = task.phase || deriveTaskPhase(task);
+  const meta = taskPhaseMeta(current);
+  const history = Array.isArray(task.phaseHistory) ? task.phaseHistory.slice(-5).reverse() : [];
+  const options = TASK_PHASES.map((p) => {
+    const allowed = W.canTransition(current, p.key);
+    return `<option value="${esc(p.key)}" ${p.key === current ? 'selected' : ''} ${allowed ? '' : 'disabled'}>${p.n}. ${esc(p.name)} (${esc(p.key)})${allowed ? '' : ' — 전이 불가'}</option>`;
+  }).join('');
+  return `
+    <div class="card" id="phase-card">
+      <div class="card-head">
+        <h2>단계 상태 (12상태)</h2>
+        ${badgePhase(current)}
+      </div>
+      <div class="card-body stack" style="gap:8px">
+        <div class="phase-steps">
+          ${TASK_PHASES.map((p) => {
+            const isNow = p.key === current;
+            const passed = meta && p.n < meta.n;
+            return `<span class="phase-step ${isNow ? 'is-now' : passed ? 'is-past' : ''}" title="${esc(`${p.key} — ${p.hint}`)}"><b>${p.n}</b>${esc(p.name)}</span>`;
+          }).join('')}
+        </div>
+        <div class="hint">${esc(meta ? meta.hint : '단계 상태가 지정되지 않았습니다.')} · 기존 TASK_STATUS(${esc(task.status)})는 그대로 유지됩니다.</div>
+        <div class="rev-form">
+          <select class="select" data-change="phase-select" data-input="phase-select" data-task="${esc(task.id)}" aria-label="단계 상태 선택">${options}</select>
+          <button class="btn btn-sm btn-primary" type="button" data-action="phase-set" data-task="${esc(task.id)}">적용</button>
+          <button class="btn btn-sm btn-ghost" type="button" data-action="phase-sync" data-task="${esc(task.id)}">기록에서 다시 계산</button>
+        </div>
+        <span class="hint">직접 바꾸면 허용된 전이만 적용되고(아닌 것은 거부), 단계·승인·GitHub 기록이 바뀌면 자동으로 다시 계산됩니다. 모든 변경은 활동 로그에 남습니다.</span>
+        ${
+          history.length
+            ? `<div class="rev-history">${history
+                .map(
+                  (h) => `<div class="rev-item"><span class="badge badge-${
+                    taskPhaseTone(h.to) === 'idle' ? 'skip' : taskPhaseTone(h.to)
+                  }">${esc(taskPhaseLabel(h.to))}</span> ${esc(fmtDate(h.at))} <span class="muted small">${esc(h.source || 'MANUAL')}${h.from ? ` · ${esc(taskPhaseLabel(h.from))} →` : ''}${h.note ? ` · ${esc(h.note)}` : ''}</span></div>`,
+                )
+                .join('')}</div>`
+            : ''
+        }
+      </div>
+    </div>`;
+}
+
+function approvalsCard(task) {
+  const totals = W.approvalTotals(state, task);
+  const list = W.approvalHistory(state, task, 10);
+  return `
+    <div class="card" id="approvals-card">
+      <div class="card-head">
+        <h2>승인 이력</h2>
+        <span class="count">승인 ${totals.APPROVED} · 거절 ${totals.REJECTED} · 대기 ${totals.PENDING}</span>
+      </div>
+      <div class="card-body stack" style="gap:8px">
+        ${
+          list.length
+            ? `<div class="data-list">${list
+                .map((a) => {
+                  const tone = a.status === APPROVAL_STATUS.APPROVED ? 'ok' : a.status === APPROVAL_STATUS.REJECTED ? 'fail' : 'work';
+                  return `<div class="data-row" data-approval="${esc(a.id)}">
+                    <div class="dr-main">
+                      <div class="dr-title">${esc(approvalKindLabel(a.kind))} <span class="badge badge-${tone}">${esc(approvalStatusLabel(a.status))}</span></div>
+                      <div class="dr-sub">${esc(a.summary || '—')}${a.target ? `<br /><span class="mono">${esc(a.target)}</span>` : ''}</div>
+                      <div class="dr-sub"><span>요청 ${esc(fmtDate(a.requestedAt))}</span><span>·</span><span>${a.decidedAt ? `결정 ${esc(fmtDate(a.decidedAt))} (${esc(a.decidedBy || 'user')})` : '결정 대기'}</span>${a.note ? `<span>·</span><span>${esc(a.note)}</span>` : ''}</div>
+                    </div>
+                  </div>`;
+                })
+                .join('')}</div>`
+            : `<div class="empty small">아직 승인 기록이 없습니다. 커밋·PR·작업 삭제·단계 건너뛰기 확인 모달을 거치면 여기에 남습니다.</div>`
+        }
+        <div class="hint">승인 기록은 “결정을 남기는” 기능입니다 — 승인해도 실행을 되돌릴 수 없고, 자동 merge는 하지 않습니다.</div>
+      </div>
+    </div>`;
+}
+
+function locksCard(task) {
+  const files = (task.scopeFiles || []).filter(Boolean);
+  const held = locksHeld(task);
+  const conflicts = LOCKS.taskLockConflicts(state, task);
+  const ttl = ui.lockTtl || LOCKS.LOCK_TTL_MS;
+  const rows = files.map((raw) => {
+    const path = LOCKS.normalizeLockPath(raw);
+    const lock = LOCKS.lockOf(state, task.projectId, path);
+    const mine = Boolean(lock && lock.taskId === task.id);
+    const other = Boolean(lock && lock.taskId !== task.id);
+    return `<div class="data-row">
+      <div class="dr-main">
+        <div class="dr-title mono">${esc(path)}</div>
+        <div class="dr-sub">${
+          mine
+            ? `이 작업이 락 중 · 만료까지 ${esc(LOCKS.formatLockRemaining(lock))}${lock.stepIndex ? ` · ${esc(String(lock.stepIndex))}단계` : ''}`
+            : other
+              ? `작업 ${esc(lock.taskId)} 락 중 · 만료까지 ${esc(LOCKS.formatLockRemaining(lock))}`
+              : '락 없음'
+        }</div>
+      </div>
+      ${
+        other
+          ? `<button class="btn btn-sm btn-danger" type="button" data-action="lock-force-one" data-task="${esc(task.id)}" data-path="${esc(path)}">강제로 가져오기</button>`
+          : mine
+            ? `<span class="badge badge-ok">LOCK</span>`
+            : `<span class="badge badge-skip">FREE</span>`
+      }
+    </div>`;
+  });
+  return `
+    <div class="card" id="locks-card">
+      <div class="card-head">
+        <h2>파일 락 <span class="count">${held.length}개 잡음</span></h2>
+        <span class="badge badge-idle" title="${esc(LOCKS.LOCK_SCOPE_NOTE)}">${esc(LOCKS.LOCK_SCOPE_LABEL)}</span>
+      </div>
+      <div class="card-body stack" style="gap:8px">
+        <div class="notice"><span class="n-icon">🔒</span><div><strong>${esc(LOCKS.LOCK_SCOPE_LABEL)}</strong> — ${esc(LOCKS.LOCK_SCOPE_NOTE)} 만료(TTL)가 지나면 자동으로 풀립니다.</div></div>
+        ${files.length ? `<div class="data-list">${rows.join('')}</div>` : '<div class="empty small">이 작업에는 수정 범위(scopeFiles)가 없습니다.</div>'}
+        ${conflicts.length ? `<div class="notice warn"><span class="n-icon">!</span><div>다른 작업이 쥐고 있는 파일 ${conflicts.length}개 — 단계를 시작해도 빼앗지 않고, 워크플로에서 그 파일은 읽기만 됩니다.</div></div>` : ''}
+        <div class="rev-form">
+          <select class="select" data-change="lock-ttl" aria-label="락 만료 시간">${LOCKS.LOCK_TTL_OPTIONS.map(
+            (o) => `<option value="${o.ms}" ${o.ms === ttl ? 'selected' : ''}>TTL ${esc(o.label)}</option>`,
+          ).join('')}</select>
+          <button class="btn btn-sm" type="button" data-action="lock-acquire" data-task="${esc(task.id)}">범위 파일 락 걸기</button>
+          <button class="btn btn-sm btn-ghost" type="button" data-action="lock-release" data-task="${esc(task.id)}" ${held.length ? '' : 'disabled'}>이 작업 락 해제</button>
+          <button class="btn btn-sm btn-ghost" type="button" data-action="lock-clear-expired">만료 정리</button>
+        </div>
+        <span class="hint">단계가 작업 중(WORKING)이 되면 이 범위 파일에 자동으로 락이 걸리고, 단계가 끝나거나 작업을 삭제하면 풀립니다.</span>
+      </div>
+    </div>`;
+}
+
+function taskLogCard(task) {
+  const md = W.taskLogMarkdown(task, state, { author: notionWriter() });
+  const approvals = W.approvalHistory(state, task, 200).length;
+  const acts = state.activity.filter((a) => a.taskId === task.id).length;
+  return `
+    <div class="card" id="task-log-card">
+      <div class="card-head"><h2>작업 로그 내보내기</h2><span class="count">${md.length.toLocaleString()}자</span></div>
+      <div class="card-body stack" style="gap:8px">
+        <div class="hint">상태·12단계·각 단계 상태·승인 이력·활동 타임라인·QA 이슈를 Markdown 한 파일로 만듭니다(활동 ${acts}건 · 승인 ${approvals}건 포함).</div>
+        <div class="page-actions">
+          <button class="btn btn-sm btn-primary" type="button" data-action="task-log-md" data-task="${esc(task.id)}">Markdown 파일 저장</button>
+          <button class="btn btn-sm" type="button" data-action="task-log-copy" data-task="${esc(task.id)}">클립보드로 복사</button>
+        </div>
+        <span class="hint">파일 이름: <span class="mono">${esc(W.taskLogFileName(task))}</span> · 이 브라우저에서만 만들어지며 어디에도 자동 업로드하지 않습니다.</span>
+      </div>
+    </div>`;
+}
+
 function viewTaskDetail(taskId) {
   const task = taskById(state, taskId);
   if (!task) {
@@ -1290,10 +1528,12 @@ function viewTaskDetail(taskId) {
         <h1>${esc(task.title)}</h1>
         <div class="tag-row" style="margin-top:6px">
           ${badgeTask(task.status)}
+          ${badgePhase(task.phase)}
           ${badgePriority(task.priority)}
           <span class="badge badge-idle">${esc(task.type)}</span>
           ${p ? `<a class="badge badge-ready" href="#/projects">${esc(p.name)}</a>` : ''}
           ${task.parentTaskId ? `<a class="badge badge-fail" href="#/tasks/${esc(task.parentTaskId)}">원본 ${esc(task.parentTaskId)}</a>` : ''}
+          ${lockConflictCount(task) ? `<span class="badge badge-fail" data-lock-conflict title="다른 작업이 수정 범위 파일을 락 중 — 아래 파일 락 카드">🔒 락 충돌 ${lockConflictCount(task)}</span>` : ''}
         </div>
       </div>
       <div class="page-actions">
@@ -1512,6 +1752,11 @@ function viewTaskDetail(taskId) {
             </div>
           </div>
         </div>
+
+        ${phaseCard(task)}
+        ${approvalsCard(task)}
+        ${locksCard(task)}
+        ${taskLogCard(task)}
 
         <div class="card">
           <div class="card-head"><h2>이 작업의 활동</h2></div>
@@ -2720,7 +2965,31 @@ function wfResultOptions(wf) {
   return `<select class="select" style="width:auto;max-width:230px" data-change="wf-source" aria-label="작업 결과">${items}</select>`;
 }
 
+/* ── v1.8.0 (Phase 3) · 워크플로 파일 락 보호 ───────────────────────────── */
+
+/** 이 워크플로 파일을 다른 작업이 락 중인가(락 객체 또는 null). */
+function wfLock(p, wf) {
+  if (!p || !wf || !wf.file) return null;
+  const lock = LOCKS.lockOf(state, p.id, wf.file);
+  if (!lock) return null;
+  if (wf.fromTask && lock.taskId === wf.fromTask) return null;
+  return lock;
+}
+
+function wfLockNotice(p, wf, lock) {
+  return `<div class="notice warn wf-lock-block"><span class="n-icon">🔒</span><div>
+    <strong>${esc(wf.file)} 은(는) 작업 ${esc(lock.taskId)}${lock.stepIndex ? ` ${esc(String(lock.stepIndex))}단계` : ''}이(가) 락 중입니다.</strong>
+    <div class="hint">단일 브라우저 락(localStorage) — 이 브라우저의 탭끼리만 유효합니다. 만료까지 ${esc(LOCKS.formatLockRemaining(lock))} 남음.</div>
+    <div class="hint">다른 작업이 쓰는 파일은 덮어쓰지 않도록 편집·커밋을 막았습니다. 의견만 남기려면 메모를, 직접 고치려면 락을 해제하세요.</div>
+    <div class="page-actions" style="margin-top:6px">
+      <button class="btn btn-sm btn-danger" type="button" data-action="wf-lock-take" data-project="${esc(p.id)}" data-path="${esc(wf.file)}">락 강제 해제하고 편집</button>
+      <button class="btn btn-sm btn-ghost" type="button" data-action="copy-lock-info" data-project="${esc(p.id)}" data-path="${esc(wf.file)}">락 정보 복사</button>
+    </div>
+  </div></div>`;
+}
+
 function wfEditor(p, wf) {
+  const lock = wfLock(p, wf);
   const head = `<div class="card-head">
       <h2>2 · 수정안 작성</h2>
       <div class="tag-row">
@@ -2746,14 +3015,19 @@ function wfEditor(p, wf) {
   } else {
     body = `
       <div id="wf-secret">${wfSecrets(wf).length ? wfSecretBanner(wfSecrets(wf)) : ''}</div>
+      ${lock ? wfLockNotice(p, wf, lock) : ''}
       <div class="wf-filebar">
         <button class="btn btn-sm" type="button" data-action="wf-restore" ${wfChanged(wf) ? '' : 'disabled'}>원본 복원</button>
-        <button class="btn btn-sm" type="button" data-action="wf-clipboard">클립보드에서 붙여넣기</button>
+        <button class="btn btn-sm" type="button" data-action="wf-clipboard" ${lock ? 'disabled' : ''}>클립보드에서 붙여넣기</button>
         ${wfResultOptions(wf)}
-        <button class="btn btn-sm btn-ghost" type="button" data-action="wf-insert-result">결과 삽입</button>
+        <button class="btn btn-sm btn-ghost" type="button" data-action="wf-insert-result" ${lock ? 'disabled' : ''}>결과 삽입</button>
       </div>
-      <textarea class="textarea textarea-prompt wf-textarea" data-input="wf-draft" spellcheck="false" aria-label="수정안">${esc(wf.draft)}</textarea>
-      <p class="hint">불러온 파일을 직접 고치거나, AI가 준 수정본·클립보드를 그대로 붙여넣으세요. 커밋 전까지는 이 브라우저에만 있습니다.</p>`;
+      <textarea class="textarea textarea-prompt wf-textarea" data-input="wf-draft" spellcheck="false" aria-label="수정안"${lock ? ' readonly' : ''}>${esc(wf.draft)}</textarea>
+      <p class="hint">${
+        lock
+          ? '다른 작업이 락 중인 파일입니다 — 읽기만 가능(의견만)합니다. 락을 해제해야 편집·커밋할 수 있습니다.'
+          : '불러온 파일을 직접 고치거나, AI가 준 수정본·클립보드를 그대로 붙여넣으세요. 커밋 전까지는 이 브라우저에만 있습니다.'
+      }</p>`;
   }
   return `<div class="card">${head}<div class="card-body stack" style="gap:8px">${body}</div></div>`;
 }
@@ -2817,6 +3091,10 @@ function wfGateHtml(wf) {
       .join(' · ')} — 해당 값을 지운 뒤 다시 시도하세요.</div></div>`;
   }
   if (!wf.file) return '<span class="hint">파일을 선택하면 커밋할 수 있습니다.</span>';
+  const lock = wfLock(p, wf);
+  if (lock) {
+    return `<div class="notice warn"><span class="n-icon">🔒</span><div><strong>다른 작업이 락 중인 파일은 커밋하지 않습니다.</strong> ${esc(lock.taskId)}${lock.stepIndex ? ` ${esc(String(lock.stepIndex))}단계` : ''} · 남은 ${esc(LOCKS.formatLockRemaining(lock))} — 위 2·수정안 카드에서 락을 강제 해제한 뒤 다시 시도하세요.</div></div>`;
+  }
   if (!wfChanged(wf)) return '<span class="hint">수정된 내용이 없습니다. 위에서 파일을 편집하면 커밋할 수 있습니다.</span>';
   if (p && wf.mode === 'existing' && wf.branch === (p.branch || '')) {
     return '<div class="notice warn"><span class="n-icon">⚠️</span><div>기본 브랜치에는 직접 커밋하지 않습니다. [새 브랜치 커밋 + PR]을 사용하세요.</div></div>';
@@ -2831,7 +3109,8 @@ function wfCommitPanel(p, wf) {
   const onDefault = wf.branch === (p.branch || '');
   const blockedByDefault = wf.mode === 'existing' && onDefault;
   const secrets = wfSecrets(wf);
-  const ready = Boolean(wf.file) && changed && token && !wf.busy && !blockedByDefault && !secrets.length;
+  const lock = wfLock(p, wf);
+  const ready = Boolean(wf.file) && changed && token && !wf.busy && !blockedByDefault && !secrets.length && !lock;
 
   const modeChips = `<div class="chip-row">
       <button class="chip ${wf.mode === 'branch' ? 'is-on' : ''}" type="button" data-action="wf-mode" data-mode="branch">새 브랜치 커밋 + PR</button>
@@ -2952,7 +3231,8 @@ function wfRefreshLive() {
       !wfChanged(wf) ||
       !GH.hasToken() ||
       (wf.mode === 'existing' && onDefault) ||
-      secrets.length > 0;
+      secrets.length > 0 ||
+      Boolean(p && wfLock(p, wf));
   }
   const restore = document.querySelector('[data-action="wf-restore"]');
   if (restore) restore.disabled = !wfChanged(wf);
@@ -3476,7 +3756,7 @@ function viewSettings() {
         <div class="card">
           <div class="card-head"><h2>이 앱에 대해</h2></div>
           <div class="card-body stack" style="gap:10px">
-            <p class="small">AI OFFICE v1.7 — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). Claude API 연동 포함. GitHub Pages에 그대로 올릴 수 있습니다.</p>
+            <p class="small">AI OFFICE v1.8 — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). Claude API 연동 포함. GitHub Pages에 그대로 올릴 수 있습니다.</p>
             <div class="kv">
               <dt>파일</dt><dd class="mono small">index.html · styles.css · js/data.js · js/planner.js · js/workflow.js · js/github.js · js/claude.js · js/llm.js · js/idem.js · js/app.js</dd>
               <dt>워크플로</dt><dd>9단계 · 선택 단계 1개(모션)</dd>
@@ -3513,6 +3793,8 @@ function openModal({ title, body, footer = '', wide = false, onMount }) {
 }
 
 function closeModal() {
+  // v1.8.0 — 확인 모달을 결정 없이 닫으면 승인 레코드를 거절로 남긴다.
+  if (ui.pendingApproval) decidePendingApproval(APPROVAL_STATUS.REJECTED);
   const root = document.getElementById('modal-root');
   if (root) root.innerHTML = '';
 }
@@ -3805,7 +4087,12 @@ const actions = {
     const task = taskById(state, node.dataset.task);
     const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
     if (!task || !step) return;
-    confirmModal({
+    approvalConfirm({
+      task,
+      kinds: ['STEP_SKIP'],
+      summary: `${step.index}단계 ${step.name} 건너뛰기`,
+      target: `${task.id} · ${step.name}`,
+      stepIndex: step.index,
       title: '단계 건너뛰기',
       message: `${step.index}단계 ${step.name}을(를) SKIPPED로 넘기고 다음 단계로 갑니다. 이 결정은 활동 로그에 남습니다.`,
       confirmLabel: '건너뛰기',
@@ -3817,6 +4104,7 @@ const actions = {
     const task = taskById(state, node.dataset.task);
     const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
     if (!task || !step) return;
+    decidePendingApproval(APPROVAL_STATUS.APPROVED);
     W.skipStep(task, step, state);
     save();
     closeModal();
@@ -3856,7 +4144,10 @@ const actions = {
   'delete-task'(node) {
     const task = taskById(state, node.dataset.task);
     if (!task) return;
-    confirmModal({
+    approvalConfirm({
+      kinds: ['TASK_DELETE'],
+      summary: `「${task.title}」 삭제`,
+      target: task.id,
       title: '작업 삭제',
       message: `「${task.title}」(${task.id})을(를) 삭제합니다. 되돌릴 수 없으며, 먼저 JSON 백업을 권장합니다.`,
       confirmLabel: '삭제',
@@ -3867,11 +4158,15 @@ const actions = {
   },
   'do-delete-task'(node) {
     const id = node.dataset.task;
+    decidePendingApproval(APPROVAL_STATUS.APPROVED);
+    const task = taskById(state, id);
+    // 작업이 쥐고 있던 파일 락도 함께 해제한다.
+    const released = LOCKS.releaseLocksForTask(state, id);
     state.tasks = state.tasks.filter((t) => t.id !== id);
     save();
     closeModal();
     go('tasks');
-    toast('작업을 삭제했습니다.', 'warn');
+    toast(`작업을 삭제했습니다.${released.length ? ` 파일 락 ${released.length}개도 해제했습니다.` : ''}`, 'warn');
   },
   'new-project'() {
     openModal({
@@ -4701,6 +4996,175 @@ const actions = {
     render();
     toast(`${p.name} ${kind}에 저장했습니다. 다음 작업 카드부터 반영됩니다.`);
   },
+  /* ── v1.8.0 (Phase 3) · 12상태·락·승인·로그 내보내기 ─────────────── */
+  'phase-set'(node) {
+    const task = taskById(state, node.dataset.task);
+    const el = document.querySelector(`[data-input="phase-select"][data-task="${node.dataset.task}"]`);
+    if (!task || !el) return;
+    const out = W.setTaskPhase(task, el.value, state, { source: 'MANUAL', actor: 'user', note: '사용자가 직접 변경' });
+    if (!out.ok) {
+      toast(out.message || '이 상태로는 바꿀 수 없습니다.', 'warn');
+      return;
+    }
+    save();
+    render();
+    toast(
+      out.changed
+        ? `단계 상태를 ${taskPhaseLabel(out.to)}(${out.to})로 바꿨습니다.`
+        : `이미 ${taskPhaseLabel(out.to)} 상태입니다.`,
+    );
+  },
+  'phase-sync'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    const out = W.syncTaskPhase(task, state, { source: 'MANUAL_SYNC', note: '단계·승인 기록에서 다시 계산' });
+    save();
+    render();
+    toast(
+      out.changed
+        ? `단계·승인 기록에서 다시 계산해 ${taskPhaseLabel(task.phase)}로 맞췄습니다(이전 ${out.from}).`
+        : `기록과 이미 일치합니다 — ${taskPhaseLabel(task.phase)}.`,
+    );
+  },
+  'lock-acquire'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    const paths = (task.scopeFiles || []).filter(Boolean);
+    if (!paths.length) {
+      toast('수정 범위(scopeFiles)에 파일이 없어 락을 걸 대상이 없습니다.', 'warn');
+      return;
+    }
+    const ttl = ui.lockTtl || LOCKS.LOCK_TTL_MS;
+    const out = LOCKS.acquireLocksForTask(state, task, { memberId: (W.currentStep(task) || {}).role || '', ttlMs: ttl });
+    save();
+    render();
+    toast(
+      `락 ${out.acquired.length}개 획득${out.conflicts.length ? ` · 다른 작업이 쥔 ${out.conflicts.length}개는 그대로 둠` : ''} (TTL ${Math.round(ttl / 60000)}분, 단일 브라우저).`,
+      out.conflicts.length ? 'warn' : 'ok',
+    );
+  },
+  'lock-release'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    const released = LOCKS.releaseLocksForTask(state, task.id);
+    save();
+    render();
+    toast(released.length ? `이 작업의 파일 락 ${released.length}개를 해제했습니다.` : '해제할 락이 없습니다.', released.length ? 'ok' : 'warn');
+  },
+  'lock-clear-expired'() {
+    const expired = LOCKS.expireLocks(state);
+    save();
+    render();
+    toast(expired.length ? `만료된 락 ${expired.length}개를 정리했습니다.` : '만료된 락이 없습니다.', expired.length ? 'ok' : 'warn');
+  },
+  'lock-force-one'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    const path = LOCKS.normalizeLockPath(node.dataset.path);
+    const before = LOCKS.lockOf(state, task.projectId, path);
+    LOCKS.forceReleaseLock(state, task.projectId, path);
+    const out = LOCKS.acquireLock(state, {
+      projectId: task.projectId,
+      path,
+      taskId: task.id,
+      memberId: (W.currentStep(task) || {}).role || '',
+      ttlMs: ui.lockTtl || LOCKS.LOCK_TTL_MS,
+      note: '사용자가 강제로 가져옴',
+    });
+    if (out.ok) {
+      W.activityPush(state, {
+        type: 'LOCK_FORCE',
+        level: 'warn',
+        actor: 'user',
+        taskId: task.id,
+        message: `${path} 락을 ${before ? before.taskId : '(없음)'} 에게서 강제로 가져와 ${task.id}이(가) 잠갔습니다(단일 브라우저 락).`,
+      });
+    }
+    save();
+    render();
+    toast(out.ok ? `${path} 락을 강제로 가져왔습니다.` : out.message || '락을 가져오지 못했습니다.', out.ok ? 'warn' : 'err');
+  },
+  'wf-lock-take'(node) {
+    const p = projectById(state, node.dataset.project);
+    const wf = ui.wf;
+    if (!p || !wf || !wf.file) return;
+    const out = LOCKS.forceReleaseLock(state, p.id, wf.file);
+    if (wf.fromTask) {
+      LOCKS.acquireLock(state, {
+        projectId: p.id,
+        path: wf.file,
+        taskId: wf.fromTask,
+        memberId: '',
+        ttlMs: ui.lockTtl || LOCKS.LOCK_TTL_MS,
+        note: '워크플로에서 강제 해제 후 편집',
+      });
+    }
+    W.activityPush(state, {
+      type: 'LOCK_FORCE',
+      level: 'warn',
+      actor: 'user',
+      taskId: wf.fromTask || null,
+      message: `${p.id} ${wf.file} 락을 ${out.released ? `${out.released.taskId} 에게서 ` : ''}강제 해제했습니다(단일 브라우저 락).`,
+    });
+    save();
+    render();
+    toast(out.ok ? `${wf.file} 락을 강제 해제했습니다. 이제 편집할 수 있습니다.` : '해제할 락이 없습니다.', out.ok ? 'warn' : 'ok');
+  },
+  async 'copy-lock-info'(node) {
+    const p = projectById(state, node.dataset.project);
+    const lock = p ? LOCKS.lockOf(state, p.id, node.dataset.path) : null;
+    const text = lock
+      ? `[AI OFFICE 락] ${p.id}:${node.dataset.path} — 작업 ${lock.taskId}${lock.stepIndex ? ` ${lock.stepIndex}단계` : ''} · ${fmtDate(lock.at)} 획득 · 만료까지 ${LOCKS.formatLockRemaining(lock)} (단일 브라우저 락)`
+      : `[AI OFFICE 락] ${node.dataset.path} — 잡고 있는 작업 없음`;
+    const ok = await copyText(text);
+    toast(ok ? '락 정보를 복사했습니다.' : '복사하지 못했습니다.', ok ? 'ok' : 'err');
+  },
+  'task-log-md'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    const md = W.taskLogMarkdown(task, state, { author: notionWriter() });
+    ui.lastTaskLog = md;
+    const name = W.taskLogFileName(task);
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    W.activityPush(state, {
+      type: 'TASK_LOG_EXPORT',
+      level: 'info',
+      actor: 'user',
+      taskId: task.id,
+      message: `${task.id} 작업 로그 Markdown(${name}, ${md.length.toLocaleString()}자)을 내보냈습니다.`,
+    });
+    save();
+    render();
+    toast(`${name} 파일을 만들었습니다 (${md.length.toLocaleString()}자).`);
+  },
+  async 'task-log-copy'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    const md = W.taskLogMarkdown(task, state, { author: notionWriter() });
+    ui.lastTaskLog = md;
+    const ok = await copyText(md);
+    W.activityPush(state, {
+      type: 'TASK_LOG_EXPORT',
+      level: 'info',
+      actor: 'user',
+      taskId: task.id,
+      message: ok
+        ? `${task.id} 작업 로그 Markdown(${md.length.toLocaleString()}자)을 클립보드로 복사했습니다.`
+        : `${task.id} 작업 로그 복사 실패 — 클립보드 권한을 확인하세요.`,
+    });
+    save();
+    render();
+    toast(ok ? `작업 로그 Markdown(${md.length.toLocaleString()}자)을 복사했습니다.` : '클립보드에 복사하지 못했습니다.', ok ? 'ok' : 'err');
+  },
+
   'gh-advance'(node) {
     const task = taskById(state, node.dataset.task);
     if (!task) return;
@@ -4864,7 +5328,14 @@ const actions = {
     wf.error = '';
     const target =
       wf.mode === 'branch' ? `새 브랜치 ${wf.newBranch.trim()} → ${wf.branch}` : `브랜치 ${wf.branch}`;
-    confirmModal({
+    const linked = wf.fromTask ? taskById(state, wf.fromTask) : null;
+    const kinds = wf.mode === 'branch' ? ['COMMIT', 'PR'] : ['COMMIT'];
+    if (isLargeChange(stats)) kinds.push('LARGE_CHANGE');
+    approvalConfirm({
+      task: linked,
+      kinds,
+      summary: `${wf.file} ${wf.mode === 'branch' ? '커밋 + PR' : '커밋'} (+${stats.added} / -${stats.removed})`,
+      target: `${p.owner}/${p.repo} · ${wf.file} · ${target}`,
       title: wf.mode === 'branch' ? '새 브랜치 커밋 + PR 생성' : '기존 브랜치에 커밋',
       message: `${p.owner}/${p.repo} · ${wf.file} · ${target} · +${stats.added} / -${stats.removed} · 커밋: ${wf.message.trim()} — 실제 GitHub에 기록됩니다.`,
       confirmLabel: wf.mode === 'branch' ? '커밋하고 PR 열기' : '커밋 만들기',
@@ -4872,6 +5343,7 @@ const actions = {
     });
   },
   async 'do-wf-commit'() {
+    decidePendingApproval(APPROVAL_STATUS.APPROVED);
     closeModal();
     await runWorkflowCommit();
   },
@@ -4910,7 +5382,11 @@ const actions = {
       return;
     }
     const { path, draft } = ui.doc;
-    confirmModal({
+    const project = projectById(state, doc.projectId);
+    approvalConfirm({
+      kinds: ['COMMIT'],
+      summary: `AI 문서 커밋 — ${path}`,
+      target: project ? `${project.owner}/${project.repo} · ${path}` : path,
       title: 'GitHub에 반영',
       message: `${path} 파일을 실제 저장소에 커밋합니다. 커밋 메시지: "docs(${path}): update from AI OFFICE". 되돌리려면 GitHub에서 revert 해야 합니다.`,
       confirmLabel: '커밋 만들기',
@@ -4921,6 +5397,7 @@ const actions = {
   async 'do-doc-push'(node) {
     const doc = ui.doc;
     if (!doc) return;
+    decidePendingApproval(APPROVAL_STATUS.APPROVED);
     const p = projectById(state, doc.projectId);
     if (!p) return;
     const sha = (state.docs[doc.projectId] && state.docs[doc.projectId][doc.path] && state.docs[doc.projectId][doc.path].sha) || doc.sha;
@@ -6168,6 +6645,15 @@ async function runWorkflowCommit() {
     toast('시크릿 의심 패턴이 있어 커밋·PR을 중단했습니다.', 'err');
     return;
   }
+  // v1.8.0 — 다른 작업이 락을 쥔 파일은 커밋하지 않는다(로컬 락 보호).
+  const heldByOther = LOCKS.isLockedByOther(state, p.id, wf.file, wf.fromTask || '');
+  if (heldByOther) {
+    const lock = LOCKS.lockOf(state, p.id, wf.file);
+    wf.error = `${wf.file} 은(는) 작업 ${lock ? lock.taskId : '(알 수 없음)'}이(가) 락 중입니다. 락을 해제하거나 강제로 가져온 뒤 다시 시도하세요.`;
+    if (wfOnScreen()) render();
+    toast(wf.error, 'err');
+    return;
+  }
   const wantsPr = wf.mode === 'branch';
   const branchName = wantsPr ? wf.newBranch.trim() : wf.branch;
   const baseBranch = wf.branch;
@@ -6233,6 +6719,20 @@ async function runWorkflowCommit() {
     wf.auto.body = false;
     if (state.docs[p.id] && state.docs[p.id][wf.file]) {
       state.docs[p.id][wf.file] = { content: wf.draft, sha: commit.sha || '', fetchedAt: nowIso() };
+    }
+    /*
+     * v1.8.0 (Phase 3) — 이 워크플로가 작업에서 왔으면 작업의 GitHub 기록과 phase를 맞춘다.
+     * (커밋·PR은 실제로 만들어진 값만 적는다. PR 생성 실패면 pr은 비워 둔다.)
+     */
+    const linked = wf.fromTask ? taskById(state, wf.fromTask) : null;
+    if (linked) {
+      if (!linked.github) linked.github = { stage: 'task', branch: null, commit: null, pr: null, history: [] };
+      linked.github.branch = branchName;
+      linked.github.commit = commit.commit || linked.github.commit;
+      if (pr) linked.github.pr = pr.number;
+      linked.github.stage = pr ? 'pr' : 'commit';
+      linked.github.history.push({ stage: pr ? 'pr' : 'commit', at: nowIso(), note: 'AI OFFICE 워크플로 커밋' });
+      W.syncTaskPhase(linked, state, { source: 'GITHUB_COMMIT', note: `${wf.file} 커밋${pr ? ` · PR #${pr.number}` : ''}` });
     }
     W.activityPush(state, {
       type: 'GITHUB_PR',
@@ -6515,6 +7015,17 @@ document.addEventListener('change', (ev) => {
     state.settings.defaultProjectId = t.value;
     save();
     toast('기본 프로젝트를 변경했습니다.');
+    return;
+  }
+  if (t.dataset.change === 'lock-ttl') {
+    const ms = Number(t.value) || 0;
+    ui.lockTtl = ms || null;
+    toast(ms ? `새로 걸 락의 만료 시간을 ${Math.round(ms / 60000)}분으로 지정했습니다.` : '락 TTL을 기본(2시간)으로 두었습니다.');
+    return;
+  }
+  if (t.dataset.change === 'phase-select') {
+    // select만 바뀌고 적용 전에는 상태를 바꾸지 않는다(옆 버튼으로 적용).
+    return;
   }
 });
 
@@ -6586,6 +7097,32 @@ if (!window.__AIOFFICE_BOOTED__) {
     bundleState: () => ({ out: ui.bundleOut, result: ui.bundleResult ? { ...ui.bundleResult } : null }),
     keyshare: KEYS,
     relay: RELAY,
-    version: '1.7.0',
+    // v1.8.0 (Phase 3) — 12상태·락·승인·로그 내보내기 검증용 표면
+    phases: TASK_PHASES,
+    phaseOf: (taskId) => {
+      const t = taskById(state, taskId);
+      return t ? { phase: t.phase, derived: deriveTaskPhase(t), history: (t.phaseHistory || []).length } : null;
+    },
+    taskLog: (taskId) => {
+      const t = taskById(state, taskId);
+      return t ? W.taskLogMarkdown(t, state) : '';
+    },
+    lastTaskLog: () => ui.lastTaskLog,
+    approvals: (taskId) => {
+      const t = taskId ? taskById(state, taskId) : null;
+      return W.approvalHistory(state, t, 50);
+    },
+    pendingApproval: () => (ui.pendingApproval ? { ...ui.pendingApproval } : null),
+    locks: LOCKS,
+    lockState: () => JSON.parse(JSON.stringify(state.locks || {})),
+    workflow: W,
+    setPhase: (taskId, phase) => {
+      const t = taskById(state, taskId);
+      if (!t) return { ok: false, reason: 'NO_TASK' };
+      const out = W.setTaskPhase(t, phase, state, { source: 'DEBUG' });
+      save();
+      return out;
+    },
+    version: '1.8.0',
   };
 }

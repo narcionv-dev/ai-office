@@ -11,6 +11,8 @@
 - GitHub는 실제 `https://api.github.com`만 사용. 가짜 엔드포인트 없음
 - API 멤버는 **실제 LLM API를 브라우저에서 직접 호출**합니다(Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI · Z.ai · Cohere). 실패하면 그 프로바이더의 실제 오류를 보여주고, 가짜 응답은 만들지 않습니다. 브라우저 CORS로 막히는 무료 API(NVIDIA NIM · HASA · Cloudflare Workers AI · SambaNova)는 직접 호출 대신 이유·키 링크를 안내하고, **직접 배포한 Cloudflare Workers 릴레이**를 설정하면 그 Worker를 거쳐 실행됩니다.
 - 팀끼리 API 키를 나눌 때는 **PIN으로 암호화한 1줄 키 번들**(`AIOFFICE-KEY:1:…`, WebCrypto AES-GCM + PBKDF2)을 쓰고, 불러온 키도 `sessionStorage`에만 둡니다.
+- **v1.8.0** — Task를 **12상태(phase) 머신**으로 굴리고(기존 5상태 유지), **localStorage 단일 브라우저 파일 락**으로 같은 파일 동시 수정을 막고,
+  **승인 레코드**(커밋·PR·대규모 변경·삭제·건너뛰기, 취소는 거절)를 작업에 남기며, **작업 로그를 Markdown으로 내보냅니다**.
 - **v1.7.0** — 다른 Pickle 비서의 **로컬 AI 브리지**(Picklimation·Modutomation·커스텀)를 멤버로 붙이고, **비교(Compare) 모드**(2~4명 동시 질의·나란히 비교·바로 채택), **Idempotency-Key + 전송 확인 필요(uncertain)** 로 중복 전송과 불확실한 재전송을 다룹니다.
 
 ---
@@ -33,7 +35,7 @@ GitHub Pages에 올릴 때는 저장소 루트에 이 폴더 내용을 그대로
 | `#/dashboard` | 대시보드 | KPI 5종, **오늘의 무료 API 상태판(연결됨·429 제한·폴백 가능) + 팀 키 번들 불러오기**, 지금 할 일(대기 핸드오프), 진행 중 파이프라인, AI 팀 커넥터, 최근 활동 |
 | `#/command` | 커맨드 센터 | 자연어 요청 → 9단계 작업 계획 → START TASK |
 | `#/projects` | 프로젝트 | 6개 시드 프로젝트, 프로젝트 메모리(목적·규칙·금지·경로), 새 프로젝트 |
-| `#/tasks` | 작업·파이프라인 | 작업 목록·필터, 작업 상세(9단계 스텝퍼, AI Task Card, **병렬·토론 모드**, **한 줄 수정 지시로 재실행**, **노션 [이름] 양식 복사**, **프로젝트 메모리 승격**, GitHub 트래커, QA 요약) |
+| `#/tasks` | 작업·파이프라인 | 작업 목록·필터(**12상태 phase 배지**), 작업 상세(9단계 스텝퍼, AI Task Card, **병렬·토론 모드**, **한 줄 수정 지시로 재실행**, **노션 [이름] 양식 복사**, **프로젝트 메모리 승격**, **12상태 스테퍼·승인 이력·파일 락·작업 로그 MD 내보내기**, GitHub 트래커, QA 요약) |
 | `#/team` | AI 팀·커넥터 | + AI 멤버 추가(프리셋·이름만 입력), 6명 기본 커넥터 구성 편집(MANUAL/API/MCP/WEBHOOK, 상태, endpoint, model, 지시문, 바로가기 링크), **0원 무료 AI 팀 세팅**, **무료 API CORS/인증 제약 안내**, **무료 릴레이(Cloudflare Workers) 설정·worker.js 템플릿**, 연결 확인 배지 |
 | `#/qa` | QA 시스템 | 15항목 체크리스트 + **모바일 페르소나 4종**, PASS/FAIL/WARNING 판정, **재현 경로(Steps to Reproduce)** 이슈 로거, Create Fix Task, 프로젝트 메모리 승격 |
 | `#/github` | GitHub·문서 | 실제 저장소 개요·브랜치·커밋·PR·이슈·릴리스·Actions, `AI/*.md` 뷰어/에디터, **파일 확인 → 수정안 → diff → 커밋·PR 워크플로** |
@@ -63,6 +65,7 @@ work/ai-office/
 │   ├── idem.js         Idempotency-Key 발급·실행 상태(SENDING/DONE/UNCERTAIN)·확인 안내 문구
 │   ├── keyshare.js     PIN 키 번들(WebCrypto AES-GCM + PBKDF2) 암호화 내보내기/불러오기
 │   ├── relay.js        Cloudflare Workers 릴레이 설정(sessionStorage)·호출·worker.js 템플릿
+│   ├── locks.js        localStorage 단일 브라우저 파일 락(획득·해제·TTL·강제 해제·충돌)
 │   ├── diff.js         순수 LCS 라인 diff(추가/삭제/유지, +N/-M, unified 텍스트)
 │   └── app.js          라우팅, 화면 렌더링, 이벤트 위임, 테마, 토스트/모달
 ├── README.md
@@ -308,6 +311,33 @@ ROLE / TASK ID / PROJECT / PRIORITY
 - 헤더는 CORS 허용 목록을 깨뜨리지 않도록 **릴레이·로컬 브리지에만** 보내고(설정에서 직접 호출까지 확장 가능), 키 자체는 모든 실행에 기록합니다.
 - 새로고침으로 끊긴 전송 중 상태는 90초 뒤 stale로 읽어 `[전송 확인 필요로 표시]`를 보여 줍니다.
 
+### Task 12상태 · 파일 락 · 승인 이력 · 작업 로그 (v1.8.0)
+
+**12상태 머신 (`task.phase`)** — 기존 `TASK_STATUS` 5종(`PLANNED/RUNNING/BLOCKED/DONE/CANCELLED`)은 그대로 두고,
+진행 단계를 12종으로 따로 표현합니다: `REQUESTED 요청 접수 → MEETING 회의·분석 → ASSIGNED 담당 배정 → IN_PROGRESS 작업 중 →
+DIFF_READY Diff 준비 → REVIEWING 검수 중 → NEEDS_FIX 수정 필요 → WAITING_APPROVAL 승인 대기 → APPROVED 승인 완료 →
+PR_OPEN PR 생성 → MERGED Merge 완료 → DONE 완료`.
+
+- phase는 단계·QA·승인·GitHub 기록에서 **계산(derive)** 되고, 단계 완료·실패·건너뜀, 승인 결정, GitHub 단계, QA 판정 뒤에 자동으로 다시 맞춰집니다.
+- 작업 상세에서 직접 바꿀 수 있지만 **허용된 전이만** 적용되고(나머지는 선택 불가·거부), 모든 전이는 `phaseHistory`와 활동 로그에 남습니다.
+- phase가 없던 기존 저장 상태는 `migrate()`가 추론해 채우고, 단계 결과·메모·승인 같은 기존 데이터는 그대로 둡니다.
+
+**로컬 파일 락 (`js/locks.js`)** — `state.locks[projectId][path]`에 `{ taskId, memberId, stepIndex, status:'LOCK', at, expiresAt }`을 둡니다.
+
+- 단계가 **작업 중(WORKING)** 이 되면 `scopeFiles`에 락을 걸고, 단계가 완료·실패·건너뜀이거나 작업을 삭제하면 풀립니다. TTL은 기본 2시간(30분~8시간 선택).
+- 다른 작업이 쥔 파일은 **빼앗지 않습니다** — 작업 착수 시 `🔒 락 충돌` 배지·경고·알림만 남기고, GitHub 워크플로에서 그 파일은 **읽기 전용(의견만)** + 커밋 비활성이 됩니다.
+  넘기려면 `[락 강제 해제하고 편집]`/`[강제로 가져오기]`를 눌러야 하고, 그 결정도 활동 로그에 남습니다.
+- **localStorage 기반 단일 브라우저 락**입니다 — 이 브라우저의 탭끼리만 유효하고 다른 기기·팀원과는 공유되지 않습니다(화면에 명시).
+
+**승인 레코드 (`task.approvals[]`)** — 커밋·PR·대규모 변경(200줄 이상/삭제 50줄 이상)·작업 삭제·단계 건너뛰기 확인 모달이
+`{ kind, status, summary, target, requestedBy, requestedAt, decidedBy, decidedAt }`를 남깁니다.
+
+- 모달을 열면 `PENDING` + phase `WAITING_APPROVAL`, **[확인]**은 `APPROVED`(커밋·PR이 끝나면 `PR_OPEN`으로), **[취소]·Esc**는 `REJECTED`로 기록되고 phase가 실제 기록으로 돌아갑니다.
+- 작업 상세의 **승인 이력** 카드에서 종류·결정·대상·결정자를 확인합니다. 승인은 결정을 남기는 기능이며 실행을 되돌리지 않고, 자동 merge는 하지 않습니다.
+
+**작업 로그 Markdown 내보내기** — 작업 상세 `[Markdown 파일 저장]`(예: `TASK-20261210-001-log.md`) 또는 `[클립보드로 복사]`.
+요약(상태·phase·진행·브랜치/커밋/PR·QA) · 목표 · 요구사항 · 수용 기준 · 단계 표 · phase 이력 · 승인 이력 · 파일 락 · 활동 타임라인 · QA 이슈가 한 파일에 들어가고, 어디에도 자동 업로드하지 않습니다.
+
 ### 단계별 피드백 재실행
 
 각 단계 결과 아래 `한 줄 수정 지시 → 재실행`. 이전 단계 결과 · 이 단계의 직전 결과 · 지시를 프롬프트에 넣어 다시 실행합니다.
@@ -420,7 +450,9 @@ AI OFFICE가 대신 만들어 주지 않습니다.
 python3 tests/verify.py      # 로컬 서버 기동 → 1440×900 / 390×844 헤드리스 검증 → 서버 종료
 ```
 
-검증 항목(220개): JS 모듈 로드(11개), 콘솔/페이지 오류 0건, 두 뷰포트(1440×900·390×844, 신규 UI는 360×640 추가) 가로 넘침 0px,
+검증 항목(243개, GitHub 실데이터 경로 포함 — 비인증 한도 시 AI/ 문서 검사 2개 SKIP): JS 모듈 로드(12개), 콘솔/페이지 오류 0건, 두 뷰포트(1440×900·390×844, 신규 UI는 360×640 추가) 가로 넘침 0px,
+**12상태 정의·시드/legacy 마이그레이션, 전이 허용/금지, 화면에서 상태 변경/재계산과 이력·활동 로그, 로컬 락 획득 4개·충돌 비탈취·강제 인수·해제,
+작업 로그 Markdown 복사·다운로드, 승인 PENDING→REJECTED/APPROVED와 phase 전이, 승인 이력 UI, 워크플로 락 보호·강제 해제, 390px 새 카드 넘침, 작업 목록 phase 배지**,
 **PIN 키 번들(내보내기 1줄·올바른 PIN 복원·잘못된 PIN 거절·localStorage/백업 JSON 미포함·전체 초기화) ·
 무료 API 상태판(키 있음·429 제한·폴백 가능)과 팀 키 번들 불러오기 모달 · 노션 [이름] 양식 복사(단계 결과·토론 합의안·작성자명 변경) ·
 worker.js 템플릿·릴레이 저장·확인·경유 호출(직접 호스트 호출 0, CORS 제한 NVIDIA NIM 포함)**,

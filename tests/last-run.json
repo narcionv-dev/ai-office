@@ -1,16 +1,16 @@
 {
-  "at": "2026-12-16T08:07:00",
+  "at": "2026-12-19T09:50:07",
   "ok": true,
   "results": [
     {
       "name": "app boots and modules load",
       "ok": true,
-      "detail": "window.AIOffice.version=1.7.0"
+      "detail": "window.AIOffice.version=1.8.0"
     },
     {
-      "name": "all 8 ES modules import cleanly",
+      "name": "all 12 ES modules import cleanly",
       "ok": true,
-      "detail": "data/planner/workflow/github/claude/llm/diff/app"
+      "detail": "data/planner/workflow/github/claude/llm/idem/diff/keyshare/relay/locks/app"
     },
     {
       "name": "seed: 6 AI members with connector schema",
@@ -145,7 +145,7 @@
     {
       "name": "START TASK opens Task Detail",
       "ok": true,
-      "detail": "TASK-20261216-001"
+      "detail": "TASK-20261219-001"
     },
     {
       "name": "Task Detail shows 9 pipeline steps",
@@ -160,12 +160,12 @@
     {
       "name": "GitHub workflow metadata attached",
       "ok": true,
-      "detail": "{\"stage\": \"task\", \"branch\": \"feat/task-20261216-001\"}"
+      "detail": "{\"stage\": \"task\", \"branch\": \"feat/task-20261219-001\"}"
     },
     {
       "name": "COPY PROMPT puts the full structured card on the clipboard",
       "ok": true,
-      "detail": "3383 chars, starts: '# AI OFFICE · TASK CARD (v1.0)\\n> 단계 1/9 — 요구사항 분'"
+      "detail": "3401 chars, starts: '# AI OFFICE · TASK CARD (v1.0)\\n> 단계 1/9 — 요구사항 분'"
     },
     {
       "name": "copying moves the step to WORKING",
@@ -180,27 +180,27 @@
     {
       "name": "step 2 (ChatGPT UX) card carries step 1's result",
       "ok": true,
-      "detail": "3599 chars"
+      "detail": "3616 chars"
     },
     {
       "name": "Task Detail renders the injected card in the UI",
       "ok": true,
-      "detail": "3599 chars"
+      "detail": "3616 chars"
     },
     {
       "name": "Muse card (step 3) includes both previous results",
       "ok": true,
-      "detail": "3615 chars"
+      "detail": "3632 chars"
     },
     {
       "name": "step 4 (Pickle 1) card receives Muse's result",
       "ok": true,
-      "detail": "3708 chars"
+      "detail": "3729 chars"
     },
     {
       "name": "activity log + notifications recorded the handoffs",
       "ok": true,
-      "detail": "activity=7"
+      "detail": "activity=12"
     },
     {
       "name": "state persists across reload (localStorage ai_office_state_v1)",
@@ -225,7 +225,7 @@
     {
       "name": "Create Fix Task builds the fix loop (ChatGPT → Pickle 1 → QA)",
       "ok": true,
-      "detail": "{\"id\": \"TASK-20261216-002\", \"parent\": \"TASK-20261216-001\", \"steps\": 4, \"type\": \"FIX\"}"
+      "detail": "{\"id\": \"TASK-20261219-002\", \"parent\": \"TASK-20261219-001\", \"steps\": 4, \"type\": \"FIX\"}"
     },
     {
       "name": "new project can be added",
@@ -295,7 +295,7 @@
     {
       "name": "COPY PROMPT carries the reassigned AI's name, roles, model and instructions",
       "ok": true,
-      "detail": "3432 chars"
+      "detail": "3453 chars"
     },
     {
       "name": "PASTE RESULT from the custom AI completes the step and readies the next one",
@@ -370,7 +370,7 @@
     {
       "name": "[복사 후 열기 ↗] copies the Claude card and opens its link",
       "ok": true,
-      "detail": "opened=['https://claude.ai/'], step=WORKING, 3140 chars"
+      "detail": "opened=['https://claude.ai/'], step=WORKING, 3158 chars"
     },
     {
       "name": "step whose AI has no link shows no open button",
@@ -450,17 +450,17 @@
     {
       "name": "API 응답에 프로바이더·모델·토큰 메타가 기록된다",
       "ok": true,
-      "detail": "[{\"provider\": \"anthropic\", \"providerLabel\": \"Anthropic (Claude)\", \"memberId\": \"ai-claude-api\", \"memberName\": \"Claude (API)\", \"model\": \"claude-sonnet-4-20250514\", \"requestedModel\": \"claude-sonnet-4-20250514\", \"latencyMs\": 22, \"at\": \"2026-12-15T23:04:41.421Z\", \"stopReason\": \"end_turn\", \"inputTokens\": "
+      "detail": "[{\"provider\": \"anthropic\", \"providerLabel\": \"Anthropic (Claude)\", \"memberId\": \"ai-claude-api\", \"memberName\": \"Claude (API)\", \"model\": \"claude-sonnet-4-20250514\", \"requestedModel\": \"claude-sonnet-4-20250514\", \"latencyMs\": 22, \"at\": \"2026-12-19T00:47:30.852Z\", \"stopReason\": \"end_turn\", \"inputTokens\": "
     },
     {
       "name": "작업 화면에 API 응답 결과와 프로바이더/모델 메타가 보인다",
       "ok": true,
-      "detail": "작업 / TASK-20261216-004 렌즈 비교 화면에 API 실행 단계를 붙여 검증 RUNNING MEDIUM FEATURE 까비오피스 C"
+      "detail": "작업 / TASK-20261219-004 렌즈 비교 화면에 API 실행 단계를 붙여 검증 RUNNING 5/12 Diff 준비 MEDIUM FE"
     },
     {
       "name": "6개 키를 넣어도 localStorage에는 키 값이 없다",
       "ok": true,
-      "detail": "124509 chars"
+      "detail": "137561 chars"
     },
     {
       "name": "Cohere v2 실제 요청 형식(모델·messages·max_tokens·Bearer)으로 연결 테스트",
@@ -500,7 +500,7 @@
     {
       "name": "429 자동 폴백: Gemini 한도 → Groq로 이어서 성공, 결과 저장",
       "ok": true,
-      "detail": "{\"calls\": [\"gemini\", \"groq\"], \"run\": {\"provider\": \"groq\", \"providerLabel\": \"Groq\", \"memberId\": \"ai-groq-gpt-oss\", \"memberName\": \"Groq GPT-OSS (무료 개발)\", \"model\": \"openai/gpt-oss-120b\", \"requestedModel\": \"openai/gpt-oss-120b\", \"latencyMs\": 17, \"at\": \"2026-12-15T23:04:47.052Z\", \"stopReason\": \"stop\", \"inputTokens\": 9, \"out"
+      "detail": "{\"calls\": [\"gemini\", \"groq\"], \"run\": {\"provider\": \"groq\", \"providerLabel\": \"Groq\", \"memberId\": \"ai-groq-gpt-oss\", \"memberName\": \"Groq GPT-OSS (무료 개발)\", \"model\": \"openai/gpt-oss-120b\", \"requestedModel\": \"openai/gpt-oss-120b\", \"latencyMs\": 20, \"at\": \"2026-12-19T00:47:36.522Z\", \"stopReason\": \"stop\", \"inputTokens\": 9, \"out"
     },
     {
       "name": "폴백 이력이 응답 메타·활동 로그·화면에 남는다",
@@ -533,14 +533,24 @@
       "detail": "overflow=0px"
     },
     {
-      "name": "GitHub 403/한도 초과 시 앱이 가짜 데이터 대신 원인과 안내를 표시",
+      "name": "GitHub tab loads real narcionv-dev/kkabi-office data",
       "ok": true,
-      "detail": "GITHUB & DOCS GitHub·문서 공개 저장소는 토큰 없이 읽습니다. 실제 api.github.com 응답만 표시하고, 없는 것을 있는 것처럼 그리지 않습니다. 까비오피스 · kkabi-office 만화뷰어 · comic-viewer-android 밈 키보드 · k-meme-a"
+      "detail": "GITHUB & DOCS GitHub·문서 공개 저장소는 토큰 없이 읽습니다. 실제 api.github.com 응답만 표시하고, 없는 것을 있는"
     },
     {
-      "name": "실데이터 없음이 화면에 명시됨(모른 채 성공처럼 그리지 않음)",
+      "name": "no GitHub error notice",
       "ok": true,
       "detail": ""
+    },
+    {
+      "name": "AI/ docs listed from the repo",
+      "ok": true,
+      "detail": "docs=7"
+    },
+    {
+      "name": "AI/MASTER.md content is the real file",
+      "ok": true,
+      "detail": "5148 chars"
     },
     {
       "name": "워크플로 1단계: 루트 파일 목록(폴더 우선·이름순)",
@@ -570,12 +580,12 @@
     {
       "name": "수정안 입력 → diff +2 / -1 즉시 갱신(색상 라인·단계 표시)",
       "ok": true,
-      "detail": "{\"stats\": [\"+2\", \"-1\"], \"add\": 2, \"del\": 1, \"stages\": [true, true, true, false], \"commitDisabled\": false, \"branch\": \"feature/update-app-20261216-0804\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
+      "detail": "{\"stats\": [\"+2\", \"-1\"], \"add\": 2, \"del\": 1, \"stages\": [true, true, true, false], \"commitDisabled\": false, \"branch\": \"feature/update-app-20261219-0947\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
     },
     {
       "name": "새 브랜치·커밋 메시지·PR 제목 자동 제안",
       "ok": true,
-      "detail": "{\"branch\": \"feature/update-app-20261216-0804\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
+      "detail": "{\"branch\": \"feature/update-app-20261219-0947\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
     },
     {
       "name": "원본 복원 → '변경 없음' + 커밋 비활성",
@@ -600,7 +610,7 @@
     {
       "name": "커밋 확인 모달에 저장소·파일·브랜치·diff 요약",
       "ok": true,
-      "detail": "ℹ️ narcionv-dev/kkabi-office · js/app.js · 새 브랜치 feature/update-app-js-test → main · +2 / -1 · 커밋: feat: app.js 검증 수정 (AI OFFICE) — 실제 GitHub에 기록됩니다."
+      "detail": "ℹ️ narcionv-dev/kkabi-office · js/app.js · 새 브랜치 feature/update-app-js-test → main · +2 / -1 · 커밋: feat: app.js 검증 수정 (AI OFFICE) — 실제 GitHub에 기록됩니다. — 승인 종류: 커"
     },
     {
       "name": "커밋·PR 요청: 브랜치 생성 → PR 브랜치에 커밋 → PR(base=main)",
@@ -650,7 +660,7 @@
     {
       "name": "파일을 고르면 작업 결과가 수정안(diff)으로 들어가고 브랜치·PR 제목이 작업 기준으로 채워진다",
       "ok": true,
-      "detail": "{\"branch\": \"feature/app-task-20261210-001-20261216-0805\", \"title\": \"[TASK-20261210-001] 렌즈 설계 탭 DBL 슬라이더 마감 — 요구사항 분석\", \"diffRows\": 22}"
+      "detail": "{\"branch\": \"feature/app-task-20261210-001-20261219-0948\", \"title\": \"[TASK-20261210-001] 렌즈 설계 탭 DBL 슬라이더 마감 — 요구사항 분석\", \"diffRows\": 22}"
     },
     {
       "name": "overflow @390 · GitHub 워크플로(파일·에디터·diff)",
@@ -695,7 +705,7 @@
     {
       "name": "v150 · 단계별 피드백 재실행(API): 지시 + 직전 결과를 프롬프트에 넣고 실제 호출로 결과 갱신",
       "ok": true,
-      "detail": "{\"rev\": {\"attempt\": 3, \"at\": \"2026-12-15T23:05:31.197Z\", \"comment\": \"REVISION-COMMENT: 390px에서 카드 간격을 12px로 줄여줘\", \"source\": \"API_REVISION\", \"providerLabel\": \"Google Gemini\", \"model\": \"gemini-2.5-flash\", \"previousLength\": 15, \"length\": 14}, \"after\": \"WAITING\"}"
+      "detail": "{\"rev\": {\"attempt\": 3, \"at\": \"2026-12-19T00:48:21.087Z\", \"comment\": \"REVISION-COMMENT: 390px에서 카드 간격을 12px로 줄여줘\", \"source\": \"API_REVISION\", \"providerLabel\": \"Google Gemini\", \"model\": \"gemini-2.5-flash\", \"previousLength\": 15, \"length\": 14}, \"after\": \"WAITING\"}"
     },
     {
       "name": "v150 · 단계별 피드백 재실행(MANUAL): 수정 카드 복사·붙여넣기로 결과 갱신",
@@ -725,7 +735,7 @@
     {
       "name": "v150 · Create Fix Task: 재현 경로와 테스트 기준이 작업 설명·단계·카드로 넘어간다",
       "ok": true,
-      "detail": "{\"id\": \"TASK-20261216-007\", \"steps\": 4, \"reqRepro\": true, \"reqTest\": true, \"focus\": \"이슈의 재현 경로(Steps to Reproduce)를 그대로 따라가 원\", \"digest\": true, \"repro\": true, \"cardRepro\": true, \"cardTest\": true, \"cardLen\": 3414}"
+      "detail": "{\"id\": \"TASK-20261219-007\", \"steps\": 4, \"reqRepro\": true, \"reqTest\": true, \"focus\": \"이슈의 재현 경로(Steps to Reproduce)를 그대로 따라가 원\", \"digest\": true, \"repro\": true, \"cardRepro\": true, \"cardTest\": true, \"cardLen\": 3433}"
     },
     {
       "name": "v150 · overflow @390 · 병렬·토론 결과 + 재실행 폼",
@@ -765,7 +775,7 @@
     {
       "name": "v160 · PIN으로 API 키를 AIOFFICE-KEY:1: 1줄로 내보낸다(형식·길이)",
       "ok": true,
-      "detail": "434자 · AIOFFICE-KEY:1:UaxfYZAfLih9knCN80S…"
+      "detail": "434자 · AIOFFICE-KEY:1:0X-53Pn479CTiiFq9I5…"
     },
     {
       "name": "v160 · 번들에는 평문 키가 없고, localStorage·백업 JSON에도 키가 들어가지 않는다",
@@ -780,7 +790,7 @@
     {
       "name": "v160 · 올바른 PIN으로 불러오면 키가 sessionStorage에만 복원된다",
       "ok": true,
-      "detail": "{\"tone\": \"ok\", \"text\": \"✓\\n키 2개를 sessionStorage에 불러왔습니다 (번들 2026.12.16 08:05).\\n키 저장\\nGemini (무료 API)\\nGemini\\n키 저장\\nGroq (무료 API)\\nGroq\"}"
+      "detail": "{\"tone\": \"ok\", \"text\": \"✓\\n키 2개를 sessionStorage에 불러왔습니다 (번들 2026.12.19 09:48).\\n키 저장\\nGemini (무료 API)\\nGemini\\n키 저장\\nGroq (무료 API)\\nGroq\"}"
     },
     {
       "name": "v160 · #/dashboard 오늘의 무료 API 상태판: 무료 프로바이더별 연결됨/키 있음/폴백 가능",
@@ -807,8 +817,8 @@
       "ok": true,
       "detail": [
         "[까바]",
-        "## TASK-20261216-006 · 1단계 요구사항 분석 — 단계 결과",
-        "> AI OFFICE · 까비오피스 · 작성 까바 · 2026.12.16 08:06"
+        "## TASK-20261219-006 · 1단계 요구사항 분석 — 단계 결과",
+        "> AI OFFICE · 까비오피스 · 작성 까바 · 2026.12.19 09:48"
       ]
     },
     {
@@ -825,7 +835,7 @@
       "detail": {
         "head": [
           "[까바]",
-          "## TASK-20261216-006 · 1단계 요구사항 분석 — 토론 합의안 (Gemini (무료 API))"
+          "## TASK-20261219-006 · 1단계 요구사항 분석 — 토론 합의안 (Gemini (무료 API))"
         ],
         "consensus": "V160-GEM-CONSENSUS"
       }
@@ -937,12 +947,12 @@
     {
       "name": "v170 · ① 로컬 브리지 호출 — Bearer owner.key · 모델 ID · 작업 카드 본문 · Idempotency-Key 헤더",
       "ok": true,
-      "detail": "{\"state\": \"DONE\", \"hdr\": \"aioffice-step-8a069e90-9887-4b15-94e8-e9\", \"model\": \"probe-model\"}"
+      "detail": "{\"state\": \"DONE\", \"hdr\": \"aioffice-step-90d1f594-182c-4065-8e40-57\", \"model\": \"probe-model\"}"
     },
     {
       "name": "v170 · ③ 결과 화면에 Idempotency-Key와 '헤더로 보냄' 표시가 남는다",
       "ok": true,
-      "detail": "aioffice-step-8a069e90-9887-4b15-94e8-e95c0175"
+      "detail": "aioffice-step-90d1f594-182c-4065-8e40-5778695a"
     },
     {
       "name": "v170 · ③ 전송 중에는 버튼이 잠기고, 한 번 더 눌러도 같은 카드를 두 번 보내지 않는다",
@@ -972,17 +982,17 @@
     {
       "name": "v170 · ② 비교 표에 지연·길이 지표와 '가장 빠름/가장 긴 답변' 요약이 실제 응답 값으로 붙는다",
       "ok": true,
-      "detail": "[\"0.0s · 120자 · HTTP 200\", \"— · — · HTTP 500\", \"0.0s · 14자 · HTTP 200\"] | 응답 2/3 · 오류 1\n가장 빠름 Gemini (무료 API) 0.0s\n가장 긴 답변 Gemini (무료 API) 120자\n아직 채택한 답변이 없습니다"
+      "detail": "[\"0.0s · 120자 · HTTP 200\", \"— · — · HTTP 500\", \"0.0s · 14자 · HTTP 200\"] | 응답 2/3 · 오류 1\n가장 빠름 Picklimation (로컬) 0.0s\n가장 긴 답변 Gemini (무료 API) 120자\n아직 채택한 답변이 없습니다"
     },
     {
       "name": "v170 · ③ 비교 실행도 멤버별 Idempotency-Key를 쓰고, 로컬 브리지에만 헤더로 보낸다",
       "ok": true,
-      "detail": "{\"local\": \"aioffice-compare-6e8985d0-\", \"gem\": \"-\"}"
+      "detail": "{\"local\": \"aioffice-compare-4fa45539-\", \"gem\": \"-\"}"
     },
     {
       "name": "v170 · ② [이 답변 채택] — 고른 답변이 단계 결과가 되고 어느 멤버를 채택했는지 남는다",
       "ok": true,
-      "detail": "{\"applied\": {\"memberId\": \"ai-gemini-api\", \"name\": \"Gemini (무료 API)\", \"at\": \"2026-12-15T23:06:40.837Z\", \"applied\": \"RESULT\", \"key\": \"aioffice-compare-6e8985d0-b6a2-40af-afd5-d041199b552a:1\"}, \"result\":"
+      "detail": "{\"applied\": {\"memberId\": \"ai-gemini-api\", \"name\": \"Gemini (무료 API)\", \"at\": \"2026-12-19T00:49:29.619Z\", \"applied\": \"RESULT\", \"key\": \"aioffice-compare-4fa45539-2761-4d3e-adf9-af3cc33025e1:1\"}, \"result\":"
     },
     {
       "name": "v170 · ② 비교 모드는 2~4명만 — 5번째 선택은 막히고, 1명이면 실행 버튼이 잠긴다",
@@ -998,6 +1008,111 @@
       "name": "v170 · overflow @390 · 비교 패널(3명 결과 포함)",
       "ok": true,
       "detail": "overflow=0px"
+    },
+    {
+      "name": "v180 · ① 12상태 체계가 정의됐고 시드·기존 저장 Task가 phase로 마이그레이션된다",
+      "ok": true,
+      "detail": "{\"phases\": [\"REQUESTED\", \"MEETING\", \"ASSIGNED\", \"IN_PROGRESS\", \"DIFF_READY\", \"REVIEWING\", \"NEEDS_FIX\", \"WAITING_APPROVAL\", \"APPROVED\", \"PR_OPEN\", \"MERGED\", \"DONE\"], \"names\": [\"요청 접수\", \"회의·분석\", \"담당 배정\", \"작업 중\", \"Diff 준비\", \"검수 중\", \"수정 필요\", \"승인 대기\", \"승인 완료\", \"PR 생성\", \"Merge 완료\", \"완료\"], \"calls\": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], \"label\": \"단일 브라우저 락\", \"seedDone\": {\"phase\": \"DONE\", \"derived\": \"DO"
+    },
+    {
+      "name": "v180 · 로컬 락이 단일 브라우저 락임을 화면에 명시",
+      "ok": true,
+      "detail": "단일 브라우저 락"
+    },
+    {
+      "name": "v180 · 작업 상세 12단계 스테퍼 + 현재 상태 표시 + 허용되지 않은 전이는 선택 불가",
+      "ok": true,
+      "detail": "{\"chips\": 12, \"now\": \"6검수 중\", \"headerBadge\": true, \"disabled\": [\"REQUESTED\", \"MEETING\", \"ASSIGNED\"], \"text\": \"단계 상태 (12상태)\\n6/12 검수 중\\n1\\n요청 접수\\n2\\n회의·분석\\n3\\n담당 배정\\n4\\n작업 중\\n5\\nDiff 준비\\n6\\n검수 중\\n7\\n수정 필요\\n8\\n승인 대기\\n9\\n승인 완료\\n10\\nPR 생성\\n11\\nMerge 완료\\n12\\n완료\\nQA·테스트·최종 검수 단계 · 기존 TASK_STATUS(RUNNING)는"
+    },
+    {
+      "name": "v180 · 전이표: 허용/금지 판정 + 금지 전이는 거부되고 상태가 그대로 유지된다",
+      "ok": true,
+      "detail": "{\"allow\": true, \"deny\": false, \"gate\": true, \"same\": true, \"bad\": {\"ok\": false, \"changed\": false, \"from\": \"REVIEWING\", \"to\": \"REQUESTED\", \"reason\": \"FORBIDDEN\", \"message\": \"검수 중 → 요청 접수 전이는 허용되지 않습니다.\"}}"
+    },
+    {
+      "name": "v180 · 화면에서 단계 상태를 바꾸면 phase·이력·활동 로그에 남는다",
+      "ok": true,
+      "detail": "{\"phase\": \"IN_PROGRESS\", \"hist\": [\"IN_PROGRESS\"], \"acts\": 1}"
+    },
+    {
+      "name": "v180 · '기록에서 다시 계산'이 단계·승인에서 phase를 다시 맞춘다",
+      "ok": true,
+      "detail": "{\"phase\": \"REVIEWING\", \"derived\": \"REVIEWING\", \"history\": 2}"
+    },
+    {
+      "name": "v180 · 범위 파일 락 획득 — 4개 파일이 이 작업 소유로 잠긴다",
+      "ok": true,
+      "detail": "{\"kkabi-office\": [\"fx/index.css\", \"fx/index.html\", \"fx/lens-design.js\", \"sw.js\"]}"
+    },
+    {
+      "name": "v180 · 다른 작업이 락 중인 파일은 빼앗지 않고 충돌 배지·경고로 알린다(시작은 가능)",
+      "ok": true,
+      "detail": "{\"id\": \"TASK-20261219-001\", \"own\": \"TASK-20261210-001\", \"scope\": [\"fx/index.html\", \"fx/index.css\", \"fx/index.js\", \"sw.js\"], \"conflicts\": 1, \"warn\": \"!\\n다른 작업이 쥐고 있는 파일 3개 — 단계를 시작해도 빼앗지 않고, 워크플로에서 그 파일은 읽기만 됩니다.\", \"lockActivity\": 1}"
+    },
+    {
+      "name": "v180 · 강제로 가져오기 — 락 소유가 바뀌고 강제 해제가 기록된다",
+      "ok": true,
+      "detail": "{\"name\": \"TASK-20261219-001\", \"owner\": \"TASK-20261219-001\", \"force\": 1}"
+    },
+    {
+      "name": "v180 · 이 작업 락 해제 — 이 작업이 쥔 락이 0이 되고 다른 작업의 락은 그대로다",
+      "ok": true,
+      "detail": "{\"held\": 0, \"total\": 3, \"owner\": \"TASK-20261210-001\"}"
+    },
+    {
+      "name": "v180 · 작업 로그 Markdown — 상태·단계·승인·활동 타임라인이 들어간다",
+      "ok": true,
+      "detail": "{\"clip\": 2315, \"card\": 2315}"
+    },
+    {
+      "name": "v180 · 작업 로그를 .md 파일로 저장한다(다운로드 이벤트)",
+      "ok": true,
+      "detail": "TASK-20261210-001-log.md"
+    },
+    {
+      "name": "v180 · 커밋 확인 모달이 승인 레코드(PENDING·COMMIT·PR·대상)를 남기고 phase를 승인 대기로 옮긴다",
+      "ok": true,
+      "detail": "{\"count\": 2, \"kinds\": [\"COMMIT\", \"PR\"], \"kind\": \"PR\", \"status\": \"PENDING\", \"target\": \"narcionv-dev/kkabi-office · js/app.js · 새 브랜치 feature/app-task-20261210-001-20261219-0949 → main\", \"phase\": \"WAITING_APPROVAL\", \"modal\": \"ℹ️\\nnarcionv-dev/kkabi-office · js/app.js · 새 브랜치 feature/app-task-20261210-"
+    },
+    {
+      "name": "v180 · 확인 모달을 취소하면 승인이 '거절'로 기록되고 phase가 실제 상태로 돌아온다",
+      "ok": true,
+      "detail": "{\"status\": \"REJECTED\", \"decided\": true, \"phase\": \"REVIEWING\", \"derived\": \"REVIEWING\"}"
+    },
+    {
+      "name": "v180 · 승인하면 '승인'으로 기록되고 PR 생성 후 phase가 PR 생성으로 넘어간다",
+      "ok": true,
+      "detail": "{\"status\": \"APPROVED\", \"decidedBy\": \"user\", \"phase\": \"PR_OPEN\", \"pr\": 42, \"stage\": \"pr\", \"commit\": \"c0ffee1234567890\", \"acts\": 2}"
+    },
+    {
+      "name": "v180 · 작업 상세 승인 이력에 종류·결정·대상이 보인다",
+      "ok": true,
+      "detail": "{\"rows\": 4, \"len\": 819}"
+    },
+    {
+      "name": "v180 · 다른 작업이 락 중인 파일은 워크플로에서 읽기 전용(의견만) + 커밋 비활성",
+      "ok": true,
+      "detail": "{\"readonly\": true, \"notice\": true, \"noticeText\": \"🔒\\nREADME.md 은(는) 작업 TASK-20261209-002 1단계이(가) 락 중입니다.\\n단일 브라우저 락(localStorage) — 이 브라우저의 탭끼리만 유효합니다. 만료까지 2시간 남음.\\n다른 작업이 쓰는 파일은 덮어쓰지 않도록 편집·커밋을 막았습니다. 의견만 남기려면 메모를, 직접 고치려면 락을 해제하세요.\\n락 강제 해제하고 편집\\n락 정보 복사\", "
+    },
+    {
+      "name": "v180 · 락 강제 해제 후 편집 가능(락은 사라진다)",
+      "ok": true,
+      "detail": "{\"readonly\": false, \"notice\": false, \"owner\": null}"
+    },
+    {
+      "name": "v180 · phase 없는 기존 저장 상태도 migrate()가 phase·approvals·locks를 채우고 결과를 보존한다",
+      "ok": true,
+      "detail": "{\"phase\": \"PR_OPEN\", \"derived\": \"PR_OPEN\", \"approvals\": true, \"result\": 281, \"locks\": \"object\", \"pr\": 42}"
+    },
+    {
+      "name": "v180 · overflow @390 · 12상태·승인·락·로그 카드",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "v180 · 작업 목록에도 phase 배지가 보인다",
+      "ok": true,
+      "detail": "{\"rows\": 5, \"phases\": 5}"
     },
     {
       "name": "overflow @390 · dashboard",
@@ -1095,14 +1210,14 @@
       "detail": "overflow=0px"
     },
     {
-      "name": "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.7.0이다",
+      "name": "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.8.0이다",
       "ok": true,
-      "detail": "{\"html\": [\"1.7.0\", \"1.7.0\"], \"versions\": [\"1.7.0\"]}"
+      "detail": "{\"html\": [\"1.8.0\", \"1.8.0\"], \"versions\": [\"1.8.0\"]}"
     },
     {
       "name": "localStorage holds no token-like secret",
       "ok": true,
-      "detail": "246265 chars"
+      "detail": "278831 chars"
     },
     {
       "name": "sessionStorage only holds optional key slots (empty here)",

@@ -4,18 +4,30 @@
 
 ---
 
-## 최신 작업 — 2026-12-16 · v1.7.0 로컬 브리지 · 비교(Compare) · Idempotency-Key
+## 최신 작업 — 2026-12-19 · v1.8.0 Phase 3 (Task 12상태 머신 · 로컬 파일 락 · 승인 레코드 · 작업 로그 MD)
+
+- **Task**: `ai-office` 1단계 정적 구조 Phase 3 — ① `task.phase` 12상태 머신(기존 `TASK_STATUS` 5종 유지 + 파생·전이),
+  ② `js/locks.js` localStorage 단일 브라우저 파일 락(TTL·강제 해제·충돌 경고·워크플로 편집/커밋 보호),
+  ③ `task.approvals[]` 승인 레코드(커밋·PR·대규모 변경·삭제·건너뛰기 확인 모달과 연결, 취소는 거절),
+  ④ 작업 로그 Markdown 내보내기(파일 저장·클립보드)
+- **Status**: 구현·검증 완료 — 브랜치 `feat/phase3-task-locks-approvals`, PR 까비 검수·병합 대기(자동 merge 금지)
+- **핵심 구현**: `js/locks.js`(신규) · `js/data.js`(`TASK_PHASE`·`deriveTaskPhase`·`normalizeTask`·`APPROVAL_KINDS`·`state.locks`),
+  `js/workflow.js`(`PHASE_TRANSITIONS`·`transitionTask`·`syncTaskPhase`·`requestApproval`/`decideApproval`·`taskLogMarkdown`·단계 락 연동),
+  `js/app.js`(단계 상태·승인 이력·파일 락·로그 카드, `approvalConfirm`, 락/로그 액션, 워크플로 락 보호)
+- **검증**: `python3 -u tests/verify.py` **ALL PASS (243/243)** — Phase 3 검사 21개 추가 · 캐시 버전 `1.8.0` 일괄 ·
+  1440×900·390×844 가로 넘침 0px · 콘솔/페이지 오류 0건 · 스크린샷 `work/ai-office-phase3-shots/ai-office-phase3-*.png`
+- **Next**: 까비 검수·병합 후 Pages 배포 확인, Phase 3 한계(단일 브라우저 락)는 Phase 12/§37 2단계(Worker KV)에서 확장
+
+아래는 직전 작업(v1.7.0) 지시서입니다.
+
+---
+
+## 2026-12-16 · v1.7.0 로컬 브리지 · 비교(Compare) · Idempotency-Key
 
 - **Task**: 승인된 개선 3가지를 실제 동작 코드로 적용 — ① Picklimation·Modutomation 로컬 브리지 프리셋(owner.key Bearer · 모델 ID 직접 입력),
   ② 여러 AI 나란히 비교(2~4명 · `Promise.allSettled` · 채택), ③ 실행마다 `Idempotency-Key` + 타임아웃/네트워크 끊김 시 `uncertain(전송 확인 필요)` 보류
-- **Status**: 구현·검증 완료 (`main`은 까비 검수·병합 대기)
-- **핵심 구현**: `js/idem.js`(신규 · 키·상태·안내 문구) · `js/llm.js`(`localProviderFor` · `localBridgeRisk` · `idempotencyHeaderAllowed` · `NO_MODEL`),
-  `js/workflow.js`(`COMPARE_MODE` · `COMPARE_LIMITS` · `applyCompareResult`), `js/app.js`(`#local-bridge` 카드·`#compare-panel`·`#idem-panel`·액션 9개),
-  `js/data.js`(`LOCAL_BRIDGES`·프리셋 3종·`settings.idempotencyHeader`)
-- **검증**: `python3 -u tests/verify.py` **ALL PASS (220/220)** · 캐시 버전 `1.7.0` 일괄 · 1440×900·390×844 가로 넘침 0px · 콘솔/페이지 오류 0건
-  · 스크린샷 `work/ai-office-shots/ai-office-v170-*.png`
-- **Next**: 미니앱 `7c9d6294-3e81-4238-91b6-7a1f89e10030` 동기화(사용자 보고 후), 로컬 브리지 실연결 확인은 사용자 PC에서
-  (배포 HTTPS 페이지는 loopback 호출이 막힐 수 있음 — 로컬 실행 또는 HTTPS 터널)
+- **Status**: 구현·검증 완료 (`main` 병합됨)
+- **검증**: `tests/verify.py` **ALL PASS (220/220)** · 캐시 버전 `1.7.0` 일괄
 
 아래는 직전 작업(v1.6.1) 지시서입니다.
 

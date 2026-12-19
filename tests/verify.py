@@ -32,6 +32,7 @@ WF_SHOTS = WORKSPACE / "work" / "ai-office-shots"
 FREE_SHOTS = WORKSPACE / "work" / "ai-office-free-api-shots"
 V150_SHOTS = WORKSPACE / "work" / "ai-office-v150-shots"
 V160_SHOTS = WORKSPACE / "work" / "ai-office-v160-shots"
+WORK = WORKSPACE / "work"
 
 results = []
 
@@ -285,7 +286,7 @@ def run(headed=False):
             page.goto(f"{base}/#/dashboard", wait_until="load")
             page.wait_for_selector(".hero h1", timeout=15000)
             version = page.evaluate("() => window.AIOffice && window.AIOffice.version")
-            check("app boots and modules load", version == "1.7.0", f"window.AIOffice.version={version}")
+            check("app boots and modules load", version == "1.8.0", f"window.AIOffice.version={version}")
             asset_v = page.evaluate(
                 "() => { const s = document.querySelector('script[type=module]'); return s ? (s.getAttribute('src') || '').split('v=')[1] || '1' : '1'; }"
             )
@@ -293,7 +294,7 @@ def run(headed=False):
             modules = page.evaluate(
                 """async () => {
                     const out = [];
-                    for (const m of ['data','planner','workflow','github','claude','llm','idem','diff','keyshare','relay','app']) {
+                    for (const m of ['data','planner','workflow','github','claude','llm','idem','diff','keyshare','relay','locks','app']) {
                       try { await import(`./js/${m}.js?v=__V__`); out.push([m,'ok']); }
                       catch (e) { out.push([m, String(e && e.message || e)]); }
                     }
@@ -301,7 +302,7 @@ def run(headed=False):
                 }""".replace("__V__", str(asset_v))
             )
             bad = [m for m, s in modules if s != "ok"]
-            check("all 8 ES modules import cleanly", not bad, json.dumps(modules, ensure_ascii=False) if bad else "data/planner/workflow/github/claude/llm/diff/app")
+            check("all 12 ES modules import cleanly", not bad, json.dumps(modules, ensure_ascii=False) if bad else "data/planner/workflow/github/claude/llm/idem/diff/keyshare/relay/locks/app")
 
             state0 = page.evaluate("() => JSON.parse(JSON.stringify(window.AIOffice.getState()))")
             check(
@@ -3935,6 +3936,455 @@ def run(headed=False):
             page.wait_for_timeout(400)
             v170_shot(page, "ai-office-v170-team-1440.png")
 
+            # ── 9h. v1.8.0 (Phase 3) — 12상태 머신 · 로컬 락 · 승인 · MD 내보내기 ──
+            # 전용 컨텍스트: 락·승인이 얽히지 않게 seed 상태에서 출발한다.
+            p3dir = WORK / "ai-office-phase3-shots"
+            p3dir.mkdir(parents=True, exist_ok=True)
+
+            def p3_shot(pg, name):
+                try:
+                    pg.wait_for_function("() => document.querySelectorAll('.toast').length === 0", timeout=5000)
+                except Exception:
+                    pass
+                pg.evaluate("() => window.scrollTo(0, 0)")
+                pg.wait_for_timeout(280)
+                pg.screenshot(path=str(p3dir / name))
+
+            p3ctx = browser.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR")
+            p3ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=base)
+            p3ctx.add_init_script(
+                "try { sessionStorage.setItem('ai_office_gh_pat', 'ghp_verify000000000000000000000000000000'); } catch (e) {}"
+            )
+            p3page = p3ctx.new_page()
+            p3page.on("pageerror", lambda e: page_errors.append("[phase3] " + str(e)))
+            p3page.on("console", lambda m: on_console(m, "[phase3] "))
+            p3page.route("https://api.github.com/**", gh_mock)
+            p3page.goto(f"{base}/#/tasks/TASK-20261210-001", wait_until="load")
+            p3page.wait_for_selector("#phase-card", timeout=15000)
+            p3page.wait_for_timeout(400)
+
+            PHASES = [
+                "REQUESTED", "MEETING", "ASSIGNED", "IN_PROGRESS", "DIFF_READY", "REVIEWING",
+                "NEEDS_FIX", "WAITING_APPROVAL", "APPROVED", "PR_OPEN", "MERGED", "DONE",
+            ]
+            p3_info = p3page.evaluate(
+                """() => ({
+                    phases: window.AIOffice.phases.map((p) => p.key),
+                    names: window.AIOffice.phases.map((p) => p.name),
+                    calls: window.AIOffice.phases.map((p) => p.n),
+                    label: window.AIOffice.locks.LOCK_SCOPE_LABEL,
+                    seedDone: window.AIOffice.phaseOf('TASK-20261209-002'),
+                    seedPlanned: window.AIOffice.phaseOf('TASK-20261212-001'),
+                    seedRunning: window.AIOffice.phaseOf('TASK-20261210-001'),
+                    approvals: window.AIOffice.getState().tasks.map((t) => Array.isArray(t.approvals)),
+                    history: window.AIOffice.getState().tasks.map((t) => Array.isArray(t.phaseHistory)),
+                })"""
+            )
+            check(
+                "v180 · ① 12상태 체계가 정의됐고 시드·기존 저장 Task가 phase로 마이그레이션된다",
+                p3_info["phases"] == PHASES
+                and p3_info["calls"] == list(range(1, 13))
+                and len(set(p3_info["names"])) == 12
+                and p3_info["seedDone"]["phase"] == "DONE"
+                and p3_info["seedDone"]["derived"] == "DONE"
+                and p3_info["seedPlanned"]["phase"] == "REQUESTED"
+                and p3_info["seedRunning"]["phase"] == "REVIEWING"
+                and all(p3_info["approvals"])
+                and all(p3_info["history"]),
+                json.dumps(p3_info, ensure_ascii=False)[:400],
+            )
+            check(
+                "v180 · 로컬 락이 단일 브라우저 락임을 화면에 명시",
+                p3_info["label"] == "단일 브라우저 락"
+                and "단일 브라우저 락" in p3page.locator("#locks-card").inner_text()
+                and "localStorage" in p3page.locator("#locks-card").inner_text(),
+                p3_info["label"],
+            )
+            phase_ui = p3page.evaluate(
+                """() => ({
+                    chips: document.querySelectorAll('#phase-card .phase-step').length,
+                    now: (document.querySelector('#phase-card .phase-step.is-now') || {}).textContent,
+                    headerBadge: document.querySelector('.page-head .tag-row .badge[title]') ? true : false,
+                    disabled: Array.from(document.querySelectorAll('[data-input=\"phase-select\"] option')).filter((o) => o.disabled).map((o) => o.value),
+                    text: document.querySelector('#phase-card').innerText,
+                })"""
+            )
+            check(
+                "v180 · 작업 상세 12단계 스테퍼 + 현재 상태 표시 + 허용되지 않은 전이는 선택 불가",
+                phase_ui["chips"] == 12
+                and "검수 중" in (phase_ui["now"] or "")
+                and "REQUESTED" in phase_ui["disabled"]
+                and "DONE" not in phase_ui["disabled"]
+                and "전이 불가" in phase_ui["text"],
+                json.dumps(phase_ui, ensure_ascii=False)[:300],
+            )
+
+            # 전이 규칙: 허용/금지 + 활동 로그
+            rules = p3page.evaluate(
+                """() => {
+                    const W = window.AIOffice.workflow;
+                    return {
+                        allow: W.canTransition('REVIEWING', 'DONE'),
+                        deny: W.canTransition('REQUESTED', 'DONE'),
+                        gate: W.canTransition('REQUESTED', 'WAITING_APPROVAL'),
+                        same: W.canTransition('DONE', 'DONE'),
+                        bad: window.AIOffice.setPhase('TASK-20261210-001', 'REQUESTED'),
+                    };
+                }"""
+            )
+            check(
+                "v180 · 전이표: 허용/금지 판정 + 금지 전이는 거부되고 상태가 그대로 유지된다",
+                rules["allow"] and not rules["deny"] and rules["gate"] and rules["same"]
+                and rules["bad"]["ok"] is False
+                and rules["bad"]["reason"] == "FORBIDDEN"
+                and p3page.evaluate("() => window.AIOffice.phaseOf('TASK-20261210-001').phase") == "REVIEWING",
+                json.dumps(rules, ensure_ascii=False)[:300],
+            )
+
+            # UI로 상태 변경(검수 중 → 작업 중) 후 기록 재계산으로 복귀
+            p3page.select_option('[data-input="phase-select"]', "IN_PROGRESS")
+            p3page.click('[data-action="phase-set"]')
+            p3page.wait_for_timeout(450)
+            changed = p3page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    return {phase: t.phase, hist: t.phaseHistory.map((h) => h.to), acts: window.AIOffice.getState().activity.filter((a) => a.type === 'TASK_PHASE').length};
+                }"""
+            )
+            check(
+                "v180 · 화면에서 단계 상태를 바꾸면 phase·이력·활동 로그에 남는다",
+                changed["phase"] == "IN_PROGRESS" and changed["hist"][-1] == "IN_PROGRESS" and changed["acts"] >= 1,
+                json.dumps(changed, ensure_ascii=False),
+            )
+            p3page.click('[data-action="phase-sync"]')
+            p3page.wait_for_timeout(450)
+            resynced = p3page.evaluate("() => window.AIOffice.phaseOf('TASK-20261210-001')")
+            check(
+                "v180 · '기록에서 다시 계산'이 단계·승인에서 phase를 다시 맞춘다",
+                resynced["phase"] == "REVIEWING" and resynced["derived"] == "REVIEWING" and resynced["history"] >= 2,
+                json.dumps(resynced, ensure_ascii=False),
+            )
+
+            # 파일 락: 획득 → 다른 작업과 충돌 → 강제 인수 → 해제
+            p3page.click('[data-action="lock-acquire"]')
+            p3page.wait_for_timeout(500)
+            lock1 = p3page.evaluate(
+                """() => ({
+                    locks: window.AIOffice.lockState(),
+                    badges: Array.from(document.querySelectorAll('#locks-card .badge')).map((b) => b.textContent.trim()),
+                    held: document.querySelectorAll('#locks-card .data-row').length,
+                })"""
+            )
+            kk = lock1["locks"].get("kkabi-office", {}) if isinstance(lock1["locks"], dict) else {}
+            check(
+                "v180 · 범위 파일 락 획득 — 4개 파일이 이 작업 소유로 잠긴다",
+                len(kk) == 4 and "fx/index.html" in kk and kk["fx/index.html"]["taskId"] == "TASK-20261210-001"
+                and kk["fx/index.html"]["status"] == "LOCK" and bool(kk["fx/index.html"]["expiresAt"])
+                and lock1["badges"].count("LOCK") == 4,
+                json.dumps({k: sorted(v) for k, v in lock1["locks"].items()}, ensure_ascii=False)[:300],
+            )
+            p3_shot(p3page, "ai-office-phase3-task-1440.png")
+
+            # 두 번째 작업: 같은 범위 파일 → 시작은 되지만 락은 빼앗지 않고 경고
+            p3page.goto(f"{base}/#/command")
+            p3page.wait_for_selector("#command-input", timeout=8000)
+            p3page.fill("#command-input", "까비오피스 렌즈 비교 카드 간격을 고쳐줘")
+            p3page.click('[data-action="plan-task"]')
+            p3page.wait_for_selector("text=생성된 작업 계획", timeout=8000)
+            p3page.click('[data-action="start-task"]')
+            p3page.wait_for_selector("#locks-card", timeout=10000)
+            p3page.wait_for_timeout(450)
+            lock2 = p3page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    const t = s.tasks[0];
+                    const locks = window.AIOffice.lockState();
+                    const owner = (locks['kkabi-office'] || {})['fx/index.html'];
+                    return {id: t.id, own: owner ? owner.taskId : '', scope: t.scopeFiles,
+                            conflicts: document.querySelectorAll('[data-lock-conflict]').length,
+                            warn: Array.from(document.querySelectorAll('.notice.warn')).map((n) => n.innerText).join(' '),
+                            lockActivity: s.activity.filter((a) => a.type === 'LOCK_CONFLICT').length};
+                }"""
+            )
+            check(
+                "v180 · 다른 작업이 락 중인 파일은 빼앗지 않고 충돌 배지·경고로 알린다(시작은 가능)",
+                lock2["own"] == "TASK-20261210-001"
+                and lock2["conflicts"] >= 1
+                and "다른 작업이" in lock2["warn"]
+                and "빼앗지 않고" in lock2["warn"]
+                and lock2["lockActivity"] >= 1,
+                json.dumps(lock2, ensure_ascii=False)[:300],
+            )
+            p3page.click('[data-action="lock-force-one"][data-path="fx/index.html"]')
+            p3page.wait_for_timeout(500)
+            lock3 = p3page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    const owner = (window.AIOffice.lockState()['kkabi-office'] || {})['fx/index.html'];
+                    return {name: s.tasks[0].id, owner: owner ? owner.taskId : '', force: s.activity.filter((a) => a.type === 'LOCK_FORCE').length};
+                }"""
+            )
+            check(
+                "v180 · 강제로 가져오기 — 락 소유가 바뀌고 강제 해제가 기록된다",
+                lock3["owner"] == lock3["name"] and lock3["force"] >= 1,
+                json.dumps(lock3, ensure_ascii=False),
+            )
+            p3page.click('[data-action="lock-release"]')
+            p3page.wait_for_timeout(450)
+            lock4 = p3page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    const held = window.AIOffice.locks.locksHeldByTask(s, s.tasks[0].id).length;
+                    const map = window.AIOffice.lockState()['kkabi-office'] || {};
+                    const owners = [...new Set(Object.values(map).map((l) => l.taskId))];
+                    return {held, total: Object.keys(map).length, owner: owners[0] || ''};
+                }"""
+            )
+            check(
+                "v180 · 이 작업 락 해제 — 이 작업이 쥔 락이 0이 되고 다른 작업의 락은 그대로다",
+                lock4["held"] == 0 and lock4["total"] == 3 and lock4["owner"] == "TASK-20261210-001",
+                json.dumps(lock4, ensure_ascii=False),
+            )
+
+            # 작업 로그 Markdown 내보내기(클립보드 + 파일 다운로드)
+            p3page.goto(f"{base}/#/tasks/TASK-20261210-001", wait_until="load")
+            p3page.wait_for_selector('[data-action="task-log-copy"]', timeout=10000)
+            p3page.click('[data-action="task-log-copy"]')
+            p3page.wait_for_timeout(600)
+            log_clip = p3page.evaluate("() => navigator.clipboard.readText()")
+            log_ui = p3page.evaluate("() => ({len: (window.AIOffice.lastTaskLog() || '').length, card: document.querySelector('#task-log-card').innerText})")
+            check(
+                "v180 · 작업 로그 Markdown — 상태·단계·승인·활동 타임라인이 들어간다",
+                log_clip.startswith("# TASK-20261210-001")
+                and "## 단계" in log_clip
+                and "## 승인 이력" in log_clip
+                and "## 활동 타임라인" in log_clip
+                and "| 단계 (phase) |" in log_clip
+                and log_ui["len"] == len(log_clip)
+                and "TASK-20261210-001-log.md" in log_ui["card"],
+                json.dumps({"clip": len(log_clip), "card": log_ui["len"]}, ensure_ascii=False),
+            )
+            try:
+                with p3page.expect_download(timeout=8000) as dl:
+                    p3page.click('[data-action="task-log-md"]')
+                dl_name = dl.value.suggested_filename
+                dl_path = p3dir / "download-check.md"
+                dl.value.save_as(str(dl_path))
+                dl_ok = dl_name == "TASK-20261210-001-log.md" and dl_path.read_text(encoding="utf-8").startswith("# TASK-20261210-001")
+            except Exception as err:  # noqa: BLE001 - 다운로드 실패도 검사 결과로 남긴다
+                dl_name = f"error: {err}"
+                dl_ok = False
+            check("v180 · 작업 로그를 .md 파일로 저장한다(다운로드 이벤트)", dl_ok, dl_name)
+
+            # 승인 레코드: 워크플로 커밋 확인 모달 → 취소(거절) → 재시도(승인)
+            p3page.goto(f"{base}/#/tasks/TASK-20261210-001", wait_until="load")
+            p3page.wait_for_selector('[data-change="step-assignee"]', timeout=10000)
+            p3page.locator('[data-action="select-step"]').first.click()
+            p3page.wait_for_timeout(300)
+            p3page.click('[data-action="send-to-workflow"]')
+            p3page.wait_for_function("() => location.hash.startsWith('#/github')", timeout=10000)
+            p3page.wait_for_selector('[data-action="wf-dir"][data-path="js"]', timeout=15000)
+            p3page.click('[data-action="wf-dir"][data-path="js"]')
+            p3page.wait_for_selector('[data-action="wf-open"][data-path="js/app.js"]', timeout=15000)
+            p3page.click('[data-action="wf-open"][data-path="js/app.js"]')
+            p3page.wait_for_function(
+                "() => { const t = document.querySelector('textarea[data-input=\"wf-draft\"]'); return t && t.value.length > 0; }",
+                timeout=15000,
+            )
+            p3page.wait_for_timeout(300)
+            p3page.click('[data-action="wf-commit"]')
+            p3page.wait_for_selector('[data-action="do-wf-commit"]', timeout=8000)
+            pend = p3page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const a = t.approvals[t.approvals.length - 1];
+                    return {count: t.approvals.length, kinds: t.approvals.map((x) => x.kind).sort(), kind: a.kind, status: a.status,
+                            target: a.target, phase: t.phase, modal: document.querySelector('.modal-body').innerText};
+                }"""
+            )
+            check(
+                "v180 · 커밋 확인 모달이 승인 레코드(PENDING·COMMIT·PR·대상)를 남기고 phase를 승인 대기로 옮긴다",
+                pend["count"] >= 2
+                and pend["kinds"] == ["COMMIT", "PR"]
+                and pend["status"] == "PENDING"
+                and "js/app.js" in pend["target"]
+                and pend["phase"] == "WAITING_APPROVAL"
+                and "승인 종류: 커밋 · PR" in pend["modal"],
+                json.dumps(pend, ensure_ascii=False)[:300],
+            )
+            p3page.click('.modal-foot [data-action="close-modal"]')
+            p3page.wait_for_timeout(500)
+            rejected = p3page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const a = t.approvals[t.approvals.length - 1];
+                    return {status: a.status, decided: !!a.decidedAt, phase: t.phase, derived: window.AIOffice.phaseOf(t.id).derived};
+                }"""
+            )
+            check(
+                "v180 · 확인 모달을 취소하면 승인이 '거절'로 기록되고 phase가 실제 상태로 돌아온다",
+                rejected["status"] == "REJECTED" and rejected["decided"] and rejected["phase"] != "WAITING_APPROVAL"
+                and rejected["phase"] == rejected["derived"],
+                json.dumps(rejected, ensure_ascii=False),
+            )
+            p3page.fill('textarea[data-input="wf-draft"]', MOCK_APP_JS.replace("line4 = 4;", "line4 = 45;"))
+            p3page.wait_for_timeout(250)
+            p3page.click('[data-action="wf-commit"]')
+            p3page.wait_for_selector('[data-action="do-wf-commit"]', timeout=8000)
+            writes_phase3 = len(wf_writes)
+            p3page.click('[data-action="do-wf-commit"]')
+            p3page.wait_for_selector('.wf-result', timeout=25000)
+            p3page.wait_for_timeout(400)
+            approved = p3page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const a = t.approvals[t.approvals.length - 1];
+                    return {status: a.status, decidedBy: a.decidedBy, phase: t.phase, pr: t.github.pr, stage: t.github.stage,
+                            commit: t.github.commit, acts: window.AIOffice.getState().activity.filter((x) => x.type === 'APPROVAL_APPROVED').length};
+                }"""
+            )
+            check(
+                "v180 · 승인하면 '승인'으로 기록되고 PR 생성 후 phase가 PR 생성으로 넘어간다",
+                approved["status"] == "APPROVED" and approved["decidedBy"] == "user"
+                and approved["pr"] == 42 and approved["stage"] == "pr"
+                and approved["phase"] == "PR_OPEN" and bool(approved["commit"])
+                and approved["acts"] >= 1
+                and len(wf_writes) > writes_phase3,
+                json.dumps(approved, ensure_ascii=False)[:300],
+            )
+            p3page.goto(f"{base}/#/tasks/TASK-20261210-001", wait_until="load")
+            p3page.wait_for_selector("#approvals-card", timeout=10000)
+            p3page.wait_for_timeout(350)
+            appr_ui = p3page.evaluate(
+                """() => ({text: document.querySelector('#approvals-card').innerText, rows: document.querySelectorAll('#approvals-card .data-row').length,
+                             approvals: window.AIOffice.approvals('TASK-20261210-001').length})"""
+            )
+            check(
+                "v180 · 작업 상세 승인 이력에 종류·결정·대상이 보인다",
+                appr_ui["rows"] >= 2
+                and "커밋" in appr_ui["text"]
+                and "승인" in appr_ui["text"]
+                and "거절" in appr_ui["text"]
+                and "PR" in appr_ui["text"]
+                and appr_ui["approvals"] >= 2,
+                json.dumps({"rows": appr_ui["rows"], "len": len(appr_ui["text"])}, ensure_ascii=False),
+            )
+            p3_shot(p3page, "ai-office-phase3-approvals-1440.png")
+
+            # 워크플로 파일 락 보호: 다른 작업이 쥔 파일은 편집·커밋이 막힌다
+            p3page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    window.AIOffice.locks.acquireLock(s, {projectId: 'kkabi-office', path: 'README.md', taskId: 'TASK-20261209-002', memberId: 'pickle1', stepIndex: 1});
+                    localStorage.setItem('ai_office_state_v1', JSON.stringify(s));
+                }"""
+            )
+            # index.html 경로로 이동해 문서를 새로 로드한다(워크플로 상태·현재 폴더 초기화).
+            p3page.goto(f"{base}/index.html#/github", wait_until="load")
+            p3page.wait_for_selector(".tabs", timeout=10000)
+            p3page.click('[data-action="gh-tab"][data-tab="workflow"]')
+            p3page.wait_for_selector('[data-action="wf-open"][data-path="README.md"]', timeout=20000)
+            p3page.click('[data-action="wf-open"][data-path="README.md"]')
+            p3page.wait_for_function(
+                "() => { const t = document.querySelector('textarea[data-input=\"wf-draft\"]'); return t && t.value.includes('mock readme'); }",
+                timeout=15000,
+            )
+            p3page.wait_for_timeout(300)
+            locked_ui = p3page.evaluate(
+                """() => ({
+                    readonly: document.querySelector('textarea[data-input=\"wf-draft\"]').readOnly,
+                    notice: !!document.querySelector('.wf-lock-block'),
+                    noticeText: (document.querySelector('.wf-lock-block') || {}).innerText || '',
+                    commitDisabled: document.querySelector('[data-action=\"wf-commit\"]').disabled,
+                })"""
+            )
+            check(
+                "v180 · 다른 작업이 락 중인 파일은 워크플로에서 읽기 전용(의견만) + 커밋 비활성",
+                locked_ui["readonly"] and locked_ui["notice"]
+                and "TASK-20261209-002" in locked_ui["noticeText"]
+                and locked_ui["commitDisabled"],
+                json.dumps(locked_ui, ensure_ascii=False)[:260],
+            )
+            p3page.click('[data-action="wf-lock-take"]')
+            p3page.wait_for_timeout(500)
+            unlocked_ui = p3page.evaluate(
+                """() => ({
+                    readonly: document.querySelector('textarea[data-input=\"wf-draft\"]').readOnly,
+                    notice: !!document.querySelector('.wf-lock-block'),
+                    owner: (window.AIOffice.lockState()['kkabi-office'] || {})['README.md'] || null,
+                })"""
+            )
+            check(
+                "v180 · 락 강제 해제 후 편집 가능(락은 사라진다)",
+                not unlocked_ui["readonly"] and not unlocked_ui["notice"] and unlocked_ui["owner"] is None,
+                json.dumps(unlocked_ui, ensure_ascii=False),
+            )
+
+            # 기존 저장 데이터(phase 없는 상태) 마이그레이션
+            legacy_state = p3page.evaluate(
+                """() => {
+                    const s = JSON.parse(localStorage.getItem('ai_office_state_v1'));
+                    s.tasks.forEach((t) => { delete t.phase; delete t.approvals; delete t.phaseHistory; });
+                    delete s.locks;
+                    return JSON.stringify(s);
+                }"""
+            )
+            p3page.evaluate("s => localStorage.setItem('ai_office_state_v1', s)", legacy_state)
+            p3page.goto(f"{base}/#/tasks/TASK-20261210-001", wait_until="load")
+            p3page.wait_for_selector("#phase-card", timeout=10000)
+            p3page.wait_for_timeout(300)
+            migrated = p3page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    const t = s.tasks.find((x) => x.id === 'TASK-20261210-001');
+                    return {phase: t.phase, derived: window.AIOffice.phaseOf(t.id).derived, approvals: Array.isArray(t.approvals),
+                            result: (t.steps[0].result || '').length, locks: typeof s.locks, pr: t.github.pr};
+                }"""
+            )
+            check(
+                "v180 · phase 없는 기존 저장 상태도 migrate()가 phase·approvals·locks를 채우고 결과를 보존한다",
+                migrated["phase"] == migrated["derived"] and migrated["approvals"] and migrated["result"] > 100
+                and migrated["locks"] == "object" and migrated["pr"] == 42,
+                json.dumps(migrated, ensure_ascii=False),
+            )
+
+            # 390px: 새 카드가 가로로 넘치지 않는다
+            p3_state = p3page.evaluate("() => localStorage.getItem('ai_office_state_v1') || ''")
+            p3mctx = browser.new_context(
+                viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True, locale="ko-KR"
+            )
+            p3mpage = p3mctx.new_page()
+            p3mpage.on("pageerror", lambda e: page_errors.append("[phase3-mobile] " + str(e)))
+            p3mpage.goto(f"{base}/#/dashboard", wait_until="load")
+            p3mpage.evaluate("s => { try { localStorage.setItem('ai_office_state_v1', s); } catch (e) {} }", p3_state)
+            p3mpage.goto(f"{base}/index.html#/tasks/TASK-20261210-001", wait_until="load")
+            p3mpage.wait_for_selector("#locks-card", timeout=12000)
+            p3mpage.wait_for_timeout(450)
+            p3m = p3mpage.evaluate(OVERFLOW_JS)
+            check(
+                "v180 · overflow @390 · 12상태·승인·락·로그 카드",
+                p3m["overflow"] <= 0,
+                f"overflow={p3m['overflow']}px" + (f" offenders={p3m['offenders']}" if p3m["overflow"] > 0 else ""),
+            )
+            p3mpage.wait_for_timeout(200)
+            p3mpage.evaluate("() => window.scrollTo(0, 0)")
+            p3mpage.screenshot(path=str(p3dir / "ai-office-phase3-task-390.png"))
+            p3mctx.close()
+
+            p3page.goto(f"{base}/#/tasks", wait_until="load")
+            p3page.wait_for_selector(".task-row", timeout=10000)
+            p3page.wait_for_timeout(350)
+            list_phase = p3page.evaluate(
+                """() => ({rows: document.querySelectorAll('.task-row').length, phases: document.querySelectorAll('.task-row .tr-phase .badge').length})"""
+            )
+            check(
+                "v180 · 작업 목록에도 phase 배지가 보인다",
+                list_phase["rows"] >= 2 and list_phase["phases"] == list_phase["rows"],
+                json.dumps(list_phase, ensure_ascii=False),
+            )
+            p3_shot(p3page, "ai-office-phase3-list-1440.png")
+            p3ctx.close()
+
             # ── 10. desktop screenshot + console error gate ────────────────
             page.goto(f"{base}/#/dashboard")
             page.wait_for_selector(".hero h1")
@@ -4089,7 +4539,7 @@ def run(headed=False):
                 """async () => {
                     const html = await (await fetch('index.html', { cache: 'no-store' })).text();
                     const mods = {};
-                    for (const m of ['data','planner','workflow','github','claude','llm','idem','diff','keyshare','relay','app']) {
+                    for (const m of ['data','planner','workflow','github','claude','llm','idem','diff','keyshare','relay','locks','app']) {
                       const text = await (await fetch(`js/${m}.js`, { cache: 'no-store' })).text();
                       mods[m] = Array.from(text.matchAll(/\\?v=([0-9.]+)/g)).map((x) => x[1]);
                     }
@@ -4100,8 +4550,8 @@ def run(headed=False):
             for vs in version_report["mods"].values():
                 versions |= set(vs)
             check(
-                "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.7.0이다",
-                versions == {"1.7.0"} and len(version_report["html"]) >= 2 and set(version_report["mods"]["app"]) == {"1.7.0"},
+                "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.8.0이다",
+                versions == {"1.8.0"} and len(version_report["html"]) >= 2 and set(version_report["mods"]["app"]) == {"1.8.0"},
                 json.dumps({"html": version_report["html"], "versions": sorted(versions)}, ensure_ascii=False),
             )
 

@@ -9,7 +9,7 @@
 - HTML5 + CSS3 + **Vanilla JS ES modules**. 번들러·npm·서버 코드 없음. `file://`로는 동작하지 않는다(정적 서버 필요).
 - 실행: `python3 -m http.server 8080` → `http://localhost:8080`
 - 배포: GitHub Pages(`main` 루트) → `https://narcionv-dev.github.io/ai-office/`
-- 캐시: `index.html`의 `styles.css?v=`·`js/app.js?v=`와 `js/*.js`의 import `?v=`를 같은 값으로 유지한다(현재 `1.7.0`).
+- 캐시: `index.html`의 `styles.css?v=`·`js/app.js?v=`와 `js/*.js`의 import `?v=`를 같은 값으로 유지한다(현재 `1.8.0`).
 
 ## 2. 파일 구조
 
@@ -27,6 +27,7 @@ ai-office/
 │   ├── idem.js         Idempotency-Key 발급·실행 상태(SENDING/DONE/UNCERTAIN)·확인 안내
 │   ├── keyshare.js     PIN 키 번들(WebCrypto AES-GCM + PBKDF2) 내보내기/불러오기
 │   ├── relay.js        Cloudflare Workers 릴레이 설정(sessionStorage)·호출·worker.js 템플릿
+│   ├── locks.js        localStorage 단일 브라우저 파일 락(획득·해제·TTL·강제 해제·충돌)
 │   ├── diff.js         순수 LCS 라인 diff(+N/-M, unified 텍스트)
 │   └── app.js          라우팅·화면 렌더링·이벤트 위임·테마·토스트/모달
 ├── tests/verify.py     헤드리스 브라우저 검증(Playwright)
@@ -37,7 +38,7 @@ ai-office/
 
 | 키 | 위치 | 내용 |
 | --- | --- | --- |
-| `ai_office_state_v1` | localStorage | `team`·`projects`·`tasks`·`plans`·`activity`·`notifications`·`docs`·`ui`·`settings`·`meta`. `SCHEMA_VERSION = 1` |
+| `ai_office_state_v1` | localStorage | `team`·`projects`·`tasks`·`plans`·`activity`·`notifications`·`docs`·`ui`·`settings`·`meta` + v1.8.0 `locks`·`approvals`. `SCHEMA_VERSION = 1` |
 | `ai_office_gh_pat` | sessionStorage | GitHub PAT(탭 닫으면 삭제) |
 | `ai_office_key_<memberId>` | sessionStorage | API 멤버별 키 슬롯 |
 | `ai_office_relay_url` · `ai_office_relay_pass` | sessionStorage | Cloudflare Workers 릴레이 주소·팀 패스코드(둘 다 있어야 릴레이 사용) |
@@ -60,14 +61,19 @@ ai-office/
 ### 작업
 
 ```js
-{ id, title, goal, priority, type, projectId, status,
+{ id, title, goal, priority, type, projectId, status, phase,
   requirements[], doNot[], acceptance[], scopeFiles[], needsMotion,
   steps: [{ index, key, name, role, optional, status, prompt, result, startedAt, completedAt,
             revisions: [{ attempt, at, comment, source, providerLabel, model, previousLength, length }],
             parallel: { mode, memberIds[], demo, at, results[], rounds[{ round, kind, entries[] }], consensus, consensusFailed } }],
   github: { stage, branch, commit, pr, history[] },
-  qa: { verdict, checklist[15], personas[4], issues[] } }
+  qa: { verdict, checklist[15], personas[4], issues[] },
+  approvals: [{ id, taskId, kind, status, summary, target, requestedBy, requestedAt,
+                decidedBy, decidedAt, note, previousPhase }],
+  phaseHistory: [{ from, to, at, source, stepIndex, actor, note }] }
 ```
+
+- `phase` — v1.8.0 12상태 머신(§4.1). `approvals`·`phaseHistory`는 migrate()가 빈 배열로 채운다(기존 저장 작업 보존).
 
 - `revisions` — 단계별 피드백 재실행 이력. 재실행은 `applyRevisedResult()`가 결과만 갱신하고 **단계 순서(다음 READY)는 건드리지 않는다**
   (첫 결과면 `applyParallelResult()`가 `applyResult()`로 넘겨 다음 단계를 연다).
@@ -88,6 +94,51 @@ ai-office/
   병렬은 선택 멤버에게 같은 카드를 `Promise.all`로 동시에 보내고(멤버당 1회), 토론은 `2N+1`회
   (1차 답변 N + 상호 비평 N + 합의안 1)를 순서대로 보낸다. 실패는 멤버별 실제 오류로만 남는다.
 - **프로젝트 메모리 승격** — `promoteToProjectMemory(project, 'rules'|'doNot', text)`가 공백 정규화 후 중복을 막고 추가한다.
+
+### 4.1 Task 12상태 머신 (v1.8.0 · Phase 3)
+
+- `TASK_PHASE` / `TASK_PHASES`(data.js): `REQUESTED`(요청 접수) → `MEETING`(회의·분석) → `ASSIGNED`(담당 배정) →
+  `IN_PROGRESS`(작업 중) → `DIFF_READY`(Diff 준비) → `REVIEWING`(검수 중) → `NEEDS_FIX`(수정 필요) →
+  `WAITING_APPROVAL`(승인 대기) → `APPROVED`(승인 완료) → `PR_OPEN`(PR 생성) → `MERGED`(Merge 완료) → `DONE`(완료).
+  기존 `TASK_STATUS` 5종은 그대로 남아 배지·필터·활동에 계속 쓰인다.
+- `deriveTaskPhase(task)` — 완료·차단 → GitHub merge/pr → 단계 FAILED·QA FAIL → 마지막 승인(PENDING/APPROVED) →
+  현재 단계(기획=MEETING, 개발·모션=IN_PROGRESS, GitHub 저장=DIFF_READY, QA·테스트·검수=REVIEWING, 대기만 있으면 ASSIGNED).
+- `PHASE_TRANSITIONS` + `canTransition(from,to)` — 목표 상태별 허용 출발 상태표. `NEEDS_FIX`·`WAITING_APPROVAL`은 어디서든(게이트).
+- `transitionTask(task, phase, state, meta, {auto})` — 허용되지 않은 전이는 `{ok:false, reason:'FORBIDDEN'}`(상태를 바꾸지 않음),
+  성공은 `phaseHistory` + 활동 로그 `TASK_PHASE`. `opts.auto`는 파생 동기화용(표를 건너뜀).
+- `syncTaskPhase(task, state, meta)` — `deriveTaskPhase`와 다를 때만 전이한다(단계 완료·실패·건너뜀, 승인 결정, GitHub 단계, QA 판정 뒤 호출).
+- `setTaskPhase(task, phase, state, meta)` — 화면의 `[적용]`이 쓰는 수동 전이(허용표 적용).
+
+### 4.2 로컬 파일 락 (`js/locks.js`, v1.8.0 · Phase 3)
+
+- 저장: `state.locks = { [projectId]: { [path]: { taskId, memberId, stepIndex, status:'LOCK', at, renewedAt, expiresAt, note, browser:'localStorage' } } }`.
+- **단일 브라우저 락** — 같은 브라우저(localStorage)의 탭끼리만 유효하고 다중 기기·팀원과는 공유되지 않는다(UI에 `LOCK_SCOPE_LABEL`로 명시).
+- TTL 기본 2시간(30분·1시간·2시간·4시간·8시간 선택). `expireLocks`가 만료 항목을 정리하고,
+  `lockOf`·`locksFor`·`allLocks`·`locksHeldByTask`·`isLockedByOther`·`taskLockConflicts`로 읽는다.
+- 획득/해제: `acquireLock`(같은 작업이면 TTL 갱신, 다른 작업이면 `CONFLICT`) · `acquireLocksForTask`(scopeFiles) ·
+  `releaseLock` · `forceReleaseLock` · `releaseLocksForTask(taskId, {stepIndex})` · `renewLock`.
+- 연동: `startTask`(scopeFiles 락 + 충돌 알림) · 단계 `WORKING` 진입(markCopied·startApiStep → `acquireStepLocks`) ·
+  단계 `COMPLETED/FAILED/SKIPPED`·작업 완료·작업 삭제(`releaseStepLocks`/`releaseLocksForTask`).
+- 보호: 다른 작업이 쥔 파일은 작업 상세에 `🔒 락 충돌` 배지·행별 `[강제로 가져오기]`, 카드에 `LOCKED FILES` 섹션,
+  워크플로에서는 textarea 읽기 전용 + 커밋 비활성 + `[락 강제 해제하고 편집]`.
+- 활동 로그: `LOCK_CONFLICT`·`LOCK_RELEASED`·`LOCK_FORCE`.
+
+### 4.3 승인 레코드 (v1.8.0 · Phase 3)
+
+- `APPROVAL_KINDS`: `COMMIT`·`PR`·`LARGE_CHANGE`(200줄 이상 또는 삭제 50줄 이상)·`FEATURE_REMOVAL`·`COST_INCREASE`·`SECURITY`·
+  `MERGE`·`DEPLOY`·`TASK_DELETE`·`STEP_SKIP`. `APPROVAL_STATUS`: `PENDING`·`APPROVED`·`REJECTED`.
+- `requestApproval(state, task, meta)` → `PENDING` 레코드 + phase `WAITING_APPROVAL` + `APPROVAL_REQUESTED`·`TASK_PHASE` 기록.
+  작업이 없는 커밋(직접 워크플로)은 `state.approvals[]` 원장에 남긴다.
+- `decideApproval(state, task, id, decision)` → `APPROVED`면 phase `APPROVED`, `REJECTED`면 파생 재계산.
+- 앱: `approvalConfirm()`이 확인 모달과 레코드를 함께 만들고, `closeModal()`이 결정 없이 닫히면 **거절**로 남긴다.
+  적용 범위: 워크플로 커밋·PR(`wf-commit`), AI 문서 커밋(`doc-push`), 단계 건너뛰기(`skip-step`), 작업 삭제(`delete-task`).
+- 화면: 작업 상세 **승인 이력** 카드(승인/거절/대기 수 + 종류·대상·요청/결정 시각·결정자·메모).
+
+### 4.4 작업 로그 Markdown 내보내기 (v1.8.0 · Phase 3)
+
+- `taskLogMarkdown(task, state, {author})` — 요약 표(프로젝트·`TASK_STATUS`·phase·진행·브랜치/커밋/PR·QA) · 목표 · 요구사항 ·
+  수용 기준 · 단계 표(담당·상태·시각·재실행·결과 길이) · phase 이력 · 승인 이력 · 파일 락 · 활동 타임라인 · QA 이슈.
+- `taskLogFileName(task)` → `TASK-…-log.md`. 화면의 `[Markdown 파일 저장]`은 Blob 다운로드, `[클립보드로 복사]`는 같은 문자열 복사.
 
 ## 5. 외부 연동
 
@@ -171,7 +222,10 @@ ai-office/
 python3 tests/verify.py     # 로컬 서버 기동 → 헤드리스 검증 → 서버 종료
 ```
 
-- 1440×900·390×844(신규 v1.5.0·v1.6.0 화면은 360×640 추가)에서 9개 라우트 가로 넘침 0px, 콘솔/페이지 오류 0건, ES 모듈 11개 로드.
+- 1440×900·390×844(신규 v1.5.0·v1.6.0 화면은 360×640 추가)에서 9개 라우트 가로 넘침 0px, 콘솔/페이지 오류 0건, ES 모듈 12개 로드(2026-12-19 기준 243항목).
+- v1.8.0(Phase 3): 12상태 정의·시드/legacy 마이그레이션, 전이표 허용/금지, 화면 변경/재계산과 이력·활동 로그,
+  락 획득 4개·충돌 비탈취·강제 인수·해제, 작업 로그 MD 클립보드/다운로드, 승인 PENDING→REJECTED/APPROVED와 phase 전이,
+  승인 이력 UI, 워크플로 락 보호/강제 해제, 390px 새 카드 넘침 0px, 작업 목록 phase 배지(총 243항목).
 - v1.7.0: 로컬 브리지 카드(프리셋·owner.key Bearer·HTTPS 제약 안내), 프리셋 → API 멤버(모델 빈값·중복/외부 주소 거절),
   `NO_MODEL` 거절(요청 0건), Bearer·모델·작업 카드 본문·`Idempotency-Key` 헤더, 전송 중 중복 클릭 차단(요청 1건), 네트워크 끊김 → `UNCERTAIN`(결과 없음·자동 재전송 없음),
   같은 키 재시도(2회차), 비교 3명 동시 질의·500 격리·지표/요약·채택·2~4명 제한, 390 넘침(총 220항목).

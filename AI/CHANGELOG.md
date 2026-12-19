@@ -14,6 +14,39 @@
 
 ---
 
+## 2026-12-19 (v1.9.0 — Phase 1: AI 멤버 관리·6종 상태 + Phase 2 1단계: AI 회의실·[이름] 머리말, 까바)
+- **날짜**: 2026-12-19
+- **작업 내용**:
+  - **① AI 멤버 관리 고도화 (Phase 1)** — 멤버의 선택 필드 `assignedProjectIds[]`(비어 있으면 전체 프로젝트)와
+    `permissions { canRead, canWrite, canReview, canCommit, canMerge }`(canMerge는 자동 merge 금지 원칙상 **항상 false로 강제**)를 추가하고,
+    멤버 추가 모달(`newMemberModal`)·편집 모달(`memberModal`)에서 체크박스로 설정하며 팀 카드에 담당 프로젝트·권한 배지를 표시한다.
+    `normalizeMemberPermissions()`·`normalizeAssignedProjectIds()`·`memberProjects()`·`normalizeMemberFields()` 제공.
+  - **시드 팀 보존 + 4인 프리셋 merge** — `TEAM_PRESETS`(까비 `kkabi`·까바 `kkaba`·키링 `kiring`·Muse `muse`)와 같은 지시문의 `AI_PRESETS` 4종을 추가하고,
+    `mergeSeedTeam(existing, base.team)`이 기존 저장 `SEED_TEAM`(ChatGPT·Muse·Pickle 1·Pickle 2·Kling·GitHub, Pickle 1/2 포함)을 **덮어쓰지 않고 없는 id만** 더한다.
+    기본 팀은 9명(Muse는 이미 시드에 있어 중복 없음), 기존 멤버에는 빠진 선택 필드만 채운다.
+  - **AI 상태 6종 파생 (`memberStatus()`)** — `ONLINE / WORKING / WAITING / REVIEWING / ERROR / OFFLINE`을 **저장하지 않고** 렌더 시
+    연결 상태(`apiStatus`·`apiCheck` 401/402/429), 진행 중인 Task/Step(WORKING·READY·입력 대기·검수 단계), API 오류/실패, 중지·키 없음·릴레이 필요·모델 ID 없음에서 파생한다.
+    팀 카드·팀 상태 요약(`#team-status-summary`, 6종 카운트)·대시보드 AI 상태 카드(`#ai-status-card`, 현재 Task 포함)에 표시한다.
+  - **② `#/meeting` AI 회의실 (Phase 2 1단계, 정적 구조)** — 기존 10개 라우트를 유지한 채 상단 내비·드로어에 `💬 AI 회의실`을 추가했다.
+    `js/notion.js`(신규)의 `agendaFields()`·`agendaMarkdown()`이 프로젝트/Task에서 **Notion 안건 11개 항목**(안건명·상태·참여 AI·담당 AI·검수 AI·우선순위·한줄 결론·관련 Task·관련 GitHub·변경 파일·테스트 결과)을 만들고,
+    Phase 3의 `task.phase`( `deriveTaskPhase`·`taskPhaseLabel` )와 `approvalHistory()`·`approvalTotals()`를 재사용해 승인 이력·phase 이력을 포함한다.
+    한줄 결론 입력, `[안건 초안 생성]`·`[클립보드로 복사]`·`[Markdown .md 저장]`(`AGENDA-TASK-….md`)을 지원한다.
+    **이번 1단계는 Notion API 실연동·토큰 입력을 넣지 않고 “수동 복사 / 2단계 API 연동 예정”을 화면 배지·안내문·Markdown에 명시**한다(자동 업로드 없음).
+  - **`[이름]` 머리말 규칙** — 회의실 안건(첫 줄 `[작성자]` + 각 AI 발언 `[멤버이름]`), 워크플로 카드 `OUTPUT FORMAT` 첫 줄(`0) 머리말 — 응답 첫 줄은 반드시 [담당 AI 이름] …`, 기존 1)~4) 유지),
+    단계 결과·병렬/비교 결과 표시(`.speaker-prefix`, 저장된 `step.result` 원문은 그대로) 에 일관되게 적용했다.
+    팀 멤버 `까비`가 프로젝트 이름 `까비오피스` 안에서 잘못 감지되지 않도록 `planner.js`의 `detectAiMentions()`가 프로젝트 이름·힌트를 지운 문장에서 AI 이름을 찾는다.
+  - **Phase 3 비차단 정리** — `defaultState()`·`migrate()`가 `state.approvals: []`와 `task.approvals: []` 초기화를 빠짐없이 보장한다.
+    `cleanupStaleApprovals(state)`(`js/workflow.js`)를 앱 `boot()`에서 실행해, 승인 모달이 열린 채 새로고침돼 남은 **stale `PENDING` 승인을 자동 거절로 마감**하고 `syncTaskPhase()`로 phase를 실제 기록으로 되돌린다.
+  - 캐시 버전을 `1.9.0`으로 일괄 갱신(`index.html`·`styles.css`·`js/*.js` import), 화면 표기 `v1.9`, `js/notion.js` 모듈 추가(ES 모듈 13개).
+- **변경 파일**: `js/notion.js`(신규) · `js/data.js` · `js/workflow.js` · `js/planner.js` · `js/app.js` · `styles.css` · `index.html` ·
+  `js/{claude,llm,github,locks}.js` (import 캐시 버전 `?v=1.9.0`) · `tests/verify.py` · `tests/last-run.json` ·
+  `README.md` · `AI/MASTER.md` · `AI/TECHNICAL.md` · `AI/UX.md` · `AI/CHANGELOG.md` · `AI/CURRENT_TASK.md`
+- **변경 이유**: 까바·까비 합의 `ai-office` 1단계 정적 구조 두 번째 작업 — 갭 분석 Phase 1(AI 멤버 관리·6종 상태) + Phase 2 1단계(Notion 회의실 안건 초안·`#/meeting`·`[이름]` 머리말) + Phase 3 비차단 정리
+- **테스트 결과**: `python3 -u tests/verify.py` **ALL PASS (267/267)** — v1.9.0 검사 22개 추가(4인 프리셋·시드 merge·선택 필드·6종 상태 파생·팀/대시보드 표시·추가/편집 모달·`#/meeting`·안건 11항목·phase/승인 이력·한줄 결론·복사·`.md` 다운로드·선택 변경·카드/결과 `[이름]` 머리말·stale PENDING 정리·390px 회의실/팀 넘침 0px).
+  GitHub 비인증 한도로 AI/ 문서 실데이터 검사 1건 SKIP(이전 실행에서 통과). 1440×900·390×844 가로 넘침 0px · 콘솔/페이지 오류 0건 · 스크린샷 `work/ai-office-v190-shots/ai-office-v190-*.png`
+- **주의사항**: `ai_office_state_v1` 스키마 그대로(새 필드는 선택 필드 + migrate 보충, 기존 저장 팀·Pickle 1/2·사용자 수정 보존). Notion API 실연동·토큰·Worker KV는 2단계 예정이며 아직 없다.
+  AI 상태 6종은 저장하지 않는 파생 값이다. stale PENDING 정리는 새로고침 시 열려 있던 확인 모달의 승인을 자동 거절로 남기는 것이며 실행을 되돌리지 않는다.
+
 ## 2026-12-19 (v1.8.0 — Phase 3: Task 12상태 머신 · 로컬 파일 락 · 승인 레코드 · 작업 로그 MD, 까바)
 - **날짜**: 2026-12-19
 - **작업 내용**:

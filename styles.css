@@ -3283,3 +3283,48 @@ pre,
     padding: 2px 6px;
   }
 }
+
+/* ── v1.9.0 (Phase 1 · Phase 2 1단계) · AI 상태 6종 · AI 회의실 · [이름] 머리말 ── */
+
+.speaker-prefix {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--accent);
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+.permission-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+#ai-status-card .data-row .dr-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+#ai-status-card .avatar {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  border-radius: 7px;
+  font-size: 9px;
+}
+
+#meeting-preview .prompt-box {
+  max-height: 520px;
+}
+
+#meeting-fields .kv dd {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+  #meeting-preview .prompt-box {
+    max-height: 360px;
+  }
+}

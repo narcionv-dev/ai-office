@@ -4,19 +4,31 @@
 
 ---
 
-## 최신 작업 — 2026-12-19 · v1.8.0 Phase 3 (Task 12상태 머신 · 로컬 파일 락 · 승인 레코드 · 작업 로그 MD)
+## 최신 작업 — 2026-12-19 · v1.9.0 Phase 1 + Phase 2 1단계 (AI 멤버 관리·6종 AI 상태 · `#/meeting` AI 회의실 · `[이름]` 머리말)
+
+- **Task**: `ai-office` 1단계 정적 구조 두 번째 작업 — ① Phase 1: 멤버 `assignedProjectIds[]`·`permissions{canRead,canWrite,canReview,canCommit,canMerge:false}` 선택 필드,
+  기존 시드 팀(`Pickle 1/2` 포함) 보존 + 4인 프리셋(까비·까바·키링·Muse) 없는 id만 merge, `memberStatus()`로 렌더 시 파생하는 **AI 상태 6종**(ONLINE/WORKING/WAITING/REVIEWING/ERROR/OFFLINE)을 팀 카드·대시보드에 표시,
+  ② Phase 2 1단계: `#/meeting` AI 공용 회의실(기존 10개 라우트 유지 + `💬 AI 회의실`), `js/notion.js`(신규)의 `agendaFields()`·`agendaMarkdown()`로 Notion 안건 초안 11개 항목·`task.phase`·`approvalHistory()` 재사용·한줄 결론·클립보드 복사·`.md` 저장(수동 복사 / 2단계 API 연동 예정, API·토큰 없음),
+  카드 `OUTPUT FORMAT`·결과 표시에 `[이름]` 머리말 규칙,
+  ③ Phase 3 비차단 정리: `defaultState()`·`migrate()` `state.approvals: []`·`task.approvals: []` 초기화 보장, `cleanupStaleApprovals()`로 새로고침 stale PENDING 자동 거절
+- **Status**: 구현·검증 완료 — 브랜치 `feat/phase1-phase2-meeting`, PR 까비 검수·병합 대기(자동 merge 금지)
+- **핵심 구현**: `js/notion.js`(신규) · `js/data.js`(`AI_STATUS`·`MEMBER_PERMISSIONS`·`TEAM_PRESETS`·`mergeSeedTeam`·`memberStatus`·`normalizeMemberFields`·`defaultState/migrate` approvals),
+  `js/workflow.js`(`cleanupStaleApprovals`·카드 OUTPUT FORMAT `[이름]`), `js/planner.js`(프로젝트 이름 마스킹 — `까비오피스` 오감지 방지),
+  `js/app.js`(팀 카드/모달 담당 프로젝트·권한·6종 상태, 대시보드 AI 상태 카드, `viewMeeting`·meeting 액션, 결과 `.speaker-prefix`), `styles.css`
+- **검증**: `python3 -u tests/verify.py` **ALL PASS (267/267)** — v1.9.0 검사 22개 추가 · 캐시 버전 `1.9.0` 일괄(ES 모듈 13개, `js/notion.js` 추가) ·
+  1440×900·390×844 가로 넘침 0px · 콘솔/페이지 오류 0건 · 스크린샷 `work/ai-office-v190-shots/ai-office-v190-*.png`
+- **Next**: 까비 검수·병합 후 Pages 배포 확인, Notion API 실연동·Worker 다중 기기 락은 2단계 예정(QA FAIL vs PR_OPEN 우선순위는 Phase 9 때 재검토)
+
+---
+
+## 2026-12-19 · v1.8.0 Phase 3 (Task 12상태 머신 · 로컬 파일 락 · 승인 레코드 · 작업 로그 MD) — PR #7 병합(006476e)
 
 - **Task**: `ai-office` 1단계 정적 구조 Phase 3 — ① `task.phase` 12상태 머신(기존 `TASK_STATUS` 5종 유지 + 파생·전이),
   ② `js/locks.js` localStorage 단일 브라우저 파일 락(TTL·강제 해제·충돌 경고·워크플로 편집/커밋 보호),
   ③ `task.approvals[]` 승인 레코드(커밋·PR·대규모 변경·삭제·건너뛰기 확인 모달과 연결, 취소는 거절),
   ④ 작업 로그 Markdown 내보내기(파일 저장·클립보드)
-- **Status**: 구현·검증 완료 — 브랜치 `feat/phase3-task-locks-approvals`, PR 까비 검수·병합 대기(자동 merge 금지)
-- **핵심 구현**: `js/locks.js`(신규) · `js/data.js`(`TASK_PHASE`·`deriveTaskPhase`·`normalizeTask`·`APPROVAL_KINDS`·`state.locks`),
-  `js/workflow.js`(`PHASE_TRANSITIONS`·`transitionTask`·`syncTaskPhase`·`requestApproval`/`decideApproval`·`taskLogMarkdown`·단계 락 연동),
-  `js/app.js`(단계 상태·승인 이력·파일 락·로그 카드, `approvalConfirm`, 락/로그 액션, 워크플로 락 보호)
-- **검증**: `python3 -u tests/verify.py` **ALL PASS (243/243)** — Phase 3 검사 21개 추가 · 캐시 버전 `1.8.0` 일괄 ·
-  1440×900·390×844 가로 넘침 0px · 콘솔/페이지 오류 0건 · 스크린샷 `work/ai-office-phase3-shots/ai-office-phase3-*.png`
-- **Next**: 까비 검수·병합 후 Pages 배포 확인, Phase 3 한계(단일 브라우저 락)는 Phase 12/§37 2단계(Worker KV)에서 확장
+- **Status**: 구현·검증 완료 (`main` 병합됨)
+- **검증**: `tests/verify.py` **ALL PASS (243/243)** — Phase 3 검사 21개 추가 · 캐시 버전 `1.8.0` 일괄
 
 아래는 직전 작업(v1.7.0) 지시서입니다.
 

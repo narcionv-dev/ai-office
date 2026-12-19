@@ -11,6 +11,9 @@
 - GitHub는 실제 `https://api.github.com`만 사용. 가짜 엔드포인트 없음
 - API 멤버는 **실제 LLM API를 브라우저에서 직접 호출**합니다(Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI · Z.ai · Cohere). 실패하면 그 프로바이더의 실제 오류를 보여주고, 가짜 응답은 만들지 않습니다. 브라우저 CORS로 막히는 무료 API(NVIDIA NIM · HASA · Cloudflare Workers AI · SambaNova)는 직접 호출 대신 이유·키 링크를 안내하고, **직접 배포한 Cloudflare Workers 릴레이**를 설정하면 그 Worker를 거쳐 실행됩니다.
 - 팀끼리 API 키를 나눌 때는 **PIN으로 암호화한 1줄 키 번들**(`AIOFFICE-KEY:1:…`, WebCrypto AES-GCM + PBKDF2)을 쓰고, 불러온 키도 `sessionStorage`에만 둡니다.
+- **v1.9.0** — AI 멤버에 **담당 프로젝트·권한**(`permissions`, `canMerge`는 항상 false)을 더하고, 기존 시드 팀을 보존한 채 **까비·까바·키링·Muse 4인 프리셋**을 merge하며,
+  **AI 상태 6종**(`ONLINE / WORKING / WAITING / REVIEWING / ERROR / OFFLINE`)을 렌더 시 파생해 팀·대시보드에 표시합니다.
+  **`#/meeting` AI 공용 회의실**에서 Task를 골라 **Notion 안건 초안**(11개 항목·`[이름]` 머리말)을 클립보드로 복사하거나 `.md`로 저장합니다(수동 복사 / 2단계 API 연동 예정).
 - **v1.8.0** — Task를 **12상태(phase) 머신**으로 굴리고(기존 5상태 유지), **localStorage 단일 브라우저 파일 락**으로 같은 파일 동시 수정을 막고,
   **승인 레코드**(커밋·PR·대규모 변경·삭제·건너뛰기, 취소는 거절)를 작업에 남기며, **작업 로그를 Markdown으로 내보냅니다**.
 - **v1.7.0** — 다른 Pickle 비서의 **로컬 AI 브리지**(Picklimation·Modutomation·커스텀)를 멤버로 붙이고, **비교(Compare) 모드**(2~4명 동시 질의·나란히 비교·바로 채택), **Idempotency-Key + 전송 확인 필요(uncertain)** 로 중복 전송과 불확실한 재전송을 다룹니다.
@@ -32,18 +35,19 @@ GitHub Pages에 올릴 때는 저장소 루트에 이 폴더 내용을 그대로
 
 | 경로 | 화면 | 내용 |
 | --- | --- | --- |
-| `#/dashboard` | 대시보드 | KPI 5종, **오늘의 무료 API 상태판(연결됨·429 제한·폴백 가능) + 팀 키 번들 불러오기**, 지금 할 일(대기 핸드오프), 진행 중 파이프라인, AI 팀 커넥터, 최근 활동 |
+| `#/dashboard` | 대시보드 | KPI 5종, **AI 상태 6종(저장 필드 아닌 렌더 시 파생·현재 Task)**, **오늘의 무료 API 상태판(연결됨·429 제한·폴백 가능) + 팀 키 번들 불러오기**, 지금 할 일(대기 핸드오프), 진행 중 파이프라인, AI 팀 커넥터, 최근 활동 |
 | `#/command` | 커맨드 센터 | 자연어 요청 → 9단계 작업 계획 → START TASK |
 | `#/projects` | 프로젝트 | 6개 시드 프로젝트, 프로젝트 메모리(목적·규칙·금지·경로), 새 프로젝트 |
 | `#/tasks` | 작업·파이프라인 | 작업 목록·필터(**12상태 phase 배지**), 작업 상세(9단계 스텝퍼, AI Task Card, **병렬·토론 모드**, **한 줄 수정 지시로 재실행**, **노션 [이름] 양식 복사**, **프로젝트 메모리 승격**, **12상태 스테퍼·승인 이력·파일 락·작업 로그 MD 내보내기**, GitHub 트래커, QA 요약) |
-| `#/team` | AI 팀·커넥터 | + AI 멤버 추가(프리셋·이름만 입력), 6명 기본 커넥터 구성 편집(MANUAL/API/MCP/WEBHOOK, 상태, endpoint, model, 지시문, 바로가기 링크), **0원 무료 AI 팀 세팅**, **무료 API CORS/인증 제약 안내**, **무료 릴레이(Cloudflare Workers) 설정·worker.js 템플릿**, 연결 확인 배지 |
+| `#/team` | AI 팀·커넥터 | + AI 멤버 추가(프리셋·이름만 입력), **담당 프로젝트(`assignedProjectIds`)·권한(`permissions`) 설정·카드 표시**, **6종 AI 상태(파생)·상태 요약**, 9명 기본 커넥터 구성 편집(기존 6명 + 까비·까바·키링, MANUAL/API/MCP/WEBHOOK, 상태, endpoint, model, 지시문, 바로가기 링크), **0원 무료 AI 팀 세팅**, **무료 API CORS/인증 제약 안내**, **무료 릴레이(Cloudflare Workers) 설정·worker.js 템플릿**, 연결 확인 배지 |
 | `#/qa` | QA 시스템 | 15항목 체크리스트 + **모바일 페르소나 4종**, PASS/FAIL/WARNING 판정, **재현 경로(Steps to Reproduce)** 이슈 로거, Create Fix Task, 프로젝트 메모리 승격 |
 | `#/github` | GitHub·문서 | 실제 저장소 개요·브랜치·커밋·PR·이슈·릴리스·Actions, `AI/*.md` 뷰어/에디터, **파일 확인 → 수정안 → diff → 커밋·PR 워크플로** |
+| `#/meeting` | AI 회의실 | 프로젝트/Task를 골라 **Notion AI 공용 회의실 안건 초안**(11개 항목·단계(phase)·승인 이력·`[이름]` 발언 머리말)을 미리 보고 **클립보드 복사 / `.md` 저장** — **수동 복사 / 2단계 API 연동 예정**(토큰 입력 없음) |
 | `#/activity` | 활동 로그 | 유형별 필터 타임라인 |
 | `#/notifications` | 알림 | 다음 단계 준비·QA 실패 알림 |
 | `#/settings` | 설정 | 테마, 기본 프로젝트, 노션 작성자명, **PIN 팀 키 번들(내보내기/불러오기/전체 초기화)**, GitHub PAT, 멤버 키, **무료 릴레이(Worker URL·팀 패스코드·worker.js 템플릿)**, JSON 백업/복원/초기화 |
 
-상단 내비게이션은 PC에서 한 줄, 820px 이하에서 햄버거 드로어로 전환됩니다.
+상단 내비게이션은 기존 10개 라우트를 유지하고 `💬 AI 회의실`(`#/meeting`)을 더한 **11개 라우트**입니다(PC에서 한 줄, 820px 이하에서 햄버거 드로어로 전환).
 라이트/다크 테마는 CSS 커스텀 프로퍼티로 전환합니다(상단 ◐ 버튼 또는 설정).
 
 ## 3. 파일 구조
@@ -66,6 +70,7 @@ work/ai-office/
 │   ├── keyshare.js     PIN 키 번들(WebCrypto AES-GCM + PBKDF2) 암호화 내보내기/불러오기
 │   ├── relay.js        Cloudflare Workers 릴레이 설정(sessionStorage)·호출·worker.js 템플릿
 │   ├── locks.js        localStorage 단일 브라우저 파일 락(획득·해제·TTL·강제 해제·충돌)
+│   ├── notion.js       Notion 회의실 1단계(정적) — 안건 항목 11개·agendaMarkdown·[이름] 머리말·파일명(API·토큰 없음)
 │   ├── diff.js         순수 LCS 라인 diff(추가/삭제/유지, +N/-M, unified 텍스트)
 │   └── app.js          라우팅, 화면 렌더링, 이벤트 위임, 테마, 토스트/모달
 ├── README.md
@@ -87,10 +92,14 @@ work/ai-office/
   accent, initials,
   custom,          // 사용자가 추가한 멤버면 true (삭제 가능)
   addedFrom: 'manual' | 'command',
+  // v1.9.0 선택 필드
+  assignedProjectIds: [],   // 담당 프로젝트 id 배열 — 비어 있으면 전체 프로젝트
+  permissions: { canRead: true, canWrite: true, canReview: true, canCommit: true, canMerge: false },
+                            // canMerge는 자동 merge 금지 원칙에 따라 항상 false로 강제
 }
 ```
 
-기본 6명:
+기본 9명 — 기존 시드 6명 + 4인 프리셋 중 없는 id(까비·까바·키링) merge, Muse는 이미 시드에 있어 중복 없음.
 
 | 멤버 | 역할 | 연결 |
 | --- | --- | --- |
@@ -100,6 +109,12 @@ work/ai-office/
 | Pickle 2 | QA / CODE REVIEWER | MANUAL |
 | Kling | MOTION / VIDEO | MANUAL (선택 단계) |
 | GitHub | SOURCE CONTROL / PROJECT STORAGE | API · `https://api.github.com` |
+| 까비 (`kkabi`) | PROJECT MANAGER / PLANNER / REVIEWER | MANUAL (프리셋) |
+| 까바 (`kkaba`) | PROJECT MANAGER / REVIEWER | MANUAL (프리셋) |
+| 키링 (`kiring`) | REVIEWER / CUSTOM | MANUAL (프리셋) |
+
+기존 저장 상태(`localStorage`)의 팀은 **덮어쓰지 않고** `mergeSeedTeam()`이 없는 id만 더하며(Pickle 1/2 포함),
+기존 멤버에는 빠진 선택 필드(`assignedProjectIds`·`permissions`)만 채웁니다.
 
 **MANUAL 멤버는 API로 호출하지 않습니다.** AI OFFICE는 작업 카드를 만들어 복사하게 하고,
 사용자가 붙여넣은 결과를 회수해 다음 AI의 카드에 넣습니다. API 키 입력칸은
@@ -154,7 +169,7 @@ work/ai-office/
 - **프리셋**: `Claude`(MANUAL) · **`Claude (API)`** · **`Gemini (무료 API)`** · **`Groq (무료 API)`** ·
   **`OpenRouter (무료 API)`** · **`OpenAI (API)`** · **`Grok xAI (API)`** · **`Z.ai GLM Flash (무료 API)`** ·
   **`Cohere (무료 Trial)`** ·
-  `Gemini`(MANUAL) · `Grok`(MANUAL) · `Perplexity` · `Cursor` · `까바 피클` · `직접 입력`.
+  `Gemini`(MANUAL) · `Grok`(MANUAL) · `Perplexity` · `Cursor` · **`까비` · `까바` · `키링` · `Muse`** · `직접 입력`.
   누르면 이름·Provider·역할·모델·지시문·색·링크가 채워지고, **API 프리셋은 `connectionType: 'API'`와
   엔드포인트까지** 채워 바로 호출할 수 있습니다.
 - 다른 엔드포인트(사내 프록시 등)를 쓰려면 `연결 방식: API` + 지원 프로바이더 호스트를 넣으면 같은 버튼이 생깁니다.
@@ -368,11 +383,20 @@ Worker 주소와 팀 패스코드(`TEAM_PASSCODE` Secret)를 넣으면 그때부
 Worker는 허용 목록(지원 8종 + NVIDIA NIM·HASA·Cloudflare Workers AI·SambaNova)의 호스트로만 전달하며,
 CORS로 막혀 있던 무료 API도 이때는 AI 팀에 멤버로 추가해 실행할 수 있습니다(릴레이가 없으면 호출 버튼을 만들지 않고 이유를 안내).
 
-### 노션 토론방 양식 복사
+### 노션 토론방 양식 복사 · AI 회의실 (`#/meeting`, v1.9.0)
 
 `#/tasks` 단계 결과와 토론 합의안 아래의 **[까바] 노션 양식 복사** 버튼은
 `[이름]` 머리말 + 작업 ID·단계·프로젝트 머리말 + 본문 + 구분선으로 된 노션 마크다운을 클립보드에 넣습니다.
 작성자명은 `#/settings`에서 바꿀 수 있습니다(`[이름]` 머리말 기본값 `까바`).
+
+`#/meeting` **AI 회의실**은 프로젝트/Task를 골라 Notion 공용 회의실(`🗣️ AI 공용 회의실` → `💬 AI 토론방`)에 붙일 **안건 초안**을 만듭니다.
+- 항목 11개: 안건명·상태(Phase 3 `task.phase`)·참여 AI·담당 AI·검수 AI·우선순위·한줄 결론·관련 Task·관련 GitHub·변경 파일·테스트 결과
+- `[까바]` 작성자 머리말 + 각 AI 발언 `[멤버이름]` 머리말, Phase 3 `approvalHistory()`의 승인 이력·phase 이력 포함
+- **[클립보드로 복사]** · **Markdown .md 저장**(`AGENDA-TASK-….md`) — 1단계는 정적 구조로 **수동 복사 / 2단계 API 연동 예정**(Notion API·토큰 입력 없음, 자동 업로드 없음)
+- 워크플로 카드 `OUTPUT FORMAT`·결과 표시에도 `[멤버이름]` 머리말 규칙을 일관되게 적용(기존 1)~4) 카드 형식 유지)
+
+**AI 상태 6종 (v1.9.0)** — `ONLINE / WORKING / WAITING / REVIEWING / ERROR / OFFLINE`을 저장하지 않고 `memberStatus(state, member)`가 렌더 시 파생합니다.
+연결 상태(`apiStatus`·`apiCheck` 401/402/429), 진행 중인 Task/Step(WORKING·READY·입력 대기·검수 단계), API 오류/실패에서 계산하며 팀 카드와 대시보드에 표시합니다.
 
 ### GitHub 워크플로 트래커
 
@@ -450,7 +474,10 @@ AI OFFICE가 대신 만들어 주지 않습니다.
 python3 tests/verify.py      # 로컬 서버 기동 → 1440×900 / 390×844 헤드리스 검증 → 서버 종료
 ```
 
-검증 항목(243개, GitHub 실데이터 경로 포함 — 비인증 한도 시 AI/ 문서 검사 2개 SKIP): JS 모듈 로드(12개), 콘솔/페이지 오류 0건, 두 뷰포트(1440×900·390×844, 신규 UI는 360×640 추가) 가로 넘침 0px,
+검증 항목(267개, GitHub 실데이터 경로 포함 — 비인증 한도 시 AI/ 문서 검사 SKIP): JS 모듈 로드(13개), 콘솔/페이지 오류 0건, 두 뷰포트(1440×900·390×844, 신규 UI는 360×640 추가) 가로 넘침 0px,
+**v1.9.0: 4인 프리셋·기존 시드 팀 보존 merge·담당 프로젝트·권한(canMerge 항상 false)·AI 상태 6종 파생(저장 필드 없음)·팀/대시보드 상태 표시·멤버 추가/편집 모달,
+`#/meeting` 라우트·내비 11개·Notion 안건 초안 11개 항목·phase/승인 이력 재사용·한줄 결론·클립보드 복사·`.md` 저장·프로젝트/Task 선택·`[이름]` 머리말(카드 OUTPUT FORMAT·결과 표시)·
+state/task approvals 초기화·stale PENDING 자동 거절·390px 회의실/팀 카드 넘침 0px**,
 **12상태 정의·시드/legacy 마이그레이션, 전이 허용/금지, 화면에서 상태 변경/재계산과 이력·활동 로그, 로컬 락 획득 4개·충돌 비탈취·강제 인수·해제,
 작업 로그 Markdown 복사·다운로드, 승인 PENDING→REJECTED/APPROVED와 phase 전이, 승인 이력 UI, 워크플로 락 보호·강제 해제, 390px 새 카드 넘침, 작업 목록 phase 배지**,
 **PIN 키 번들(내보내기 1줄·올바른 PIN 복원·잘못된 PIN 거절·localStorage/백업 JSON 미포함·전체 초기화) ·

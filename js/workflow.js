@@ -32,8 +32,8 @@ import {
   uniqueTaskId,
   memberById,
   projectById,
-} from './data.js?v=1.8.0';
-import * as LOCKS from './locks.js?v=1.8.0';
+} from './data.js?v=1.9.0';
+import * as LOCKS from './locks.js?v=1.9.0';
 
 export {
   STEP_STATUS,
@@ -284,6 +284,33 @@ export function requestApproval(state, task, meta = {}) {
     });
   }
   return record;
+}
+
+/**
+ * v1.9.0 — 승인 모달이 열린 채 새로고침될 때 남는 stale PENDING 승인 정리.
+ * 페이지가 새로 열리면 열려 있던 확인 모달이 없으므로, 아직 PENDING인 승인은
+ * "새로고침으로 모달이 닫혀 자동 거절"로 마감하고 phase를 실제 기록으로 되돌린다.
+ * @returns {Array<{id:string, taskId:string, kind:string}>} 정리한 레코드
+ */
+export function cleanupStaleApprovals(state) {
+  if (!state) return [];
+  const cleaned = [];
+  const targets = [];
+  if (Array.isArray(state.approvals)) targets.push({ task: null, list: state.approvals });
+  (state.tasks || []).forEach((t) => {
+    if (t && Array.isArray(t.approvals)) targets.push({ task: t, list: t.approvals });
+  });
+  targets.forEach(({ task, list }) => {
+    list.slice().forEach((a) => {
+      if (!a || a.status !== APPROVAL_STATUS.PENDING) return;
+      const out = decideApproval(state, task, a.id, APPROVAL_STATUS.REJECTED, {
+        actor: 'system',
+        note: '승인 모달이 열린 채 새로고침되어 자동 거절(stale PENDING 정리)',
+      });
+      if (out.ok) cleaned.push({ id: a.id, taskId: a.taskId || '', kind: a.kind });
+    });
+  });
+  return cleaned;
 }
 
 /** 승인 요청의 결정을 기록한다(APPROVED/REJECTED). */
@@ -840,10 +867,13 @@ export function buildTaskCard(task, step, state, opts = {}) {
 
   sections.push(['ACCEPTANCE CRITERIA', bullet(task.acceptance)]);
 
+  // v1.9.0 (Phase 2 1단계) — AI 발언 규칙: 모든 발언 앞에 [멤버이름] 머리말.
+  const speakerName = member ? member.name : String(step.role || 'AI');
   sections.push([
     'OUTPUT FORMAT',
     [
       revComment ? '한국어로 답하세요. 이번에는 재실행이므로 수정본 전체를 아래 형식으로 내세요.' : '한국어로 답하세요. 아래 형식을 지켜 주세요.',
+      `0) 머리말 — 응답 첫 줄은 반드시 [${speakerName}] 로 시작합니다 (AI 발언 규칙: [멤버이름] 머리말)`,
       '1) 요약 — 3줄 이내',
       '2) 작업 내용 — 항목별로 무엇을 왜 했는지',
       revComment ? '2-1) 이번에 고친 곳 — 직전 결과에서 무엇을 왜 바꿨는지' : '',

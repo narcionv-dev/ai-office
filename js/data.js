@@ -1533,7 +1533,7 @@ export const SEED_PROJECTS = [
         '기존 10개 라우트·화면 구조 임의 변경 금지',
       ],
       design: ['라이트/다크 CSS 토큰, 인디고 #4f46e5 포인트, 카드·배지·9단계 스테퍼'],
-      current: 'v1.9.0 — Phase 1(AI 멤버 담당 프로젝트·권한, 시드 팀 보존+까비·까바·키링·Muse 프리셋 merge, 렌더 시 파생 AI 상태 6종) + Phase 2 1단계(#/meeting AI 회의실, js/notion.js Notion 안건 초안 11항목·[이름] 머리말·복사/.md 저장 — 수동 복사/2단계 API 예정) + state/task approvals 초기화·stale PENDING 정리. v1.8.0 Task 12상태 머신(task.phase)·localStorage 단일 브라우저 락(js/locks.js)·승인 레코드·작업 로그 MD, v1.7.0 로컬 AI 브리지·비교 모드·Idempotency-Key, v1.6.0 PIN 키 번들·무료 API 상태판·노션 양식·Worker 릴레이, v1.5.0 병렬·토론·재실행·페르소나 QA 포함. 11개 라우트·시드 프로젝트 6개·AI 문서 6종, GitHub 워크플로(PR), LLM 8종(무료 5·유료 3), 429 폴백·0원 무료 팀.',
+      current: 'v1.10.0 — Phase 6(이 파일 AI에게 수정 요청·[코드 작업 결과] 템플릿·scopeFiles 밖 파일 경고 배지·멤버 canWrite/canReview/canCommit·담당 프로젝트 가드) + PR #8 비차단 메모 4건(memberStatus 오류 우선·삭제한 시드 멤버 재추가 방지·speaker-prefix 중복 제거·kkabi 별칭 마스킹 분리). v1.9.0 Phase 1(AI 멤버 담당 프로젝트·권한, 렌더 시 파생 AI 상태 6종) + Phase 2 1단계(#/meeting AI 회의실, js/notion.js 안건 초안 11항목 — 수동 복사/2단계 API 예정), v1.8.0 Task 12상태 머신(task.phase)·localStorage 단일 브라우저 락(js/locks.js)·승인 레코드·작업 로그 MD, v1.7.0 로컬 AI 브리지·비교 모드·Idempotency-Key, v1.6.0 PIN 키 번들·무료 API 상태판·노션 양식·Worker 릴레이, v1.5.0 병렬·토론·재실행·페르소나 QA 포함. 11개 라우트·시드 프로젝트 6개·AI 문서 6종, GitHub 워크플로(PR), LLM 8종(무료 5·유료 3), 429 폴백·0원 무료 팀.',
     },
     docPaths: [
       'AI/MASTER.md',
@@ -1929,7 +1929,9 @@ export function defaultState() {
     locks: {},
     // v1.9.0 — 작업과 무관한(직접 워크플로) 승인 원장. 항상 배열로 보장한다.
     approvals: [],
-    meta: { createdAt: nowIso(), lastSavedAt: null, githubRateLimit: null },
+    // v1.10.0 — 시드 팀(SEED_TEAM 6 + TEAM_PRESETS 4)은 새 상태에만 넣고,
+    // 사용자가 삭제한 멤버가 새로고침마다 되살아나지 않도록 1회 merge 완료 표시를 남긴다.
+    meta: { createdAt: nowIso(), lastSavedAt: null, githubRateLimit: null, teamSeedMerged: true },
   };
 }
 
@@ -1947,6 +1949,10 @@ export function loadState() {
 
 function migrate(state) {
   const base = defaultState();
+  const savedMeta = state && typeof state.meta === 'object' && state.meta ? state.meta : {};
+  // v1.10.0 (PR #8 메모 ②) — 시드 팀 merge는 신규 상태/최초 1회 업그레이드 때만 한다.
+  // 이미 한 번 merge된 저장 상태에서는 사용자가 삭제한 기본 시드 멤버를 다시 넣지 않는다.
+  const teamSeedMerged = savedMeta.teamSeedMerged === true;
   const merged = { ...base, ...state };
   merged.ui = { ...base.ui, ...(state.ui || {}) };
   merged.settings = { ...base.settings, ...(state.settings || {}) };
@@ -1964,10 +1970,14 @@ function migrate(state) {
         webUrl: m.webUrl === undefined ? (seed ? seed.webUrl : '') : m.webUrl,
       });
     });
-    // v1.9.0 (Phase 1) — 기존 저장 팀(SEED_TEAM 6명·Pickle 1/2 포함)은 그대로 두고,
-    // 없는 id(까비·까바·키링·Muse 프리셋)만 더한다. 사용자가 고친 값은 덮어쓰지 않는다.
-    merged.team = mergeSeedTeam(merged.team, base.team);
+    if (!teamSeedMerged) {
+      // v1.10.0 — 최초 1회 업그레이드: 기존 저장 팀(SEED_TEAM 6명·Pickle 1/2 포함)은 그대로 두고
+      // 없는 4인 프리셋 id(까비·까바·키링·Muse)만 더한다. 삭제된 SEED_TEAM 항목은 되살리지 않는다.
+      merged.team = mergeSeedTeam(merged.team, TEAM_PRESETS);
+    }
+    // teamSeedMerged === true 이면 필드 정규화만 하고 멤버를 더하지 않는다(삭제 존중).
   }
+  merged.meta.teamSeedMerged = true;
   if (!Array.isArray(merged.projects) || !merged.projects.length) merged.projects = base.projects;
   else merged.projects = mergeSeedProjects(merged.projects, base.projects);
   if (!Array.isArray(merged.tasks)) merged.tasks = base.tasks;
@@ -2088,7 +2098,21 @@ function isReviewStep(step) {
   return REVIEW_STEP_KEYS.includes(step.key) || /(qa|검수|테스트|리뷰)/i.test(String(step.name || ''));
 }
 
-/** 멤버에게 배정된 진행 중 Task의 현재 단계(WORKING → 입력 대기 → READY → FAILED 순). */
+/**
+ * 단계가 오류 상태인가 — FAILED 이거나 apiError(실패한 API 호출)가 남아 있는 단계.
+ * v1.10.0 (PR #8 메모 ①) — 여러 Task에 단계가 걸릴 때 오류를 WORKING보다 먼저 본다.
+ */
+function isErrorMemberStep(step) {
+  if (!step) return false;
+  if (step.status === STEP_STATUS.FAILED) return true;
+  return Boolean(step.apiError && String(step.apiError.message || '').trim());
+}
+
+/**
+ * 멤버에게 배정된 진행 중 Task의 현재 단계.
+ * v1.10.0 — FAILED/apiError(오류) → WORKING → 입력 대기 → READY 순.
+ * 오류 상태를 WORKING 뒤에 두면 다른 Task의 작업 중 단계에 가려져 놓치게 된다.
+ */
 function activeMemberStep(state, memberId) {
   const tasks = (state && state.tasks) || [];
   const candidates = [];
@@ -2103,13 +2127,14 @@ function activeMemberStep(state, memberId) {
       }
     }
   }
-  const rank = {
-    [STEP_STATUS.WORKING]: 0,
-    [STEP_STATUS.WAITING_FOR_INPUT]: 1,
-    [STEP_STATUS.READY]: 2,
-    [STEP_STATUS.FAILED]: 3,
+  const rankOf = (step) => {
+    if (isErrorMemberStep(step)) return 0;
+    if (step.status === STEP_STATUS.WORKING) return 1;
+    if (step.status === STEP_STATUS.WAITING_FOR_INPUT) return 2;
+    if (step.status === STEP_STATUS.READY) return 3;
+    return 9;
   };
-  candidates.sort((a, b) => (rank[a.step.status] === undefined ? 9 : rank[a.step.status]) - (rank[b.step.status] === undefined ? 9 : rank[b.step.status]));
+  candidates.sort((a, b) => rankOf(a.step) - rankOf(b.step));
   return candidates[0] || null;
 }
 

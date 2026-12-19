@@ -4,7 +4,21 @@
 
 ---
 
-## 최신 작업 — 2026-12-19 · v1.9.0 Phase 1 + Phase 2 1단계 (AI 멤버 관리·6종 AI 상태 · `#/meeting` AI 회의실 · `[이름]` 머리말)
+## 최신 작업 — 2026-12-19 · v1.10.0 Phase 6 + PR #8 비차단 메모 4건 (이 파일 AI에게 수정 요청 · `[코드 작업 결과]` · scopeFiles 밖 경고 · 권한/담당 프로젝트 가드)
+
+- **Task**: `ai-office` 1단계 정적 구조 세 번째 작업 — ① Phase 6: GitHub 워크플로 「이 파일 AI에게 수정 요청」(현재 파일 원문 + 프로젝트 기억·`AI/MASTER.md` 캐시 + 연결 Task 요구사항 + `LOCKED FILES` 자동 첨부 → API 멤버 호출),
+  `[코드 작업 결과]` 표준 템플릿(요약·수정 파일·변경 이유·전체 수정 코드 또는 패치·테스트/검증 포인트) 구조화와 반환 코드의 편집기·LCS Diff 자동 채움(패치는 미자동 적용), `scopeFiles 외 파일` 경고 배지(차단 대신 확인),
+  기존 `approvalConfirm()` 확인 모달 경계 유지(자동 커밋·자동 merge 없음), ② PR #8 메모 4건: `memberStatus()` 오류(FAILED/apiError) 우선, 삭제한 시드 멤버 재추가 방지(`meta.teamSeedMerged`), 병렬·비교 `.speaker-prefix` 중복 제거·`kkabi` 별칭 마스킹 분리, `codeEditGuard()`(canWrite/canReview/canCommit·담당 프로젝트·canMerge 항상 false)
+- **Status**: 구현·검증 완료 — 브랜치 `feat/phase6-code-edit-requests`, PR 까비 검수·병합 대기(자동 merge 금지)
+- **핵심 구현**: `js/workflow.js`(`CODE_WORK_RESULT_*`·`buildCodeEditPrompt`·`parseCodeWorkResult`·`matchFileEnding`·`workflowScopeCheck`·`codeEditGuard`), `js/llm.js`(`callCodeEditRequest`·`CODE_EDIT_SYSTEM_RULE`), `js/github.js`(`fileUrl`),
+  `js/data.js`(`memberStatus` 오류 우선·`meta.teamSeedMerged` migrate), `js/planner.js`(`maskProjectWords` AI 별칭 보호), `js/app.js`(`wfAiPanel`·`wf-ai-request`·`wf-ai-apply`·`wf-commit` 가드·scope 경고·`hasSpeakerHead`), `styles.css`
+- **검증**: `python3 -u tests/verify.py` **ALL PASS (291/291)** — v1.10.0 검사 20개 + 검수 보강 4개(파서 코드 펜스 경계·XSS 이스케이프·401 실패 경로·응답 중 파일 전환 경합, canRead 가드는 기존 검사에 포함) · 캐시 버전 `1.10.0` 일괄(ES 모듈 13개) · 1440×900·390×844 가로 넘침 0px · 콘솔/페이지 오류 0건 · 스크린샷 `work/ai-office-v1100-shots/ai-office-v1100-code-result-*.png`
+- **검수 보강 (까비)**: `codeWorkSections()` 코드 펜스 안 번호 줄 오인 방지 · `wf-ai-request` 응답 중 다른 파일로 전환 시 이전 응답 미반영(CODE_EDIT_DONE 기록)
+- **Next**: 까비 검수·병합 후 Pages 배포 확인. Phase 7(Diff 요약 카드)·Phase 8(PR 체크/배포 상태)·Phase 2 2단계(Notion API 실연동)는 이후 작업
+
+---
+
+## 2026-12-19 · v1.9.0 Phase 1 + Phase 2 1단계 (AI 멤버 관리·6종 AI 상태 · `#/meeting` AI 회의실 · `[이름]` 머리말)
 
 - **Task**: `ai-office` 1단계 정적 구조 두 번째 작업 — ① Phase 1: 멤버 `assignedProjectIds[]`·`permissions{canRead,canWrite,canReview,canCommit,canMerge:false}` 선택 필드,
   기존 시드 팀(`Pickle 1/2` 포함) 보존 + 4인 프리셋(까비·까바·키링·Muse) 없는 id만 merge, `memberStatus()`로 렌더 시 파생하는 **AI 상태 6종**(ONLINE/WORKING/WAITING/REVIEWING/ERROR/OFFLINE)을 팀 카드·대시보드에 표시,

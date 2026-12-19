@@ -287,7 +287,7 @@ def run(headed=False):
             page.goto(f"{base}/#/dashboard", wait_until="load")
             page.wait_for_selector(".hero h1", timeout=15000)
             version = page.evaluate("() => window.AIOffice && window.AIOffice.version")
-            check("app boots and modules load", version == "1.9.0", f"window.AIOffice.version={version}")
+            check("app boots and modules load", version == "1.10.0", f"window.AIOffice.version={version}")
             asset_v = page.evaluate(
                 "() => { const s = document.querySelector('script[type=module]'); return s ? (s.getAttribute('src') || '').split('v=')[1] || '1' : '1'; }"
             )
@@ -4459,7 +4459,7 @@ def run(headed=False):
             # 렌더 시 파생 규칙(저장 필드 없음) — 합성 상태로 6종을 모두 확인한다
             v19_derive = v19page.evaluate(
                 """async () => {
-                    const D = await import('./js/data.js?v=1.9.0');
+                    const D = await import('./js/data.js?v=1.10.0');
                     const base = {id: 'm1', name: '테스터', enabled: true, connectionType: 'MANUAL'};
                     const task = (step, phase) => ({id: 'T1', title: 't', status: 'RUNNING', phase: phase || 'IN_PROGRESS', steps: [step]});
                     const api = {id: 'a1', name: 'API', enabled: true, connectionType: 'API', provider: 'OpenAI'};
@@ -4661,11 +4661,11 @@ def run(headed=False):
             )
             nav_routes = [n["route"] for n in v19_nav["nav"]]
             check(
-                "v190 · Phase 2 1단계 상단 내비에 기존 10개 라우트 유지 + 💬 AI 회의실(#/meeting) 추가(드로어 포함) · footer v1.9",
+                "v190 · Phase 2 1단계 상단 내비에 기존 10개 라우트 유지 + 💬 AI 회의실(#/meeting) 추가(드로어 포함) · footer v1.10",
                 nav_routes == ["dashboard", "command", "projects", "tasks", "team", "qa", "github", "meeting", "activity", "notifications", "settings"]
                 and any(n["href"] == "#/meeting" and "AI 회의실" in n["text"] for n in v19_nav["nav"])
                 and v19_nav["drawer"] == nav_routes
-                and "v1.9" in v19_nav["footer"],
+                and "v1.10" in v19_nav["footer"],
                 json.dumps(v19_nav["nav"], ensure_ascii=False)[:260],
             )
 
@@ -4930,6 +4930,7 @@ def run(headed=False):
                       if (m.id === 'chatgpt') { delete m.assignedProjectIds; delete m.permissions; }
                       return m;
                     });
+                    delete s.meta.teamSeedMerged; // v1.10.0 이전 저장 상태처럼 1회 merge 표시 없음
                     localStorage.setItem('ai_office_state_v1', JSON.stringify(s));
                 }"""
             )
@@ -4947,7 +4948,7 @@ def run(headed=False):
                 }"""
             )
             check(
-                "v190 · Phase 1 ① 기존 SEED_TEAM(Pickle 1/2 포함) 저장 데이터는 그대로 두고 없는 프리셋 id(까비·까바·키링)만 merge · Muse 중복 없음",
+                "v190 · Phase 1 ① 기존 SEED_TEAM(Pickle 1/2 포함) 저장 데이터는 그대로 두고 없는 프리셋 id(까비·까바·키링)만 merge · Muse 중복 없음 (v1.10부터 1회 merge 표시 없는 legacy 상태 시뮬레이션)",
                 v19_migrated["len"] == 9 and v19_migrated["museCount"] == 1
                 and v19_migrated["p1name"] == "Pickle 1 (사용자 수정)" and v19_migrated["p1model"] == "Pickle Code Agent 사용자값"
                 and v19_migrated["addedNames"] == ["까비", "까바", "키링"]
@@ -5001,6 +5002,856 @@ def run(headed=False):
             v19mpage.screenshot(path=str(v19dir / "ai-office-v190-team-390.png"))
             v19mctx.close()
             v19ctx.close()
+
+            # ── 9j. v1.10.0 (Phase 6 + PR #8 비차단 메모 4건) — 코드 수정 요청·[코드 작업 결과]·scopeFiles 밖 경고·가드 ──
+            v110dir = WORK / "ai-office-v1100-shots"
+            v110dir.mkdir(parents=True, exist_ok=True)
+
+            def v110_shot(pg, name):
+                try:
+                    pg.wait_for_function("() => document.querySelectorAll('.toast').length === 0", timeout=5000)
+                except Exception:
+                    pass
+                pg.evaluate("() => window.scrollTo(0, 0)")
+                pg.wait_for_timeout(280)
+                pg.screenshot(path=str(v110dir / name))
+
+            V110_NEW_CODE = MOCK_APP_JS.replace("line4 = 4;", "line4 = 44;")
+            V110_STRUCTURED = "\n".join([
+                "[코드 작업 결과]",
+                "[담당 AI] GPT 테스트",
+                "[Task] TASK-20261210-001",
+                "[수정 파일] js/app.js",
+                "1) 요약 — line4 값을 44로 바꿉니다",
+                "2) 수정 파일 — js/app.js",
+                "3) 변경 이유 — 연결된 Task의 요구사항 반영",
+                "4) 전체 수정 코드 또는 패치 — 아래 코드 블록에 전체 코드",
+                "```js",
+                V110_NEW_CODE.rstrip("\n"),
+                "```",
+                "5) 테스트/검증 포인트 — 브라우저에서 line4가 44인지 확인",
+            ])
+            V110_PATCH = "\n".join([
+                "[코드 작업 결과]",
+                "[담당 AI] GPT 테스트",
+                "[수정 파일] js/app.js",
+                "1) 요약 — line4만 패치로 바꿉니다",
+                "2) 수정 파일 — js/app.js",
+                "3) 변경 이유 — 패치 형식 확인",
+                "4) 전체 수정 코드 또는 패치 — 통합 diff 패치",
+                "```diff",
+                "--- a/js/app.js",
+                "+++ b/js/app.js",
+                "@@ -4,1 +4,1 @@",
+                "-export const line4 = 4;",
+                "+export const line4 = 45;",
+                "```",
+                "5) 테스트/검증 포인트 — 패치는 자동 적용하지 않음",
+            ])
+            v110_ai_box = {"resp": V110_STRUCTURED, "calls": [], "status": 200, "hold": False, "pending": []}
+
+            def v110_openai(route, request):
+                try:
+                    body = json.loads(request.post_data or "{}")
+                except Exception:
+                    body = {}
+                v110_ai_box["calls"].append({"url": request.url, "headers": dict(request.headers), "body": body})
+                if v110_ai_box.get("hold"):
+                    # 검수 보강 — 응답을 붙잡아 두고 파일 전환 경합을 재현한다.
+                    v110_ai_box["pending"].append((route, body))
+                    return
+                if v110_ai_box.get("status", 200) != 200:
+                    route.fulfill(
+                        status=v110_ai_box["status"],
+                        content_type="application/json",
+                        body=json.dumps({"error": {"message": "Incorrect API key provided: sk-test-key-abcdef123456", "type": "invalid_request_error", "code": "invalid_api_key"}}),
+                    )
+                    return
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({
+                        "model": body.get("model", "gpt-4o-mini"),
+                        "choices": [{"message": {"role": "assistant", "content": v110_ai_box["resp"]}, "finish_reason": "stop"}],
+                        "usage": {"prompt_tokens": 120, "completion_tokens": 60},
+                    }),
+                )
+
+            v110ctx = browser.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR")
+            v110ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=base)
+            v110page = v110ctx.new_page()
+            v110page.on("pageerror", lambda e: page_errors.append("[v1100] " + str(e)))
+            v110page.on("console", lambda m: on_console(m, "[v1100] "))
+            v110page.route("https://api.github.com/**", gh_mock)
+            v110page.route("https://api.openai.com/**", v110_openai)
+            v110page.goto(f"{base}/#/dashboard", wait_until="load")
+            v110page.wait_for_selector(".hero h1", timeout=15000)
+            v110_setup = v110page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    s.team.push({
+                      id: 'gpt-test', name: 'GPT 테스트', provider: 'OpenAI', roles: ['BUILDER'],
+                      connectionType: 'API', apiStatus: 'UNKNOWN', enabled: true,
+                      endpoint: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini',
+                      instructions: 'v110 테스트 빌더 지시문', accent: '#10a37f', initials: 'GT', webUrl: '',
+                      assignedProjectIds: [], permissions: {canRead: true, canWrite: true, canReview: true, canCommit: true, canMerge: false},
+                    });
+                    s.docs = s.docs || {};
+                    s.docs['kkabi-office'] = {'AI/MASTER.md': {content: 'MASTER-MOCK-RULE: 기존 기능 유지·최소 수정', sha: 'docsha', fetchedAt: new Date().toISOString()}};
+                    window.AIOffice.locks.acquireLock(s, {projectId: 'kkabi-office', path: 'fx/index.html', taskId: 'TASK-20261209-002', memberId: 'pickle1', stepIndex: 1});
+                    localStorage.setItem('ai_office_state_v1', JSON.stringify(s));
+                    sessionStorage.setItem('ai_office_key_gpt-test', 'sk-test-key-abcdef123456');
+                    sessionStorage.setItem('ai_office_gh_pat', 'ghp_verifytoken1234567890');
+                    const t = s.tasks.find((x) => x.id === 'TASK-20261210-001');
+                    return {req: (t.requirements || [])[0] || '', reqCount: (t.requirements || []).length};
+                }"""
+            )
+            v110_req_text = v110_setup["req"]
+
+            # ① Phase 6 + 메모 1·3·4 — 순수 함수/파서/가드/감지
+            v110_pure = v110page.evaluate(
+                """async () => {
+                    const W = window.AIOffice.workflow;
+                    const P = window.AIOffice.plan;
+                    const D = await import('./js/data.js?v=1.10.0');
+                    const NL = String.fromCharCode(10);
+                    const sample = [
+                      '[코드 작업 결과]', '[담당 AI] 테스트AI', '[Task] TASK-20261210-001', '[수정 파일] js/app.js',
+                      '1) 요약 — line4 변경', '2) 수정 파일 — js/app.js', '3) 변경 이유 — 테스트',
+                      '4) 전체 수정 코드 또는 패치 — 아래 코드 블록에 전체 코드',
+                      '```js', 'export const line1 = 1;', 'export const line4 = 44;', '```',
+                      '5) 테스트/검증 포인트 — 열어서 확인',
+                    ].join(NL);
+                    const parsed = W.parseCodeWorkResult(sample);
+                    const patchSample = [
+                      '[코드 작업 결과]', '1) 요약 — 패치', '2) 수정 파일 — js/app.js', '3) 변경 이유 — 테스트',
+                      '4) 전체 수정 코드 또는 패치 — 패치', '```diff', '--- a/js/app.js', '+++ b/js/app.js', '@@ -1 +1 @@', '-a', '+b', '```', '5) 테스트 — 확인',
+                    ].join(NL);
+                    const parsedPatch = W.parseCodeWorkResult(patchSample);
+                    const fenceSample = [
+                      '[코드 작업 결과]', '[담당 AI] 테스트AI', '[수정 파일] docs/A.md',
+                      '1) 요약 — 코드 안 번호 목록이 있는 문서', '2) 수정 파일 — docs/A.md', '3) 변경 이유 — 파서 경계',
+                      '4) 전체 수정 코드 또는 패치 — 아래 코드 블록',
+                      '```md', '# 제목', '1) 첫 항목', '2) 둘째 항목', '```',
+                      '5) 테스트/검증 포인트 — 전체 코드 유지',
+                    ].join(NL);
+                    const parsedFence = W.parseCodeWorkResult(fenceSample);
+                    const unstructured = W.parseCodeWorkResult('그냥 코드만' + NL + '```' + NL + 'const a = 1;' + NL + '```');
+                    const task = window.AIOffice.getState().tasks.find((t) => t.id === 'TASK-20261210-001');
+                    const inScope = W.workflowScopeCheck(task, 'fx/index.html');
+                    const outScope = W.workflowScopeCheck(task, 'js/app.js');
+                    const dirScope = W.workflowScopeCheck({scopeFiles: ['core/', 'sw.js']}, 'core/MemeMatcher.kt');
+                    const wildScope = W.workflowScopeCheck({scopeFiles: ['js/*.js']}, 'js/app.js');
+                    const st = {projects: [{id: 'kkabi-office', name: '까비오피스'}, {id: 'k-meme', name: '밈'}]};
+                    const mk = (over, assign) => ({id: 'g', name: '가드AI', enabled: true, assignedProjectIds: assign || [], permissions: Object.assign({canRead: true, canWrite: true, canReview: true, canCommit: true, canMerge: true}, over || {})});
+                    const gNoWrite = W.codeEditGuard(st, mk({canWrite: false}), 'kkabi-office', 'request');
+                    const gNoRead = W.codeEditGuard(st, mk({canRead: false}), 'kkabi-office', 'request');
+                    const gAssign = W.codeEditGuard(st, mk({}, ['k-meme']), 'kkabi-office', 'request');
+                    const gReview = W.codeEditGuard(st, mk({canReview: false}), 'kkabi-office', 'review');
+                    const gCommit = W.codeEditGuard(st, mk({canCommit: false}), 'kkabi-office', 'commit');
+                    const gOk = W.codeEditGuard(st, mk({canMerge: true}), 'kkabi-office', 'request');
+                    const gDisabled = W.codeEditGuard(st, Object.assign(mk({}), {enabled: false}), 'kkabi-office', 'request');
+                    const planKkabi = P('kkabi에게 렌즈 화면 검토를 맡겨줘');
+                    const planRepo = P('kkabi-office의 fx 화면 버그를 고쳐줘');
+                    const planName = P('까비오피스의 fx 화면 버그를 고쳐줘');
+                    const member = {id: 'm1', name: '테스터', enabled: true, connectionType: 'MANUAL'};
+                    const taskOf = (id, step) => ({id, title: id, status: 'RUNNING', phase: 'IN_PROGRESS', steps: [step]});
+                    const working = {index: 4, key: 'dev', name: '개발', role: 'm1', status: 'WORKING'};
+                    const failed = {index: 4, key: 'dev', name: '개발', role: 'm1', status: 'FAILED', failedReason: '빌드 실패'};
+                    const apiErr = {index: 4, key: 'dev', name: '개발', role: 'm1', status: 'WORKING', apiError: {code: '429', message: 'rate limit'}};
+                    const mixedFail = D.memberStatus({tasks: [taskOf('T1', working), taskOf('T2', failed)]}, member);
+                    const mixedApi = D.memberStatus({tasks: [taskOf('T1', working), taskOf('T3', apiErr)]}, member);
+                    const onlyWorking = D.memberStatus({tasks: [taskOf('T1', working)]}, member);
+                    return {
+                      parsed, parsedPatch, parsedFence, unstructured,
+                      fields: W.CODE_WORK_RESULT_FIELDS.map((f) => f.label),
+                      format: W.CODE_WORK_RESULT_FORMAT,
+                      tag: W.CODE_WORK_RESULT_TAG,
+                      inScope, outScope, dirScope, wildScope,
+                      gNoWrite, gNoRead, gAssign, gReview, gCommit, gOk, gDisabled,
+                      mentionsKkabi: planKkabi.aiMentions.map((x) => x.name),
+                      mentionsRepo: planRepo.aiMentions.map((x) => x.name),
+                      repoProject: planRepo.projectId,
+                      mentionsName: planName.aiMentions.map((x) => x.name),
+                      mixedFail, mixedApi, onlyWorking,
+                    };
+                }"""
+            )
+            check(
+                "v1100 · Phase 6 [코드 작업 결과] 템플릿·파서 — 요약·수정 파일·변경 이유·전체 코드/패치 구분·테스트/검증 포인트",
+                v110_pure["parsed"]["structured"] and v110_pure["parsed"]["member"] == "테스트AI"
+                and v110_pure["parsed"]["task"] == "TASK-20261210-001"
+                and v110_pure["parsed"]["files"] == ["js/app.js"]
+                and "line4 변경" in v110_pure["parsed"]["summary"]
+                and "테스트" in v110_pure["parsed"]["reasons"]
+                and "export const line4 = 44;" in v110_pure["parsed"]["code"]
+                and v110_pure["parsed"]["codeKind"] == "file"
+                and "열어서 확인" in v110_pure["parsed"]["tests"]
+                and v110_pure["parsedPatch"]["codeKind"] == "patch"
+                and "+export const line4 = 45;" not in v110_pure["parsed"]["code"]
+                and v110_pure["unstructured"]["structured"] is False and "const a = 1;" in v110_pure["unstructured"]["code"]
+                and v110_pure["tag"] == "[코드 작업 결과]"
+                and all(x in v110_pure["format"] for x in ("1) 요약", "2) 수정 파일", "3) 변경 이유", "4) 전체 수정 코드 또는 패치", "5) 테스트/검증 포인트"))
+                and set(v110_pure["fields"]) == {"요약", "수정 파일", "변경 이유", "전체 수정 코드 또는 패치", "테스트/검증 포인트"},
+                json.dumps({"files": v110_pure["parsed"]["files"], "kind": v110_pure["parsed"]["codeKind"], "patchKind": v110_pure["parsedPatch"]["codeKind"]}, ensure_ascii=False)[:280],
+            )
+            check(
+                "v1100 · Phase 6 scopeFiles 판정 — 포함(fx/index.html·디렉터리·와일드카드) vs 밖(js/app.js → 'scopeFiles 외 파일')",
+                v110_pure["inScope"]["inScope"] and not v110_pure["inScope"]["outOfScope"]
+                and v110_pure["outScope"]["outOfScope"] and v110_pure["outScope"]["label"] == "scopeFiles 외 파일"
+                and v110_pure["dirScope"]["inScope"] and v110_pure["wildScope"]["inScope"],
+                json.dumps({"out": v110_pure["outScope"], "in": v110_pure["inScope"]["inScope"]}, ensure_ascii=False)[:260],
+            )
+            check(
+                "v1100 · PR #8 메모 ④ codeEditGuard — canRead/canWrite/canReview/canCommit/담당 프로젝트 가드 + canMerge 항상 false",
+                v110_pure["gNoWrite"]["ok"] is False and v110_pure["gNoWrite"]["code"] == "NO_WRITE_PERMISSION"
+                and v110_pure["gNoRead"]["ok"] is False and v110_pure["gNoRead"]["code"] == "NO_READ_PERMISSION"
+                and v110_pure["gAssign"]["ok"] is False and v110_pure["gAssign"]["code"] == "PROJECT_NOT_ASSIGNED"
+                and v110_pure["gReview"]["ok"] is False and v110_pure["gReview"]["code"] == "NO_REVIEW_PERMISSION"
+                and v110_pure["gCommit"]["ok"] is False and v110_pure["gCommit"]["code"] == "NO_COMMIT_PERMISSION"
+                and v110_pure["gDisabled"]["ok"] is False and v110_pure["gDisabled"]["code"] == "MEMBER_DISABLED"
+                and v110_pure["gOk"]["ok"] is True and v110_pure["gOk"]["permissions"]["canMerge"] is False and v110_pure["gOk"]["canMerge"] is False,
+                json.dumps({"noWrite": v110_pure["gNoWrite"]["code"], "noRead": v110_pure["gNoRead"]["code"], "assign": v110_pure["gAssign"]["code"], "ok": v110_pure["gOk"]["ok"]}, ensure_ascii=False),
+            )
+            check(
+                "v1100 · Phase 6 [코드 작업 결과] 파서 경계 — 코드 블록 안의 '1) …' 번호 줄을 섹션으로 오인하지 않고 전체 코드를 그대로 추출",
+                v110_pure["parsedFence"]["structured"] is True and v110_pure["parsedFence"]["codeKind"] == "file"
+                and v110_pure["parsedFence"]["code"] == "# 제목\n1) 첫 항목\n2) 둘째 항목"
+                and v110_pure["parsedFence"]["files"] == ["docs/A.md"]
+                and "전체 코드 유지" in v110_pure["parsedFence"]["tests"],
+                json.dumps({"kind": v110_pure["parsedFence"]["codeKind"], "code": v110_pure["parsedFence"]["code"], "tests": v110_pure["parsedFence"]["tests"]}, ensure_ascii=False)[:280],
+            )
+            check(
+                "v1100 · PR #8 메모 ① memberStatus — 여러 Task에 걸린 단계 중 FAILED/apiError를 WORKING보다 우선 ERROR로 표시",
+                v110_pure["mixedFail"]["status"] == "ERROR" and v110_pure["mixedFail"]["taskId"] == "T2" and "실패" in v110_pure["mixedFail"]["reason"]
+                and v110_pure["mixedApi"]["status"] == "ERROR" and v110_pure["mixedApi"]["taskId"] == "T3" and "API 오류" in v110_pure["mixedApi"]["reason"] and "429" in v110_pure["mixedApi"]["reason"]
+                and v110_pure["onlyWorking"]["status"] == "WORKING" and v110_pure["onlyWorking"]["taskId"] == "T1",
+                json.dumps({"fail": v110_pure["mixedFail"]["status"] + ":" + str(v110_pure["mixedFail"]["taskId"]), "api": v110_pure["mixedApi"]["status"] + ":" + str(v110_pure["mixedApi"]["taskId"]), "work": v110_pure["onlyWorking"]["status"]}, ensure_ascii=False),
+            )
+            check(
+                "v1100 · PR #8 메모 ③ detectAiMentions — kkabi 영문 별칭은 까비로 감지, kkabi-office/까비오피스는 프로젝트로 마스킹(오감지 없음)",
+                v110_pure["mentionsKkabi"] == ["까비"] and v110_pure["mentionsRepo"] == []
+                and v110_pure["repoProject"] == "kkabi-office" and v110_pure["mentionsName"] == [],
+                json.dumps({"kkabi": v110_pure["mentionsKkabi"], "repo": v110_pure["mentionsRepo"], "name": v110_pure["mentionsName"]}, ensure_ascii=False),
+            )
+
+            # ② Phase 6 화면 — TASK-20261210-001 결과를 워크플로로 보내고 scopeFiles 밖 파일 js/app.js 열기
+            v110page.goto(f"{base}/index.html#/tasks/TASK-20261210-001", wait_until="load")
+            v110page.wait_for_selector(".pipeline .step", timeout=15000)
+            v110page.locator('[data-action="select-step"]').first.click()
+            v110page.wait_for_timeout(400)
+            v110page.click('[data-action="send-to-workflow"]')
+            v110page.wait_for_function("() => location.hash.startsWith('#/github')", timeout=10000)
+            v110page.wait_for_selector('[data-action="wf-dir"][data-path="js"]', timeout=15000)
+            v110page.click('[data-action="wf-dir"][data-path="js"]')
+            v110page.wait_for_selector('[data-action="wf-open"][data-path="js/app.js"]', timeout=15000)
+            v110page.click('[data-action="wf-open"][data-path="js/app.js"]')
+            v110page.wait_for_function(
+                "() => { const t = document.querySelector('textarea[data-input=\"wf-draft\"]'); return t && t.value.length > 0; }",
+                timeout=15000,
+            )
+            v110page.wait_for_timeout(450)
+            v110_wf_ui = v110page.evaluate(
+                """() => {
+                    const card = document.querySelector('#wf-ai-card');
+                    const ctx = document.querySelector('[data-wf-ai-context]');
+                    return {
+                      hasCard: !!card,
+                      hasBtn: !!document.querySelector('[data-action="wf-ai-request"]'),
+                      btnText: (document.querySelector('#wf-ai-card [data-action="wf-ai-request"]') || {}).innerText || '',
+                      ctx: ctx ? ctx.innerText : '',
+                      selMember: (document.querySelector('[data-change="wf-ai-member"]') || {}).value || '',
+                      scopeBadges: Array.from(document.querySelectorAll('[data-scope-out]')).map((e) => e.innerText),
+                      scopeWarn: (document.querySelector('[data-scope-warning]') || {}).innerText || '',
+                      perms: document.querySelectorAll('#wf-ai-card [data-permission]').length,
+                      commitDisabled: document.querySelector('[data-action="wf-commit"]').disabled,
+                      taskSel: (document.querySelector('[data-change="wf-task"]') || {}).value || '',
+                      wfDir: window.AIOffice.workflowState().dir,
+                      wfFile: window.AIOffice.workflowState().file,
+                    };
+                }"""
+            )
+            check(
+                "v1100 · Phase 6 워크플로에 「이 파일 AI에게 수정 요청」 버튼·AI 카드·맥락 칩(원문·기억·문서 캐시·Task·LOCKED FILES)",
+                v110_wf_ui["hasCard"] and v110_wf_ui["hasBtn"] and "이 파일 AI에게 수정 요청" in v110_wf_ui["btnText"]
+                and v110_wf_ui["selMember"] == "gpt-test" and v110_wf_ui["taskSel"] == "TASK-20261210-001"
+                and all(k in v110_wf_ui["ctx"] for k in ("파일 원문", "프로젝트 기억 있음", "AI 문서 캐시 1개", "Task TASK-20261210-001", "LOCKED FILES 1개"))
+                and v110_wf_ui["perms"] >= 5,
+                json.dumps({"ctx": v110_wf_ui["ctx"], "member": v110_wf_ui["selMember"]}, ensure_ascii=False)[:320],
+            )
+            check(
+                "v1100 · Phase 6 scopeFiles 밖 파일 경고 배지 — 편집기·커밋 카드에 'scopeFiles 외 파일' 표시, 차단하지 않아 커밋 버튼은 활성",
+                len(v110_wf_ui["scopeBadges"]) >= 2 and all("scopeFiles 외 파일" in b for b in v110_wf_ui["scopeBadges"])
+                and "scopeFiles 외 파일" in v110_wf_ui["scopeWarn"] and "TASK-20261210-001" in v110_wf_ui["scopeWarn"] and "차단하지 않" in v110_wf_ui["scopeWarn"]
+                and v110_wf_ui["commitDisabled"] is False,
+                json.dumps({"badges": len(v110_wf_ui["scopeBadges"]), "commitDisabled": v110_wf_ui["commitDisabled"]}, ensure_ascii=False),
+            )
+
+            # ③ 메모 ④ 권한·담당 프로젝트 가드 UI — 담당 아님/canWrite false면 요청 불가 이유 표시
+            v110_guard_ui = {}
+            for g_case, mutate in (
+                ("assign", "m.assignedProjectIds = ['k-meme'];"),
+                ("nowrite", "m.assignedProjectIds = []; m.permissions.canWrite = false;"),
+            ):
+                v110page.evaluate(
+                    """(code) => {
+                        const s = window.AIOffice.getState();
+                        const m = s.team.find((x) => x.id === 'gpt-test');
+                        eval(code);
+                        document.querySelector('[data-change="wf-task"]').dispatchEvent(new Event('change', {bubbles: true}));
+                    }""",
+                    mutate,
+                )
+                v110page.wait_for_timeout(350)
+                v110_guard_ui[g_case] = v110page.evaluate(
+                    """() => ({
+                        blocked: (document.querySelector('[data-wf-ai-blocked]') || {}).innerText || '',
+                        btnDisabled: document.querySelector('#wf-ai-card [data-action="wf-ai-request"]').disabled,
+                        selectDisabled: document.querySelector('[data-change="wf-ai-member"]').disabled,
+                    })"""
+                )
+            v110page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    const m = s.team.find((x) => x.id === 'gpt-test');
+                    m.assignedProjectIds = [];
+                    m.permissions.canWrite = true;
+                    document.querySelector('[data-change="wf-task"]').dispatchEvent(new Event('change', {bubbles: true}));
+                }"""
+            )
+            v110page.wait_for_timeout(350)
+            v110_guard_ok = v110page.evaluate(
+                """() => ({
+                    blocked: (document.querySelector('[data-wf-ai-blocked]') || {}).innerText || '',
+                    btnDisabled: document.querySelector('#wf-ai-card [data-action="wf-ai-request"]').disabled,
+                    opts: Array.from(document.querySelectorAll('[data-change="wf-ai-member"] option')).map((o) => o.value),
+                })"""
+            )
+            check(
+                "v1100 · 메모 ④ 화면 가드 — 담당 프로젝트 아님·canWrite false면 요청 버튼 비활성 + 이유 표시, 복구하면 다시 가능",
+                "담당" in v110_guard_ui["assign"]["blocked"] and v110_guard_ui["assign"]["btnDisabled"] and v110_guard_ui["assign"]["selectDisabled"]
+                and "canWrite" in v110_guard_ui["nowrite"]["blocked"] and v110_guard_ui["nowrite"]["btnDisabled"]
+                and v110_guard_ok["blocked"] == "" and v110_guard_ok["btnDisabled"] is False and v110_guard_ok["opts"] == ["gpt-test"],
+                json.dumps({"assign": v110_guard_ui["assign"]["blocked"][:80], "nowrite": v110_guard_ui["nowrite"]["blocked"][:80], "ok": v110_guard_ok["opts"]}, ensure_ascii=False)[:360],
+            )
+
+            # ④ 「이 파일 AI에게 수정 요청」 실행 — 모킹된 OpenAI 호출 1건, 프롬프트 맥락·템플릿·결과 구조화·Diff 자동 채움
+            v110page.fill('[data-input="wf-ai-instruction"]', "함수 이름은 유지하고 값만 바꿔줘")
+            v110_ai_box["resp"] = V110_STRUCTURED
+            v110_calls_before = len(v110_ai_box["calls"])
+            v110_writes_before_ai = len(wf_writes)
+            v110page.click('#wf-ai-card [data-action="wf-ai-request"]')
+            v110page.wait_for_selector("#wf-ai-result", timeout=15000)
+            v110page.wait_for_timeout(500)
+            v110_ai_call = v110_ai_box["calls"][-1] if v110_ai_box["calls"] else {}
+            v110_msgs = v110_ai_call.get("body", {}).get("messages", [])
+            v110_system = " ".join(str(m.get("content", "")) for m in v110_msgs if m.get("role") == "system")
+            v110_user = " ".join(str(m.get("content", "")) for m in v110_msgs if m.get("role") == "user")
+            v110_res = v110page.evaluate(
+                """() => {
+                    const wf = window.AIOffice.workflowState();
+                    const ai = wf.ai || {};
+                    const el = document.querySelector('#wf-ai-result');
+                    const txt = el ? el.innerText : '';
+                    const link = document.querySelector('#wf-ai-result [data-cwr="files"] a');
+                    const diff = document.querySelector('#wf-diff') || {};
+                    const ta = document.querySelector('textarea[data-input="wf-draft"]');
+                    const st = window.AIOffice.getState();
+                    return {
+                      aiStatus: ai.status, structured: el ? el.dataset.cwrStructured : '',
+                      idemKey: ai.idemKey || '', applied: !!ai.applied,
+                      text: txt,
+                      fileLink: link ? link.getAttribute('href') : '',
+                      diff: diff.innerText || '',
+                      draft: ta ? ta.value : '',
+                      draftAppliedBadge: !!document.querySelector('[data-cwr-applied]'),
+                      changedBadge: !!document.querySelector('[data-wf-changed]'),
+                      actTypes: st.activity.slice(0, 12).map((a) => a.type),
+                      error: ai.error || '',
+                    };
+                }"""
+            )
+            check(
+                "v1100 · Phase 6 AI 수정 요청 — 요청 본문에 현재 파일 원문·프로젝트 기억(AI/MASTER.md 캐시)·Task 요구사항·LOCKED FILES·추가 지시·[코드 작업 결과] 템플릿이 들어간다",
+                len(v110_ai_box["calls"]) == v110_calls_before + 1
+                and v110_ai_call.get("url") == "https://api.openai.com/v1/chat/completions"
+                and str(v110_ai_call.get("headers", {}).get("authorization", "")).lower() == "bearer sk-test-key-abcdef123456"
+                and "v110 테스트 빌더 지시문" in v110_system and "[코드 작업 결과]" in v110_system
+                and "CURRENT FILE — js/app.js" in v110_user and "export const line4 = 4;" in v110_user
+                and "MASTER-MOCK-RULE" in v110_user
+                and "## 3. LINKED TASK" in v110_user and "TASK-20261210-001" in v110_user and v110_req_text in v110_user
+                and "LOCKED FILES" in v110_user and "fx/index.html" in v110_user and "TASK-20261209-002" in v110_user
+                and "scopeFiles 밖" in v110_user and "함수 이름은 유지하고 값만 바꿔줘" in v110_user
+                and all(k in v110_user for k in ("1) 요약", "2) 수정 파일", "3) 변경 이유", "4) 전체 수정 코드 또는 패치", "5) 테스트/검증 포인트"))
+                and v110_res["idemKey"].startswith("aioffice-codeedit-")
+                and "CODE_EDIT_REQUESTED" in v110_res["actTypes"] and "CODE_EDIT_DONE" in v110_res["actTypes"]
+                and len(wf_writes) == v110_writes_before_ai,
+                json.dumps({"system": v110_system[:100], "userLen": len(v110_user), "idem": v110_res["idemKey"], "error": v110_res["error"], "calls": len(v110_ai_box["calls"])}, ensure_ascii=False)[:360],
+            )
+            check(
+                "v1100 · Phase 6 [코드 작업 결과] 화면·자동 채움 — 템플릿 5항목 구조화 + 반환 코드가 편집기·LCS Diff에 채워지고(+1/-1) GitHub 파일 링크 표시",
+                v110_res["aiStatus"] == "done" and v110_res["structured"] == "1"
+                and all(k in v110_res["text"] for k in ("1) 요약", "line4 값을 44로 바꿉니다", "2) 수정 파일", "3) 변경 이유", "4) 전체 수정 코드 또는 패치", "5) 테스트/검증 포인트", "브라우저에서 line4가 44인지 확인"))
+                and v110_res["fileLink"].startswith("https://github.com/narcionv-dev/kkabi-office/blob/") and v110_res["fileLink"].endswith("js/app.js")
+                and v110_res["applied"] and v110_res["draftAppliedBadge"] and v110_res["changedBadge"]
+                and v110_res["draft"] == V110_NEW_CODE
+                and "export const line4 = 44;" in v110_res["diff"] and "export const line4 = 4;" in v110_res["diff"] and "+1" in v110_res["diff"] and "-1" in v110_res["diff"],
+                json.dumps({"status": v110_res["aiStatus"], "structured": v110_res["structured"], "draftEq": v110_res["draft"] == V110_NEW_CODE, "link": v110_res["fileLink"][:90]}, ensure_ascii=False)[:320],
+            )
+            v110_overflow_1440 = v110page.evaluate(OVERFLOW_JS)
+            check(
+                "v1100 · overflow @1440 · AI 코드 수정 요청 카드 + [코드 작업 결과] 결과",
+                v110_overflow_1440["overflow"] <= 0,
+                f"overflow={v110_overflow_1440['overflow']}px" + (f" offenders={v110_overflow_1440['offenders']}" if v110_overflow_1440["overflow"] > 0 else ""),
+            )
+            v110_shot(v110page, "ai-office-v1100-code-result-1440.png")
+
+            # ⑤ 메모 ④ 커밋 가드 — AI 수정안을 만든 멤버 canCommit false면 커밋 버튼·게이트 차단, 복구하면 해제
+            v110page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    s.team.find((x) => x.id === 'gpt-test').permissions.canCommit = false;
+                    document.querySelector('[data-change="wf-task"]').dispatchEvent(new Event('change', {bubbles: true}));
+                }"""
+            )
+            v110page.wait_for_timeout(350)
+            v110_commit_block = v110page.evaluate(
+                """() => ({
+                    guard: (document.querySelector('[data-wf-commit-guard]') || {}).innerText || '',
+                    btnDisabled: document.querySelector('[data-action="wf-commit"]').disabled,
+                    modal: !!document.querySelector('.modal'),
+                })"""
+            )
+            v110page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    s.team.find((x) => x.id === 'gpt-test').permissions.canCommit = true;
+                    document.querySelector('[data-change="wf-task"]').dispatchEvent(new Event('change', {bubbles: true}));
+                }"""
+            )
+            v110page.wait_for_timeout(350)
+            v110_commit_unblock = v110page.evaluate(
+                """() => ({
+                    guard: !!document.querySelector('[data-wf-commit-guard]'),
+                    btnDisabled: document.querySelector('[data-action="wf-commit"]').disabled,
+                })"""
+            )
+            check(
+                "v1100 · 메모 ④ 커밋 가드 — canCommit false면 커밋 요청 차단(canCommit 안내·버튼 비활성), 복구하면 승인 모달 가능",
+                "canCommit" in v110_commit_block["guard"] and v110_commit_block["btnDisabled"] and v110_commit_block["modal"] is False
+                and v110_commit_unblock["guard"] is False and v110_commit_unblock["btnDisabled"] is False,
+                json.dumps({"block": v110_commit_block["guard"][:100], "blocked": v110_commit_block["btnDisabled"], "unblocked": v110_commit_unblock["btnDisabled"]}, ensure_ascii=False)[:300],
+            )
+
+            # ⑥ 수동 커밋/PR 경계 — 확인 모달(scopeFiles 외 경고 + 승인 레코드) 전에는 GitHub 쓰기 0건, 취소는 거절, 확인 후에만 커밋·PR
+            v110_state_for_mobile = v110page.evaluate("() => localStorage.getItem('ai_office_state_v1') || ''")
+            v110_writes_before_commit = len(wf_writes)
+            v110page.click('[data-action="wf-commit"]')
+            v110page.wait_for_selector('[data-action="do-wf-commit"]', timeout=8000)
+            v110_modal = v110page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const a = t.approvals[t.approvals.length - 1];
+                    return {
+                      text: document.querySelector('.modal-body').innerText,
+                      count: t.approvals.length, kinds: t.approvals.map((x) => x.kind).sort(), kind: a.kind, status: a.status,
+                      summary: a.summary, phase: t.phase,
+                    };
+                }"""
+            )
+            check(
+                "v1100 · Phase 6 커밋 확인 모달 — scopeFiles 외 파일 경고 + 검수 canReview 안내 + 자동 병합 없음, 승인 레코드(COMMIT·PR) PENDING, 확인 전 GitHub 쓰기 0건",
+                len(wf_writes) == v110_writes_before_commit
+                and "scopeFiles 외 파일" in v110_modal["text"] and "그래도 진행하시겠습니까" in v110_modal["text"]
+                and "canReview" in v110_modal["text"] and "자동 병합은 하지 않습니다" in v110_modal["text"]
+                and "승인 종류: 커밋 · PR" in v110_modal["text"] and "MERGE" not in v110_modal["kinds"]
+                and v110_modal["kinds"] == ["COMMIT", "PR"] and v110_modal["status"] == "PENDING"
+                and "scopeFiles 외 파일" in v110_modal["summary"] and v110_modal["phase"] == "WAITING_APPROVAL",
+                json.dumps({"kinds": v110_modal["kinds"], "summary": v110_modal["summary"], "phase": v110_modal["phase"]}, ensure_ascii=False)[:300],
+            )
+            v110page.click('.modal-foot [data-action="close-modal"]')
+            v110page.wait_for_timeout(450)
+            v110_cancel = v110page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const a = t.approvals[t.approvals.length - 1];
+                    return {status: a.status, decided: !!a.decidedAt, phase: t.phase, derived: window.AIOffice.phaseOf(t.id).derived};
+                }"""
+            )
+            check(
+                "v1100 · Phase 6 확인 모달 취소 → 승인 '거절' 기록·GitHub 쓰기 0건 유지·phase 원복",
+                v110_cancel["status"] == "REJECTED" and v110_cancel["decided"] and len(wf_writes) == v110_writes_before_commit
+                and v110_cancel["phase"] != "WAITING_APPROVAL" and v110_cancel["phase"] == v110_cancel["derived"],
+                json.dumps({"cancel": v110_cancel, "writes": len(wf_writes) - v110_writes_before_commit}, ensure_ascii=False),
+            )
+            v110page.click('[data-action="wf-commit"]')
+            v110page.wait_for_selector('[data-action="do-wf-commit"]', timeout=8000)
+            v110page.click('[data-action="do-wf-commit"]')
+            v110page.wait_for_selector(".wf-result", timeout=25000)
+            v110page.wait_for_timeout(450)
+            v110_written = [w[0] for w in wf_writes[v110_writes_before_commit:]]
+            v110_done = v110page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const a = t.approvals[t.approvals.length - 1];
+                    return {status: a.status, decidedBy: a.decidedBy, pr: t.github.pr, stage: t.github.stage, commit: t.github.commit, phase: t.phase};
+                }"""
+            )
+            check(
+                "v1100 · Phase 6 확인 후에만 브랜치·커밋·PR 생성(merge 호출 없음) + 승인 APPROVED·작업 phase PR_OPEN 기록",
+                v110_written == ["branch", "put", "pr"] and "merge" not in v110_written
+                and v110_done["status"] == "APPROVED" and v110_done["decidedBy"] == "user"
+                and v110_done["pr"] == 42 and v110_done["stage"] == "pr" and bool(v110_done["commit"]) and v110_done["phase"] == "PR_OPEN",
+                json.dumps({"writes": v110_written, "done": v110_done}, ensure_ascii=False)[:320],
+            )
+
+            # ⑦ 패치 응답 — 자동으로 덮어쓰지 않고 '통합 diff 패치'로 표시(적용 버튼 비활성)
+            v110page.click('[data-action="wf-open"][data-path="js/app.js"]')
+            v110page.wait_for_function(
+                "() => { const t = document.querySelector('textarea[data-input=\"wf-draft\"]'); return t && t.value.includes('export const line4 = 4;'); }",
+                timeout=15000,
+            )
+            v110page.wait_for_timeout(350)
+            v110_ai_box["resp"] = V110_PATCH
+            v110_writes_before_patch = len(wf_writes)
+            v110page.click('#wf-ai-card [data-action="wf-ai-request"]')
+            v110page.wait_for_selector("#wf-ai-result", timeout=15000)
+            v110page.wait_for_timeout(400)
+            v110_patch_ui = v110page.evaluate(
+                """() => {
+                    const wf = window.AIOffice.workflowState();
+                    const ta = document.querySelector('textarea[data-input="wf-draft"]');
+                    const applyBtn = document.querySelector('[data-action="wf-ai-apply"]');
+                    const codeField = document.querySelector('#wf-ai-result [data-cwr="code"]');
+                    return {
+                      kind: wf.ai && wf.ai.parsed ? wf.ai.parsed.codeKind : '',
+                      draft: ta ? ta.value : '',
+                      codeText: codeField ? codeField.innerText : '',
+                      applyDisabled: applyBtn ? applyBtn.disabled : null,
+                      diff: (document.querySelector('#wf-diff') || {}).innerText || '',
+                    };
+                }"""
+            )
+            check(
+                "v1100 · Phase 6 패치 응답 — 통합 diff 패치로 분류해 자동 적용하지 않고(편집기 원본 유지·적용 버튼 비활성) 패치 내용으로 표시",
+                v110_patch_ui["kind"] == "patch" and v110_patch_ui["draft"] == MOCK_APP_JS
+                and "통합 diff 패치" in v110_patch_ui["codeText"] and "+export const line4 = 45;" in v110_patch_ui["codeText"]
+                and v110_patch_ui["applyDisabled"] is True and "변경 없음" in v110_patch_ui["diff"]
+                and len(wf_writes) == v110_writes_before_patch,
+                json.dumps({"kind": v110_patch_ui["kind"], "applyDisabled": v110_patch_ui["applyDisabled"], "diff": v110_patch_ui["diff"][:40]}, ensure_ascii=False)[:300],
+            )
+
+            # ⑦-b 검수 보강 XSS — 응답의 HTML·스크립트는 이스케이프되어 실행되지 않는다
+            V110_XSS = "\n".join([
+                "[코드 작업 결과]",
+                "[담당 AI] <img src=x onerror=\"window.__xss=1\">",
+                "[Task] <script>window.__xss2=1</script>",
+                "[수정 파일] js/app.js",
+                "1) 요약 — <img src=x onerror=\"window.__xss=1\"> 요약",
+                "2) 수정 파일 — js/app.js",
+                "3) 변경 이유 — <script>window.__xss=1</script>",
+                "4) 전체 수정 코드 또는 패치 — 아래 코드 블록",
+                "```js",
+                "export const line1 = 1; // <img src=x onerror=\"window.__xss=1\">",
+                "export const line4 = 44;",
+                "```",
+                "5) 테스트/검증 포인트 — <b onmouseover=\"window.__xss=1\">굵게</b>",
+            ])
+            v110_ai_box["resp"] = V110_XSS
+            v110_ai_box["status"] = 200
+            v110_writes_before_xss = len(wf_writes)
+            v110page.click('#wf-ai-card [data-action="wf-ai-request"]')
+            v110page.wait_for_selector("#wf-ai-result", timeout=15000)
+            v110page.wait_for_timeout(450)
+            v110_xss = v110page.evaluate(
+                """() => ({
+                    xss: window.__xss === undefined ? null : window.__xss,
+                    xss2: window.__xss2 === undefined ? null : window.__xss2,
+                    injected: document.querySelectorAll('#wf-ai-result img, #wf-ai-result script, #wf-ai-result b[onmouseover], #wf-diff img, #wf-diff script').length,
+                    text: (document.querySelector('#wf-ai-result') || {}).innerText || '',
+                    draft: (document.querySelector('textarea[data-input="wf-draft"]') || {}).value || '',
+                })"""
+            )
+            check(
+                "v1100 · Phase 6 XSS — [코드 작업 결과]의 HTML·스크립트 태그는 이스케이프되어 실행되지 않고 원문 텍스트로만 보인다",
+                v110_xss["xss"] is None and v110_xss["xss2"] is None and v110_xss["injected"] == 0
+                and "<img src=x" in v110_xss["text"] and "<script>window.__xss=1</script>" in v110_xss["text"]
+                and "export const line4 = 44;" in v110_xss["draft"]
+                and len(wf_writes) == v110_writes_before_xss,
+                json.dumps({"injected": v110_xss["injected"], "xss": v110_xss["xss"], "xss2": v110_xss["xss2"]}, ensure_ascii=False),
+            )
+
+            # ⑦-c 검수 보강 실패 경로 — 401이면 실제 오류만 표시하고 가짜 수정안·draft 변경이 없다
+            v110_draft_before_err = v110page.evaluate("() => document.querySelector('textarea[data-input=\"wf-draft\"]').value")
+            v110_ai_box["status"] = 401
+            v110page.click('#wf-ai-card [data-action="wf-ai-request"]')
+            v110page.wait_for_selector('[data-wf-ai-status="error"]', timeout=15000)
+            v110page.wait_for_timeout(400)
+            v110_err = v110page.evaluate(
+                """() => {
+                    const wf = window.AIOffice.workflowState();
+                    const st = window.AIOffice.getState();
+                    const el = document.querySelector('[data-wf-ai-status="error"]');
+                    const ta = document.querySelector('textarea[data-input="wf-draft"]');
+                    return {
+                      code: wf.ai ? wf.ai.code : '', status: wf.ai ? wf.ai.status : '',
+                      text: el ? el.innerText : '', hasResult: !!document.querySelector('#wf-ai-result'),
+                      draft: ta ? ta.value : '', actTypes: st.activity.slice(0, 10).map((a) => a.type),
+                      btnDisabled: document.querySelector('#wf-ai-card [data-action="wf-ai-request"]').disabled,
+                    };
+                }"""
+            )
+            check(
+                "v1100 · Phase 6 AI 수정 요청 실패(401) — 실제 오류만 표시(가짜 수정안 없음)·draft 유지·키 값 마스킹·CODE_EDIT_ERROR 기록",
+                v110_err["status"] == "error" and v110_err["code"] == "AUTH" and v110_err["hasResult"] is False
+                and "401" in v110_err["text"] and "가짜 수정안은 만들지 않았습니다" in v110_err["text"]
+                and "sk-test-key-abcdef123456" not in v110_err["text"]
+                and v110_err["draft"] == v110_draft_before_err
+                and "CODE_EDIT_ERROR" in v110_err["actTypes"] and v110_err["btnDisabled"] is False
+                and len(wf_writes) == v110_writes_before_xss,
+                json.dumps({"code": v110_err["code"], "status": v110_err["status"], "hasResult": v110_err["hasResult"], "btnDisabled": v110_err["btnDisabled"]}, ensure_ascii=False),
+            )
+            v110_ai_box["status"] = 200
+
+            # ⑦-d 검수 보강 경합 — 응답 대기 중 다른 파일로 전환하면 이전 파일 응답이 현재 수정안을 덮어쓰지 않는다
+            v110page.click('[data-action="wf-open"][data-path="js/app.js"]')
+            v110page.wait_for_function(
+                "() => { const t = document.querySelector('textarea[data-input=\"wf-draft\"]'); return t && t.value.includes('export const line1 = 1;'); }",
+                timeout=15000,
+            )
+            v110page.wait_for_timeout(300)
+            v110_ai_box["resp"] = V110_STRUCTURED
+            v110_ai_box["hold"] = True
+            v110_ai_box["pending"] = []
+            v110_calls_before_stale = len(v110_ai_box["calls"])
+            v110page.click('#wf-ai-card [data-action="wf-ai-request"]')
+            v110page.wait_for_selector('[data-wf-ai-status="running"]', timeout=8000)
+            v110page.click('[data-action="wf-dir"][data-path=""]')
+            v110page.wait_for_selector('[data-action="wf-open"][data-path="README.md"]', timeout=15000)
+            v110page.click('[data-action="wf-open"][data-path="README.md"]')
+            v110page.wait_for_function(
+                "() => { const t = document.querySelector('textarea[data-input=\"wf-draft\"]'); return t && t.value.includes('mock readme'); }",
+                timeout=15000,
+            )
+            v110page.wait_for_timeout(300)
+            v110_stale_route, v110_stale_body = v110_ai_box["pending"][-1] if v110_ai_box["pending"] else (None, {})
+            if v110_stale_route is not None:
+                v110_stale_route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({
+                        "model": v110_stale_body.get("model", "gpt-4o-mini"),
+                        "choices": [{"message": {"role": "assistant", "content": V110_STRUCTURED}, "finish_reason": "stop"}],
+                        "usage": {"prompt_tokens": 10, "completion_tokens": 10},
+                    }),
+                )
+            v110page.wait_for_timeout(800)
+            v110_stale = v110page.evaluate(
+                """() => {
+                    const wf = window.AIOffice.workflowState();
+                    const st = window.AIOffice.getState();
+                    const ta = document.querySelector('textarea[data-input="wf-draft"]');
+                    return {
+                      file: wf.file, ai: wf.ai, draft: ta ? ta.value : '',
+                      hasResult: !!document.querySelector('#wf-ai-result'),
+                      topActivity: st.activity[0] ? (st.activity[0].type + ':' + st.activity[0].message) : '',
+                      changed: !!document.querySelector('[data-wf-changed]'),
+                    };
+                }"""
+            )
+            check(
+                "v1100 · Phase 6 응답 도중 다른 파일로 전환 — 이전 파일의 AI 응답이 현재 파일 수정안에 덮어쓰지 않고 CODE_EDIT_DONE(미반영) 기록",
+                v110_stale_route is not None and len(v110_ai_box["calls"]) == v110_calls_before_stale + 1
+                and v110_stale["file"] == "README.md" and v110_stale["ai"] is None and v110_stale["hasResult"] is False
+                and v110_stale["draft"] == "# mock readme\nline two\n" and v110_stale["changed"] is False
+                and v110_stale["topActivity"].startswith("CODE_EDIT_DONE") and "반영하지 않았습니다" in v110_stale["topActivity"],
+                json.dumps({"file": v110_stale["file"], "aiNone": v110_stale["ai"] is None, "draft": v110_stale["draft"][:40], "act": v110_stale["topActivity"][:90]}, ensure_ascii=False)[:320],
+            )
+            v110_ai_box["hold"] = False
+            v110_ai_box["pending"] = []
+
+            # ⑧ 메모 ② — 삭제한 시드 멤버는 새로고침마다 재추가되지 않는다 / 1회 merge 표시 없는 legacy 상태는 프리셋 4종만 merge
+            v110page.evaluate(
+                """() => {
+                    const s = JSON.parse(localStorage.getItem('ai_office_state_v1'));
+                    s.team = s.team.filter((m) => !['kling', 'kkaba'].includes(m.id));
+                    localStorage.setItem('ai_office_state_v1', JSON.stringify(s));
+                }"""
+            )
+            v110page.goto(f"{base}/index.html?m2=1#/team", wait_until="load")
+            v110page.wait_for_selector("#team-status-summary", timeout=15000)
+            v110page.wait_for_timeout(350)
+            v110_del = v110page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    return {ids: s.team.map((m) => m.id), len: s.team.length, flag: s.meta.teamSeedMerged};
+                }"""
+            )
+            check(
+                "v1100 · PR #8 메모 ② 삭제한 기본 시드(Kling)·프리셋(까바) 멤버가 새로고침 후에도 재추가되지 않는다(teamSeedMerged)",
+                "kling" not in v110_del["ids"] and "kkaba" not in v110_del["ids"] and v110_del["len"] == 8 and v110_del["flag"] is True,
+                json.dumps({"len": v110_del["len"], "flag": v110_del["flag"], "ids": v110_del["ids"]}, ensure_ascii=False)[:260],
+            )
+            v110page.evaluate(
+                """() => {
+                    const s = JSON.parse(localStorage.getItem('ai_office_state_v1'));
+                    const keep = ['chatgpt', 'muse', 'pickle1'];
+                    s.team = s.team.filter((m) => keep.includes(m.id));
+                    delete s.meta.teamSeedMerged;
+                    localStorage.setItem('ai_office_state_v1', JSON.stringify(s));
+                }"""
+            )
+            v110page.goto(f"{base}/index.html?m2=2#/team", wait_until="load")
+            v110page.wait_for_selector("#team-status-summary", timeout=15000)
+            v110page.wait_for_timeout(350)
+            v110_legacy = v110page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    const ids = s.team.map((m) => m.id);
+                    return {ids, len: s.team.length, flag: s.meta.teamSeedMerged, muse: ids.filter((x) => x === 'muse').length};
+                }"""
+            )
+            check(
+                "v1100 · PR #8 메모 ② legacy 상태 1회 업그레이드 — 없는 프리셋 id(까비·까바·키링)만 merge, 삭제된 SEED_TEAM(Pickle 2·Kling·GitHub)은 되살리지 않음",
+                v110_legacy["len"] == 6 and v110_legacy["flag"] is True and v110_legacy["muse"] == 1
+                and all(k in v110_legacy["ids"] for k in ("kkabi", "kkaba", "kiring", "chatgpt", "muse", "pickle1"))
+                and not any(k in v110_legacy["ids"] for k in ("pickle2", "kling", "github")),
+                json.dumps({"len": v110_legacy["len"], "ids": v110_legacy["ids"]}, ensure_ascii=False)[:280],
+            )
+
+            # ⑨ 메모 ③ speaker-prefix 중복 제거 — 병렬/비교 패널에서 [이름] 머리말이 이미 있는 응답은 패널 머리말을 중복 표시하지 않는다
+            v110page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    const t = s.tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const st = t.steps[0];
+                    st.parallel = {
+                      mode: 'PARALLEL', memberIds: ['m-prefixed', 'm-plain'], demo: false, at: new Date().toISOString(),
+                      results: [
+                        {memberId: 'm-prefixed', name: 'Groq (무료 API)', providerLabel: 'Groq', model: 'x', status: 'OK', text: '[Groq (무료 API)] 이미 머리말이 있는 응답', message: ''},
+                        {memberId: 'm-plain', name: 'Gemini (무료 API)', providerLabel: 'Gemini', model: 'y', status: 'OK', text: '머리말 없는 응답', message: ''},
+                      ],
+                      rounds: [], consensus: null, consensusFailed: '',
+                    };
+                    st.compare = {
+                      mode: 'COMPARE', at: new Date().toISOString(), memberIds: ['c-prefixed', 'c-plain'], applied: null, partial: false,
+                      entries: [
+                        {memberId: 'c-prefixed', name: 'OpenAI (API)', providerLabel: 'OpenAI', model: 'z', status: 'OK', text: '[OpenAI (API)] 비교 머리말 있음', message: '', chars: 20, latencyMs: 10, httpStatus: 200},
+                        {memberId: 'c-plain', name: 'Claude (API)', providerLabel: 'Anthropic', model: 'w', status: 'OK', text: '비교 머리말 없음', message: '', chars: 20, latencyMs: 12, httpStatus: 200},
+                      ],
+                    };
+                    localStorage.setItem('ai_office_state_v1', JSON.stringify(s));
+                }"""
+            )
+            v110page.goto(f"{base}/index.html#/tasks/TASK-20261210-001", wait_until="load")
+            v110page.wait_for_selector(".pipeline .step", timeout=15000)
+            v110page.locator('[data-action="select-step"][data-step="1"]').first.click()
+            v110page.wait_for_timeout(450)
+            v110_prefix = v110page.evaluate(
+                """() => {
+                    const count = (sel) => document.querySelectorAll(sel).length;
+                    const txt = (sel) => (document.querySelector(sel) || {}).innerText || '';
+                    const col = (attr, id) => document.querySelector('[' + attr + '="' + id + '"]');
+                    const c1 = col('data-par-col', 'm-prefixed');
+                    const c2 = col('data-par-col', 'm-plain');
+                    const c3 = col('data-cmp-col', 'c-prefixed');
+                    const c4 = col('data-cmp-col', 'c-plain');
+                    const inline = (el) => {
+                      const p = el ? el.querySelector('.par-text') : null;
+                      return p ? p.dataset.speakerInline || '' : '';
+                    };
+                    return {
+                      parPrefixed: c1 ? c1.querySelectorAll('.speaker-prefix').length : -1,
+                      parPrefixedInline: inline(c1),
+                      parPrefixedText: c1 ? (c1.querySelector('.par-text') || {}).innerText || '' : '',
+                      parPlain: c2 ? c2.querySelectorAll('.speaker-prefix').length : -1,
+                      parPlainText: c2 ? (c2.querySelector('.speaker-prefix') || {}).innerText || '' : '',
+                      cmpPrefixed: c3 ? c3.querySelectorAll('.speaker-prefix').length : -1,
+                      cmpPrefixedInline: inline(c3),
+                      cmpPlain: c4 ? c4.querySelectorAll('.speaker-prefix').length : -1,
+                      totalPrefixes: count('#parallel-panel .speaker-prefix') + count('#compare-panel .speaker-prefix'),
+                      parPanel: !!document.querySelector('#parallel-panel'), cmpPanel: !!document.querySelector('#compare-panel'),
+                    };
+                }"""
+            )
+            check(
+                "v1100 · PR #8 메모 ③ 병렬·비교 결과 패널 — 응답에 이미 [이름] 머리말이 있으면 .speaker-prefix 중복 표시 없음(없는 응답에만 표시)",
+                v110_prefix["parPanel"] and v110_prefix["cmpPanel"]
+                and v110_prefix["parPrefixed"] == 0 and v110_prefix["parPrefixedInline"] == "1" and "[Groq (무료 API)]" in v110_prefix["parPrefixedText"]
+                and v110_prefix["parPlain"] == 1 and "[Gemini (무료 API)]" in v110_prefix["parPlainText"]
+                and v110_prefix["cmpPrefixed"] == 0 and v110_prefix["cmpPrefixedInline"] == "1"
+                and v110_prefix["cmpPlain"] == 1 and v110_prefix["totalPrefixes"] == 2,
+                json.dumps({k: v110_prefix[k] for k in ("parPrefixed", "parPlain", "cmpPrefixed", "cmpPlain", "totalPrefixes")}, ensure_ascii=False),
+            )
+            v110ctx.close()
+
+            # ⑩ v1.10.0 화면 390×844 넘침 0 — 워크플로 AI 수정 요청 카드 + [코드 작업 결과] 결과
+            v110mctx = browser.new_context(
+                viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True, locale="ko-KR"
+            )
+            v110mpage = v110mctx.new_page()
+            v110mpage.on("pageerror", lambda e: page_errors.append("[v1100-mobile] " + str(e)))
+            v110mpage.on("console", lambda m: on_console(m, "[v1100-mobile] "))
+            v110mpage.route("https://api.github.com/**", gh_mock)
+            v110m_ai_box = {"resp": V110_STRUCTURED, "calls": []}
+
+            def v110m_openai(route, request):
+                try:
+                    body = json.loads(request.post_data or "{}")
+                except Exception:
+                    body = {}
+                v110m_ai_box["calls"].append({"url": request.url, "body": body})
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({
+                        "model": body.get("model", "gpt-4o-mini"),
+                        "choices": [{"message": {"role": "assistant", "content": v110m_ai_box["resp"]}, "finish_reason": "stop"}],
+                        "usage": {"prompt_tokens": 100, "completion_tokens": 50},
+                    }),
+                )
+
+            v110mpage.route("https://api.openai.com/**", v110m_openai)
+            v110mpage.goto(f"{base}/#/dashboard", wait_until="load")
+            v110mpage.evaluate("s => { try { localStorage.setItem('ai_office_state_v1', s); } catch (e) {} }", v110_state_for_mobile)
+            v110mpage.evaluate(
+                """() => {
+                    sessionStorage.setItem('ai_office_key_gpt-test', 'sk-test-key-abcdef123456');
+                    sessionStorage.setItem('ai_office_gh_pat', 'ghp_verifytoken1234567890');
+                }"""
+            )
+            v110mpage.goto(f"{base}/index.html#/tasks/TASK-20261210-001", wait_until="load")
+            v110mpage.wait_for_selector(".pipeline .step", timeout=15000)
+            v110mpage.locator('[data-action="select-step"]').first.click()
+            v110mpage.wait_for_timeout(400)
+            v110mpage.click('[data-action="send-to-workflow"]')
+            v110mpage.wait_for_function("() => location.hash.startsWith('#/github')", timeout=10000)
+            v110mpage.wait_for_selector('[data-action="wf-dir"][data-path="js"]', timeout=15000)
+            v110mpage.click('[data-action="wf-dir"][data-path="js"]')
+            v110mpage.wait_for_selector('[data-action="wf-open"][data-path="js/app.js"]', timeout=15000)
+            v110mpage.click('[data-action="wf-open"][data-path="js/app.js"]')
+            v110mpage.wait_for_function(
+                "() => { const t = document.querySelector('textarea[data-input=\"wf-draft\"]'); return t && t.value.length > 0; }",
+                timeout=15000,
+            )
+            v110mpage.wait_for_timeout(400)
+            v110mpage.click('#wf-ai-card [data-action="wf-ai-request"]')
+            v110mpage.wait_for_selector("#wf-ai-result", timeout=15000)
+            v110mpage.wait_for_timeout(500)
+            v110m_overflow = v110mpage.evaluate(OVERFLOW_JS)
+            check(
+                "v1100 · overflow @390 · 워크플로 AI 코드 수정 요청 카드 + [코드 작업 결과] 결과",
+                v110m_overflow["overflow"] <= 0 and len(v110m_ai_box["calls"]) == 1,
+                f"overflow={v110m_overflow['overflow']}px calls={len(v110m_ai_box['calls'])}" + (f" offenders={v110m_overflow['offenders']}" if v110m_overflow["overflow"] > 0 else ""),
+            )
+            try:
+                v110mpage.wait_for_function("() => document.querySelectorAll('.toast').length === 0", timeout=5000)
+            except Exception:
+                pass
+            v110mpage.evaluate("() => window.scrollTo(0, 0)")
+            v110mpage.wait_for_timeout(250)
+            v110mpage.screenshot(path=str(v110dir / "ai-office-v1100-code-result-390.png"))
+            v110mctx.close()
 
             # ── 10. desktop screenshot + console error gate ────────────────
             page.goto(f"{base}/#/dashboard")
@@ -5167,9 +6018,9 @@ def run(headed=False):
             for vs in version_report["mods"].values():
                 versions |= set(vs)
             check(
-                "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.9.0이다",
-                versions == {"1.9.0"} and len(version_report["html"]) >= 2 and set(version_report["mods"]["app"]) == {"1.9.0"}
-                and set(version_report["mods"]["notion"]) == {"1.9.0"},
+                "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.10.0이다",
+                versions == {"1.10.0"} and len(version_report["html"]) >= 2 and set(version_report["mods"]["app"]) == {"1.10.0"}
+                and set(version_report["mods"]["notion"]) == {"1.10.0"},
                 json.dumps({"html": version_report["html"], "versions": sorted(versions)}, ensure_ascii=False),
             )
 

@@ -58,18 +58,19 @@ import {
   normalizeMemberPermissions,
   normalizeAssignedProjectIds,
   memberProjects,
+  memberAssignedToProject,
   TEAM_PRESETS,
-} from './data.js?v=1.9.0';
-import { planTask, PLAN_SAMPLES } from './planner.js?v=1.9.0';
-import * as W from './workflow.js?v=1.9.0';
-import * as GH from './github.js?v=1.9.0';
-import * as LLM from './llm.js?v=1.9.0';
-import * as D from './diff.js?v=1.9.0';
-import * as KEYS from './keyshare.js?v=1.9.0';
-import * as RELAY from './relay.js?v=1.9.0';
-import * as IDEM from './idem.js?v=1.9.0';
-import * as LOCKS from './locks.js?v=1.9.0';
-import * as NOTION from './notion.js?v=1.9.0';
+} from './data.js?v=1.10.0';
+import { planTask, PLAN_SAMPLES } from './planner.js?v=1.10.0';
+import * as W from './workflow.js?v=1.10.0';
+import * as GH from './github.js?v=1.10.0';
+import * as LLM from './llm.js?v=1.10.0';
+import * as D from './diff.js?v=1.10.0';
+import * as KEYS from './keyshare.js?v=1.10.0';
+import * as RELAY from './relay.js?v=1.10.0';
+import * as IDEM from './idem.js?v=1.10.0';
+import * as LOCKS from './locks.js?v=1.10.0';
+import * as NOTION from './notion.js?v=1.10.0';
 
 /* ── State ───────────────────────────────────────────────────────────────── */
 
@@ -585,7 +586,7 @@ function viewDashboard() {
     <section class="hero">
       <div class="hero-top">
         <div>
-          <div class="eyebrow">AI OFFICE · v1.9</div>
+          <div class="eyebrow">AI OFFICE · v1.10</div>
           <h1>여러 AI를 한 팀처럼 굴리는 작업실</h1>
           <p>기획(ChatGPT) → 디자인(Muse) → 개발(Pickle 1) → QA(Pickle 2) → 모션(Kling) → 저장(GitHub).
           각 단계의 결과가 다음 AI의 작업 카드에 자동으로 이어집니다.</p>
@@ -1054,6 +1055,20 @@ function clipText(text, max = PAR_TEXT_CAP) {
   return s.length > max ? `${s.slice(0, max)}… (전문은 저장하지 않음)` : s;
 }
 
+/**
+ * v1.10.0 (PR #8 메모 ③) — 응답 첫 줄에 이미 `[이름]` 머리말이 있으면
+ * 병렬·비교 결과 패널의 .speaker-prefix 를 중복 표시하지 않는다.
+ */
+function hasSpeakerHead(text, name) {
+  const t = String(text || '').replace(/^\s+/, '');
+  const n = String(name || '').trim();
+  if (!t || !n) return false;
+  const m = t.match(/^\[([^\]\n]{1,60})\]/);
+  if (!m) return false;
+  const norm = (x) => String(x || '').replace(/\s+/g, '').toLowerCase();
+  return norm(m[1]) === norm(n);
+}
+
 const PAR_STATUS_LABEL = { OK: 'OK', ERROR: '오류', NO_KEY: '키 없음' };
 
 /**
@@ -1085,6 +1100,7 @@ function parEntryHtml(entry, task, step, { demo, kind }) {
   const tone = ok ? 'ok' : entry.status === 'NO_KEY' ? 'skip' : 'fail';
   const canApply = ok && !demo;
   const applyAttr = kind === 'CONSENSUS' ? 'data-consensus="1"' : `data-member="${esc(entry.memberId || '')}"`;
+  const prefixed = ok && hasSpeakerHead(entry.text, entry.name);
   return `<div class="par-col ${ok ? '' : 'is-err'} ${demo ? 'is-demo' : ''}" data-par-col="${esc(entry.memberId || '')}">
     <div class="par-head">
       <span class="par-name">${esc(entry.name || 'AI')}</span>
@@ -1095,7 +1111,7 @@ function parEntryHtml(entry, task, step, { demo, kind }) {
     }${entry.httpStatus ? ` · HTTP ${esc(entry.httpStatus)}` : ''}</div>
     ${
       ok
-        ? `<div class="speaker-prefix" data-speaker="${esc(entry.name || 'AI')}">[${esc(entry.name || 'AI')}]</div><div class="par-text">${esc(clipText(entry.text, 1600))}</div>`
+        ? `${prefixed ? '' : `<div class="speaker-prefix" data-speaker="${esc(entry.name || 'AI')}">[${esc(entry.name || 'AI')}]</div>`}<div class="par-text"${prefixed ? ' data-speaker-inline="1"' : ''}>${esc(clipText(entry.text, 1600))}</div>`
         : `<div class="par-text par-err">${esc(entry.message || '실제 오류 메시지 없음')}</div>`
     }
     ${
@@ -1242,6 +1258,7 @@ function compareEntryHtml(entry, task, step, { running }) {
   const ok = entry.status === 'OK';
   const tone = ok ? 'ok' : entry.status === 'NO_KEY' ? 'skip' : 'fail';
   const applied = step.compare && step.compare.applied && step.compare.applied.memberId === entry.memberId;
+  const prefixed = ok && hasSpeakerHead(entry.text, entry.name);
   return `<div class="par-col cmp-col ${ok ? '' : 'is-err'}" data-cmp-col="${esc(entry.memberId || '')}">
     <div class="par-head">
       <span class="par-name">${esc(entry.name || 'AI')}</span>
@@ -1251,7 +1268,7 @@ function compareEntryHtml(entry, task, step, { running }) {
     <div class="cmp-metrics" data-cmp-metrics>${esc(cmpMetrics(entry))}</div>
     ${
       ok
-        ? `<div class="speaker-prefix" data-speaker="${esc(entry.name || 'AI')}">[${esc(entry.name || 'AI')}]</div><div class="par-text">${esc(clipText(entry.text, 1600))}</div>`
+        ? `${prefixed ? '' : `<div class="speaker-prefix" data-speaker="${esc(entry.name || 'AI')}">[${esc(entry.name || 'AI')}]</div>`}<div class="par-text"${prefixed ? ' data-speaker-inline="1"' : ''}>${esc(clipText(entry.text, 1600))}</div>`
         : `<div class="par-text par-err">${esc(entry.message || '실제 오류 메시지 없음')}</div>`
     }
     ${entry.idempotencyKey ? `<div class="hint mono">Idempotency-Key ${esc(entry.idempotencyKey)}${entry.idempotencyHeaderSent ? ' · 헤더 전송' : ''}</div>` : ''}
@@ -2955,6 +2972,10 @@ function wfGet(p) {
       busy: false,
       error: '',
       result: null,
+      // v1.10.0 (Phase 6) — AI 코드 수정 요청 상태(세션 메모리)
+      ai: null, // { status:'running'|'done'|'error', memberId, memberName, raw, parsed, applied, error, ... }
+      aiMember: '',
+      aiInstruction: '',
     };
   }
   return ui.wf;
@@ -3146,12 +3167,248 @@ function wfLockNotice(p, wf, lock) {
   </div></div>`;
 }
 
+/* ── v1.10.0 (Phase 6) · 이 파일 AI에게 수정 요청 · [코드 작업 결과] · scopeFiles 밖 경고 ── */
+
+function wfLinkedTask(wf) {
+  return wf && wf.fromTask ? taskById(state, wf.fromTask) : null;
+}
+
+function wfScopeInfo(wf) {
+  return W.workflowScopeCheck(wfLinkedTask(wf), wf && wf.file);
+}
+
+function wfScopeBadgeHtml(scope) {
+  if (!scope || !scope.linked || !scope.outOfScope) return '';
+  return `<span class="badge badge-high wf-scope-badge" data-scope-out="1" title="연결된 Task의 scopeFiles 밖 파일 — 차단하지 않고 커밋 확인 모달에서 한 번 더 확인합니다.">⚠ scopeFiles 외 파일</span>`;
+}
+
+function wfScopeGateHtml(p, wf) {
+  const task = wfLinkedTask(wf);
+  const scope = W.workflowScopeCheck(task, wf.file);
+  if (!scope.outOfScope) return '';
+  return `<div class="notice warn wf-scope-warn" data-scope-warning><span class="n-icon">⚠️</span><div><strong>scopeFiles 외 파일</strong> — <span class="mono">${esc(wf.file)}</span> 은(는) 연결된 Task ${esc(task.id)}의 수정 범위(<span class="mono">${esc((scope.scopeFiles || []).join(', '))}</span>)에 없습니다. 차단하지 않지만 커밋·PR 확인 모달에서 한 번 더 확인합니다.</div></div>`;
+}
+
+/** 코드 수정 요청에 쓸 수 있는 API 멤버와 막힌 이유(키·canWrite·담당 프로젝트). */
+function wfAiCandidates(p) {
+  const rows = [];
+  (state.team || []).forEach((m) => {
+    if (!m || m.id === 'github') return;
+    if (m.connectionType !== 'API' && !LLM.isApiMember(m)) return;
+    const api = LLM.isApiMember(m);
+    const hasKey = Boolean(LLM.getMemberKey(m.id));
+    const guard = W.codeEditGuard(state, m, p ? p.id : '', W.CODE_EDIT_ACTIONS.REQUEST);
+    let reason = '';
+    if (!api) reason = 'API 호출 대상 아님(릴레이 필요 또는 미지원)';
+    else if (!guard.ok) reason = guard.message;
+    else if (!hasKey) reason = `${LLM.providerLabel(m)} API 키 없음`;
+    rows.push({ member: m, api, hasKey, guard, eligible: api && guard.ok && hasKey, reason });
+  });
+  return rows;
+}
+
+function wfAiSelected(p, wf) {
+  const cands = wfAiCandidates(p);
+  const eligible = cands.filter((c) => c.eligible);
+  if (!eligible.length) return { cands, row: null, eligible };
+  if (wf.aiMember) {
+    const picked = eligible.find((c) => c.member.id === wf.aiMember);
+    if (picked) return { cands, row: picked, eligible };
+  }
+  const task = wfLinkedTask(wf);
+  if (task) {
+    const steps = [...(task.steps || [])].reverse();
+    for (const s of steps) {
+      const hit = eligible.find((c) => c.member.id === s.role);
+      if (hit) return { cands, row: hit, eligible };
+    }
+  }
+  return { cands, row: eligible[0], eligible };
+}
+
+/** AI 수정안을 만든 멤버의 canCommit·담당 프로젝트 가드(없으면 통과). */
+function wfCommitGuard(p, wf) {
+  if (!p || !wf || !wf.ai || !wf.ai.memberId) return { ok: true, message: '', member: null };
+  const member = memberById(state, wf.ai.memberId);
+  if (!member) return { ok: true, message: '', member: null };
+  const g = W.codeEditGuard(state, member, p.id, W.CODE_EDIT_ACTIONS.COMMIT);
+  return { ...g, member };
+}
+
+/** 연결된 Task의 검수 단계 담당 멤버의 canReview 가드(모달 안내용). */
+function wfReviewerGuard(p, task) {
+  if (!p || !task) return null;
+  const reviewStep = (task.steps || []).find((s) => s && ['qa', 'test', 'review'].includes(s.key));
+  const reviewer = reviewStep ? memberById(state, reviewStep.role) : null;
+  if (!reviewer) return null;
+  const g = W.codeEditGuard(state, reviewer, p.id, W.CODE_EDIT_ACTIONS.REVIEW);
+  return { member: reviewer, ...g };
+}
+
+function wfAiTaskOptions(wf) {
+  const p = projectById(state, ui.ghProjectId);
+  const tasks = (state.tasks || []).filter((t) => t && (!p || t.projectId === p.id));
+  const items = ['<option value="">연결 Task 없음</option>'].concat(
+    tasks.map(
+      (t) => `<option value="${esc(t.id)}" ${wf.fromTask === t.id ? 'selected' : ''}>${esc(t.id)} · ${esc(t.title)}</option>`,
+    ),
+  );
+  if (wf.fromTask && !tasks.some((t) => t.id === wf.fromTask)) {
+    const t = taskById(state, wf.fromTask);
+    items.push(`<option value="${esc(wf.fromTask)}" selected>${esc(wf.fromTask)}${t ? ` · ${esc(t.title)}` : ''}</option>`);
+  }
+  return items.join('');
+}
+
+function wfAiContextTags(p, wf) {
+  const task = wfLinkedTask(wf);
+  const scope = W.workflowScopeCheck(task, wf.file);
+  const locks = p && wf.file ? LOCKS.locksFor(state, p.id) : [];
+  const cached = p && state.docs && state.docs[p.id] ? state.docs[p.id] : {};
+  const docCount = Object.keys(cached).filter((k) => cached[k] && String(cached[k].content || '').trim()).length;
+  const memory = (p && p.memory) || {};
+  const hasMemory = Boolean(memory.purpose || memory.current || (memory.rules && memory.rules.length) || (memory.doNot && memory.doNot.length));
+  return `<div class="tag-row wf-ai-context" data-wf-ai-context>
+      <span class="tag">파일 원문 ${bytes(wfSize(wf.original))}</span>
+      <span class="tag">프로젝트 기억 ${hasMemory ? '있음' : '없음'}</span>
+      <span class="tag">AI 문서 캐시 ${docCount}개</span>
+      <span class="tag">Task ${task ? esc(task.id) : '연결 없음'}</span>
+      <span class="tag">LOCKED FILES ${locks.length}개</span>
+      ${scope.linked && scope.outOfScope ? wfScopeBadgeHtml(scope) : ''}
+    </div>`;
+}
+
+function wfCodeBlockHtml(p, wf, ai, parsed) {
+  const kindLabel = parsed.codeKind === 'patch' ? '통합 diff 패치' : '전체 수정 코드';
+  const canApply = parsed.codeKind !== 'patch';
+  return `<div class="cwr-field" data-cwr="code">
+      <div class="cwr-label">4) 전체 수정 코드 또는 패치 <span class="badge ${parsed.codeKind === 'patch' ? 'badge-work' : 'badge-ok'}">${esc(kindLabel)}</span>${ai.applied ? ' <span class="badge badge-api" data-cwr-applied="1">수정안에 반영됨</span>' : ''}</div>
+      <pre class="cwr-code">${esc(clipText(parsed.code, 14000))}</pre>
+      <div class="page-actions">
+        <button class="btn btn-sm btn-primary" type="button" data-action="wf-ai-apply" ${canApply ? '' : 'disabled title="패치는 자동 적용하지 않습니다 — 복사해서 직접 적용하세요"'}>${ai.applied ? '수정안에 다시 넣기' : '수정안에 넣기 (Diff 비교)'}</button>
+        <button class="btn btn-sm" type="button" data-action="wf-ai-copy-code">코드 복사</button>
+        <span class="hint">${canApply ? '넣으면 아래 수정안 에디터와 Diff 미리보기에 바로 채워집니다 — 커밋은 별도 확인 모달을 거칩니다.' : '패치는 자동 적용하지 않습니다 — 복사해 직접 적용하세요.'}</span>
+      </div>
+    </div>`;
+}
+
+function wfCodeResultHtml(p, wf, ai) {
+  const parsed = ai.parsed || W.parseCodeWorkResult(ai.raw || '');
+  const meta = `<div class="tag-row" data-cwr-meta>
+      <span class="badge badge-api">${esc(ai.providerLabel || 'API')}${ai.model ? ` · ${esc(ai.model)}` : ''}</span>
+      ${ai.latencyMs ? `<span class="tag">${(ai.latencyMs / 1000).toFixed(1)}s</span>` : ''}
+      ${ai.usage && ai.usage.outputTokens ? `<span class="tag">out ${esc(String(ai.usage.outputTokens))} tokens</span>` : ''}
+      ${ai.idemKey ? `<span class="tag mono">Idempotency-Key ${esc(ai.idemKey)}</span>` : ''}
+    </div>`;
+  const rawBlock = `<details class="cwr-raw"><summary>응답 원문 보기 (${(ai.raw || '').length.toLocaleString()}자)</summary><pre class="cwr-code">${esc(ai.raw || '')}</pre></details>`;
+  if (!parsed.structured) {
+    return `<div class="code-work-result" id="wf-ai-result" data-cwr-structured="0">
+        ${meta}
+        <div class="notice warn"><span class="n-icon">⚠️</span><div><strong>응답이 [코드 작업 결과] 표준 템플릿 형식과 다릅니다.</strong> 템플릿으로 구조화하지 못했으므로 원문 그대로 보여 줍니다.${parsed.code ? ' 코드 블록은 추출해 Diff에 넣을 수 있습니다.' : ''}</div></div>
+        ${parsed.code ? wfCodeBlockHtml(p, wf, ai, parsed) : ''}
+        ${rawBlock}
+      </div>`;
+  }
+  const field = (key, label, body) =>
+    `<div class="cwr-field" data-cwr="${esc(key)}"><div class="cwr-label">${esc(label)}</div><div class="cwr-body">${body}</div></div>`;
+  const pre = (text) => esc(String(text || '').trim() || '—').replace(/\n/g, '<br />');
+  const filesHtml = (parsed.files || []).length
+    ? `<div class="tag-row">${parsed.files
+        .map((f) =>
+          p && p.owner && p.repo
+            ? `<a class="tag mono" href="${esc(GH.fileUrl(p.owner, p.repo, f, wf.branch))}" target="_blank" rel="noopener">${esc(f)} ↗</a>`
+            : `<span class="tag mono">${esc(f)}</span>`,
+        )
+        .join('')}</div>`
+    : '—';
+  return `<div class="code-work-result" id="wf-ai-result" data-cwr-structured="1">
+      <div class="cwr-head"><span class="badge badge-ok">[코드 작업 결과]</span>${parsed.member ? `<span class="tag">담당 AI ${esc(parsed.member)}</span>` : ''}${parsed.task ? `<span class="tag mono">Task ${esc(parsed.task)}</span>` : ''}</div>
+      ${meta}
+      ${field('summary', '1) 요약', pre(parsed.summary))}
+      ${field('files', '2) 수정 파일', filesHtml)}
+      ${field('reasons', '3) 변경 이유', pre(parsed.reasons))}
+      ${parsed.code ? wfCodeBlockHtml(p, wf, ai, parsed) : field('code', '4) 전체 수정 코드 또는 패치', '<span class="hint">코드 블록이 응답에 없습니다 — 응답 원문을 확인하세요.</span>')}
+      ${field('tests', '5) 테스트/검증 포인트', pre(parsed.tests))}
+      ${rawBlock}
+    </div>`;
+}
+
+function wfAiPanel(p, wf) {
+  if (!wf) return '';
+  const sel = wfAiSelected(p, wf);
+  const task = wfLinkedTask(wf);
+  const scope = W.workflowScopeCheck(task, wf.file);
+  const lock = wfLock(p, wf);
+  const running = Boolean(wf.ai && wf.ai.status === 'running');
+  const options = sel.eligible.length
+    ? sel.eligible
+        .map(
+          (c) =>
+            `<option value="${esc(c.member.id)}" ${sel.row && sel.row.member.id === c.member.id ? 'selected' : ''}>${esc(c.member.name)} · ${esc(LLM.providerLabel(c.member))}${LLM.resolveModel(c.member) ? ` · ${esc(LLM.resolveModel(c.member))}` : ''}</option>`,
+        )
+        .join('')
+    : '<option value="">사용 가능한 API 멤버 없음</option>';
+  const blocked = sel.cands.filter((c) => !c.eligible);
+  const blockedNote = blocked.length
+    ? `<div class="hint wf-ai-blocked" data-wf-ai-blocked>${blocked
+        .slice(0, 5)
+        .map((c) => `${esc(c.member.name)} — ${esc(c.reason || '사용 불가')}`)
+        .join(' · ')}${blocked.length > 5 ? ` 외 ${blocked.length - 5}명` : ''}</div>`
+    : '';
+  const selMember = sel.row ? sel.row.member : null;
+  const selGuard = selMember ? W.codeEditGuard(state, selMember, p ? p.id : '', W.CODE_EDIT_ACTIONS.REQUEST) : null;
+  const disabled = !wf.file || Boolean(lock) || running || !sel.row || Boolean(wf.fileLoading) || Boolean(wf.fileError);
+  let status = '';
+  if (wf.ai && wf.ai.status === 'running') {
+    status = `<div class="notice" data-wf-ai-status="running"><span class="n-icon">⏳</span><div><strong>${esc(wf.ai.memberName || 'AI')}에게 수정 요청을 보내는 중…</strong> 응답이 오면 [코드 작업 결과]로 정리해 보여 줍니다.${wf.ai.idemKey ? `<div class="hint mono">Idempotency-Key ${esc(wf.ai.idemKey)}</div>` : ''}</div></div>`;
+  } else if (wf.ai && wf.ai.status === 'error') {
+    status = `<div class="notice err" data-wf-ai-status="error"><span class="n-icon">✕</span><div><strong>코드 수정 요청이 실패했습니다${wf.ai.code ? ` (${esc(wf.ai.code)})` : ''}</strong><div>${esc(wf.ai.error || '알 수 없는 오류')}</div><div class="hint">가짜 수정안은 만들지 않았습니다. 키·모델·권한을 확인한 뒤 다시 요청하세요.</div></div></div>`;
+  } else if (wf.ai && wf.ai.status === 'done') {
+    status = wfCodeResultHtml(p, wf, wf.ai);
+  }
+  return `<div class="card wf-ai-card" id="wf-ai-card">
+      <div class="card-head">
+        <h2>AI 코드 수정 요청 <span class="count">[코드 작업 결과]</span></h2>
+        <span class="hint">현재 파일 원문 · 프로젝트 기억 · Task 요구사항 · LOCKED FILES 자동 첨부</span>
+      </div>
+      <div class="card-body stack" style="gap:8px">
+        ${
+          !wf.file
+            ? '<div class="empty small">왼쪽에서 파일을 선택하면 이 파일을 AI에게 수정 요청할 수 있습니다.</div>'
+            : `
+        ${wfAiContextTags(p, wf)}
+        <div class="wf-ai-controls">
+          <label class="wf-ai-field"><span class="label">연결 Task</span>
+            <select class="select" data-change="wf-task" aria-label="연결 Task">${wfAiTaskOptions(wf)}</select>
+          </label>
+          <label class="wf-ai-field"><span class="label">수정 요청 AI (canWrite · 담당 프로젝트)</span>
+            <select class="select" data-change="wf-ai-member" aria-label="수정 요청 AI" ${sel.eligible.length ? '' : 'disabled'}>${options}</select>
+          </label>
+        </div>
+        ${selMember && selGuard ? `<div class="wf-ai-member-meta"><span class="hint">${esc(selMember.name)} · 담당 프로젝트: ${esc(memberProjectLabel(selMember))}</span> ${memberPermissionsHtml(selMember)}${selGuard.ok ? '' : `<div class="hint wf-warn">${esc(selGuard.message)}</div>`}</div>` : ''}
+        ${blockedNote}
+        <label class="wf-ai-field"><span class="label">추가 지시 (선택)</span>
+          <input class="input" data-input="wf-ai-instruction" value="${esc(wf.aiInstruction || '')}" placeholder="예: 기존 함수 이름은 그대로 두고 검증만 추가해줘" autocomplete="off" />
+        </label>
+        <div class="page-actions">
+          <button class="btn btn-primary" type="button" data-action="wf-ai-request" ${disabled ? 'disabled' : ''}>${running ? '요청 중…' : '🤖 이 파일 AI에게 수정 요청'}</button>
+          ${scope.linked && scope.outOfScope ? wfScopeBadgeHtml(scope) : ''}
+          <span class="hint">${lock ? '다른 작업이 락 중인 파일은 요청할 수 없습니다.' : running ? '응답 대기 중…' : !sel.eligible.length ? 'API 키·작성 권한(canWrite)·담당 프로젝트를 확인하세요.' : `${esc(selMember ? selMember.name : 'AI')}에게 현재 파일 원문과 맥락을 보냅니다. 결과는 편집기·Diff에 넣어 비교한 뒤 확인 모달로만 커밋합니다.`}</span>
+        </div>
+        ${status}`
+        }
+      </div>
+    </div>`;
+}
+
 function wfEditor(p, wf) {
   const lock = wfLock(p, wf);
   const head = `<div class="card-head">
       <h2>2 · 수정안 작성</h2>
       <div class="tag-row">
         ${wf.file ? `<span class="tag mono">${esc(wf.file)}</span>` : ''}
+        ${wf.file ? wfScopeBadgeHtml(wfScopeInfo(wf)) : ''}
+        ${wfChanged(wf) ? '<span class="badge badge-work" data-wf-changed="1">수정됨</span>' : ''}
         ${wf.sha ? `<span class="tag">sha ${esc(String(wf.sha).slice(0, 7))}</span>` : ''}
         ${wf.file ? `<span class="tag">${bytes(wfSize(wf.original))}</span>` : ''}
       </div>
@@ -3175,6 +3432,7 @@ function wfEditor(p, wf) {
       <div id="wf-secret">${wfSecrets(wf).length ? wfSecretBanner(wfSecrets(wf)) : ''}</div>
       ${lock ? wfLockNotice(p, wf, lock) : ''}
       <div class="wf-filebar">
+        <button class="btn btn-sm btn-primary" type="button" data-action="wf-ai-request" ${lock || (wf.ai && wf.ai.status === 'running') ? 'disabled' : ''}>🤖 이 파일 AI에게 수정 요청</button>
         <button class="btn btn-sm" type="button" data-action="wf-restore" ${wfChanged(wf) ? '' : 'disabled'}>원본 복원</button>
         <button class="btn btn-sm" type="button" data-action="wf-clipboard" ${lock ? 'disabled' : ''}>클립보드에서 붙여넣기</button>
         ${wfResultOptions(wf)}
@@ -3242,6 +3500,10 @@ function wfGateHtml(wf) {
   if (!GH.hasToken()) {
     return `<div class="notice err"><span class="n-icon">🔑</span><div><strong>PAT가 필요합니다.</strong> 브랜치 생성·커밋·PR 생성에는 <code>contents:write</code> · <code>pull_requests:write</code> 권한의 Personal Access Token이 필요합니다. 토큰은 sessionStorage에만 저장됩니다. <a href="#/settings">설정에서 PAT 넣기 →</a></div></div>`;
   }
+  const cguard = wfCommitGuard(p, wf);
+  if (!cguard.ok) {
+    return `<div class="notice err" data-wf-commit-guard="${esc(cguard.code || '')}"><span class="n-icon">🔐</span><div><strong>커밋 요청 권한(canCommit) 확인 실패</strong> — ${esc(cguard.message)} 수정안을 만든 AI의 권한·담당 프로젝트를 확인하세요.</div></div>`;
+  }
   const secrets = wfSecrets(wf);
   if (secrets.length) {
     return `<div class="notice err wf-secret"><span class="n-icon">⛔</span><div><strong>시크릿 의심 패턴이 있어 커밋·PR이 차단되었습니다.</strong><br />${secrets
@@ -3268,7 +3530,8 @@ function wfCommitPanel(p, wf) {
   const blockedByDefault = wf.mode === 'existing' && onDefault;
   const secrets = wfSecrets(wf);
   const lock = wfLock(p, wf);
-  const ready = Boolean(wf.file) && changed && token && !wf.busy && !blockedByDefault && !secrets.length && !lock;
+  const cguard = wfCommitGuard(p, wf);
+  const ready = Boolean(wf.file) && changed && token && !wf.busy && !blockedByDefault && !secrets.length && !lock && cguard.ok;
 
   const modeChips = `<div class="chip-row">
       <button class="chip ${wf.mode === 'branch' ? 'is-on' : ''}" type="button" data-action="wf-mode" data-mode="branch">새 브랜치 커밋 + PR</button>
@@ -3315,9 +3578,10 @@ function wfCommitPanel(p, wf) {
   return `<div class="card">
       <div class="card-head">
         <h2>4 · 커밋 &amp; PR</h2>
-        <span class="badge badge-${token ? 'ok' : 'skip'}">${token ? 'PAT 있음 (sessionStorage)' : 'PAT 없음'}</span>
+        <span class="tag-row">${wfScopeBadgeHtml(wfScopeInfo(wf))}<span class="badge badge-${token ? 'ok' : 'skip'}">${token ? 'PAT 있음 (sessionStorage)' : 'PAT 없음'}</span></span>
       </div>
       <div class="card-body stack" style="gap:10px">
+        <div id="wf-scope-gate">${wfScopeGateHtml(p, wf)}</div>
         <div id="wf-gate">${wfGateHtml(wf)}</div>
         ${modeChips}
         ${branchFields}
@@ -3360,6 +3624,7 @@ function wfCard(p) {
       </div>
       <div class="stack">
         ${wfEditor(p, wf)}
+        ${wfAiPanel(p, wf)}
         ${wfDiffPanel(p, wf)}
         ${wfCommitPanel(p, wf)}
       </div>
@@ -3370,6 +3635,7 @@ function wfCard(p) {
 function wfRefreshLive() {
   const wf = ui.wf;
   if (!wf) return;
+  const p = projectById(state, ui.ghProjectId);
   const secrets = wfSecrets(wf);
   const stages = document.getElementById('wf-stages');
   if (stages) stages.innerHTML = wfStageBar(wf);
@@ -3377,11 +3643,12 @@ function wfRefreshLive() {
   if (diff) diff.innerHTML = wfDiffBody(wf);
   const secretBox = document.getElementById('wf-secret');
   if (secretBox) secretBox.innerHTML = secrets.length ? wfSecretBanner(secrets) : '';
+  const scopeGate = document.getElementById('wf-scope-gate');
+  if (scopeGate && p) scopeGate.innerHTML = wfScopeGateHtml(p, wf);
   const gateBox = document.getElementById('wf-gate');
   if (gateBox) gateBox.innerHTML = wfGateHtml(wf);
   const btn = document.querySelector('[data-action="wf-commit"]');
   if (btn) {
-    const p = projectById(state, ui.ghProjectId);
     const onDefault = p && wf.branch === (p.branch || '');
     btn.disabled =
       wf.busy ||
@@ -3390,7 +3657,8 @@ function wfRefreshLive() {
       !GH.hasToken() ||
       (wf.mode === 'existing' && onDefault) ||
       secrets.length > 0 ||
-      Boolean(p && wfLock(p, wf));
+      Boolean(p && wfLock(p, wf)) ||
+      !wfCommitGuard(p, wf).ok;
   }
   const restore = document.querySelector('[data-action="wf-restore"]');
   if (restore) restore.disabled = !wfChanged(wf);
@@ -4023,12 +4291,13 @@ function viewSettings() {
         <div class="card">
           <div class="card-head"><h2>이 앱에 대해</h2></div>
           <div class="card-body stack" style="gap:10px">
-            <p class="small">AI OFFICE v1.9 — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). Claude API 연동 포함. GitHub Pages에 그대로 올릴 수 있습니다.</p>
+            <p class="small">AI OFFICE v1.10 — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). Claude API 연동 포함. GitHub Pages에 그대로 올릴 수 있습니다.</p>
             <div class="kv">
               <dt>파일</dt><dd class="mono small">index.html · styles.css · js/data.js · js/planner.js · js/workflow.js · js/github.js · js/claude.js · js/llm.js · js/idem.js · js/locks.js · js/notion.js · js/app.js</dd>
               <dt>워크플로</dt><dd>9단계 · 선택 단계 1개(모션)</dd>
               <dt>QA</dt><dd>15항목 + PASS/FAIL/WARNING + 이슈 루프</dd>
               <dt>실행</dt><dd>API 실행 · 병렬 · 토론 · 비교(Compare) · Idempotency-Key</dd>
+              <dt>v1.10.0</dt><dd>Phase 6 — 이 파일 AI에게 수정 요청 · [코드 작업 결과] 템플릿 · scopeFiles 밖 경고 배지 · 멤버 권한/담당 프로젝트 가드</dd>
               <dt>v1.9.0</dt><dd>AI 멤버 담당 프로젝트·권한 · 6종 AI 상태(파생) · AI 회의실(#/meeting, 안건 초안 수동 복사 / 2단계 API 연동 예정)</dd>
             </div>
             <div class="notice"><span class="n-icon">ℹ️</span><div>MANUAL 멤버는 API로 호출하지 않습니다. 이 앱은 "AI를 대신 실행"하는 대신 "AI 사이의 핸드오프를 정확히 넘기는" 도구입니다.</div></div>
@@ -5574,6 +5843,227 @@ const actions = {
     render();
     toast(`${taskId} ${step.index}단계 결과를 수정안으로 넣었습니다.`);
   },
+  async 'wf-ai-request'() {
+    const p = projectById(state, ui.ghProjectId);
+    const wf = ui.wf;
+    if (!p || !wf || !wf.file) return;
+    if (wf.fileLoading || (wf.ai && wf.ai.status === 'running')) return;
+    const instrEl = document.querySelector('[data-input="wf-ai-instruction"]');
+    if (instrEl) wf.aiInstruction = instrEl.value;
+    const memberSel = document.querySelector('[data-change="wf-ai-member"]');
+    if (memberSel && memberSel.value) wf.aiMember = memberSel.value;
+    const lock = wfLock(p, wf);
+    if (lock) {
+      toast(`${wf.file} 은(는) 다른 작업이 락 중입니다. 락을 해제한 뒤 요청하세요.`, 'warn');
+      return;
+    }
+    const sel = wfAiSelected(p, wf);
+    if (!sel.row) {
+      const reasons = sel.cands
+        .filter((c) => !c.eligible)
+        .slice(0, 3)
+        .map((c) => `${c.member.name}: ${c.reason}`)
+        .join(' / ');
+      wf.ai = {
+        status: 'error',
+        code: 'NO_ELIGIBLE_MEMBER',
+        memberId: '',
+        memberName: '',
+        error: `수정 요청을 보낼 수 있는 API 멤버가 없습니다${reasons ? ` — ${reasons}` : ' (API 멤버·키·작성 권한 canWrite·담당 프로젝트 필요)'}`,
+        at: nowIso(),
+      };
+      render();
+      toast('수정 요청을 보낼 수 있는 AI 멤버가 없습니다.', 'err');
+      return;
+    }
+    const member = sel.row.member;
+    wf.aiMember = member.id;
+    // v1.10.0 (PR #8 메모 ④) — 담당 프로젝트 · canWrite/canRead 가드
+    const guard = W.codeEditGuard(state, member, p.id, W.CODE_EDIT_ACTIONS.REQUEST);
+    if (!guard.ok) {
+      wf.ai = { status: 'error', code: guard.code, memberId: member.id, memberName: member.name, error: guard.message, at: nowIso() };
+      W.activityPush(state, {
+        type: 'CODE_EDIT_BLOCKED',
+        level: 'warn',
+        actor: member.id,
+        taskId: wf.fromTask || null,
+        message: `${wf.file} 코드 수정 요청 차단 — ${guard.message}`,
+      });
+      save();
+      render();
+      toast(guard.message, 'err');
+      return;
+    }
+    if (!LLM.isApiMember(member) || !LLM.getMemberKey(member.id)) {
+      wf.ai = {
+        status: 'error',
+        code: 'NO_KEY',
+        memberId: member.id,
+        memberName: member.name,
+        error: `${member.name} API 키가 없거나 API 호출 대상이 아닙니다. 설정에서 키를 넣어 주세요.`,
+        at: nowIso(),
+      };
+      render();
+      toast('API 키가 없습니다.', 'err');
+      return;
+    }
+    const task = wfLinkedTask(wf);
+    // v1.10.0 검수 보강 — 응답 대기 중 다른 파일로 바꿨다면 그 응답을 현재 파일 수정안에 덮어쓰지 않는다.
+    const requestFile = wf.file;
+    const requestProjectId = p.id;
+    const isStaleResponse = () => ui.wf !== wf || wf.file !== requestFile || ui.ghProjectId !== requestProjectId;
+    const step = task && wf.fromStep ? (task.steps || []).find((s) => s.index === Number(wf.fromStep)) : null;
+    const prompt = W.buildCodeEditPrompt({
+      task,
+      project: p,
+      file: wf.file,
+      original: wf.original,
+      branch: wf.branch,
+      state,
+      member,
+      instruction: wf.aiInstruction || '',
+      step,
+    });
+    const idemKey = IDEM.newRunKey('codeedit');
+    wf.ai = {
+      status: 'running',
+      memberId: member.id,
+      memberName: member.name,
+      providerLabel: LLM.providerLabel(member),
+      model: LLM.resolveModel(member),
+      at: nowIso(),
+      idemKey,
+      promptChars: prompt.length,
+    };
+    W.activityPush(state, {
+      type: 'CODE_EDIT_REQUESTED',
+      level: 'info',
+      actor: member.id,
+      taskId: task ? task.id : null,
+      message: `${wf.file} — ${member.name}(${LLM.providerLabel(member)})에게 AI 코드 수정 요청을 보냈습니다 (프롬프트 ${prompt.length.toLocaleString()}자 · Idempotency-Key ${idemKey}).`,
+    });
+    save();
+    render();
+    try {
+      const out = await LLM.callCodeEditRequest({
+        member,
+        prompt,
+        idempotencyKey: idemKey,
+        forceIdempotencyHeader: state.settings.idempotencyHeader === true,
+      });
+      if (isStaleResponse()) {
+        member.apiStatus = API_STATUS.CONNECTED;
+        W.activityPush(state, {
+          type: 'CODE_EDIT_DONE',
+          level: 'warn',
+          actor: member.id,
+          taskId: task ? task.id : null,
+          message: `${requestFile} — ${member.name} 코드 수정 응답(${out.text.length.toLocaleString()}자)을 받았지만 다른 파일로 전환되어 수정안에 반영하지 않았습니다.`,
+        });
+        save();
+        toast(`${requestFile} AI 수정 응답을 받았지만 파일이 바뀌어 현재 파일에는 반영하지 않았습니다.`, 'warn');
+        return;
+      }
+      const parsed = W.parseCodeWorkResult(out.text);
+      let applied = false;
+      let applyNote = '';
+      if (parsed.code && parsed.codeKind === 'file') {
+        const nextDraft = W.matchFileEnding(parsed.code, wf.original);
+        if (nextDraft !== wf.draft) applied = true;
+        wf.draft = nextDraft;
+        applyNote = '전체 수정 코드를 수정안 에디터·Diff에 채웠습니다.';
+      } else if (parsed.code && parsed.codeKind === 'patch') {
+        applyNote = '통합 diff 패치로 받았습니다 — 자동 적용하지 않으니 복사해 직접 적용하세요.';
+      } else {
+        applyNote = '응답에서 적용할 코드 블록을 찾지 못했습니다 — 원문을 확인하세요.';
+      }
+      member.apiStatus = API_STATUS.CONNECTED;
+      wf.ai = {
+        status: 'done',
+        memberId: member.id,
+        memberName: member.name,
+        providerLabel: out.providerLabel,
+        model: out.model,
+        latencyMs: out.latencyMs,
+        usage: out.usage,
+        stopReason: out.stopReason,
+        idemKey,
+        at: nowIso(),
+        raw: out.text,
+        parsed,
+        applied,
+        applyNote,
+      };
+      W.activityPush(state, {
+        type: 'CODE_EDIT_DONE',
+        level: 'success',
+        actor: member.id,
+        taskId: task ? task.id : null,
+        message: `${wf.file} — ${member.name} 코드 수정 결과 수신 (${out.text.length.toLocaleString()}자 · ${parsed.structured ? '[코드 작업 결과] 템플릿' : '템플릿 외 응답'}${parsed.codeKind ? ` · ${parsed.codeKind === 'patch' ? '패치' : '전체 코드'}` : ''}). ${applyNote}`,
+      });
+      save();
+      render();
+      toast(`AI 코드 수정 결과를 받았습니다 — ${applyNote}`, applied ? 'ok' : 'warn');
+    } catch (err) {
+      const message = LLM.redactKey((err && err.message) || '알 수 없는 오류', LLM.getMemberKey(member.id));
+      if (isStaleResponse()) {
+        W.activityPush(state, {
+          type: 'CODE_EDIT_ERROR',
+          level: 'err',
+          actor: member.id,
+          taskId: task ? task.id : null,
+          message: `${requestFile} — ${member.name} 코드 수정 요청 실패 (${(err && err.code) || 'ERROR'}): ${message} (다른 파일로 전환되어 현재 파일에는 표시하지 않음)`,
+        });
+        save();
+        toast(`${requestFile} AI 수정 요청 실패: ${message}`, 'err');
+        return;
+      }
+      if (err && err.code !== 'NO_KEY') member.apiStatus = API_STATUS.ERROR;
+      wf.ai = {
+        status: 'error',
+        code: (err && err.code) || 'ERROR',
+        statusCode: (err && err.status) || null,
+        memberId: member.id,
+        memberName: member.name,
+        idemKey,
+        error: message,
+        at: nowIso(),
+      };
+      W.activityPush(state, {
+        type: 'CODE_EDIT_ERROR',
+        level: 'err',
+        actor: member.id,
+        taskId: task ? task.id : null,
+        message: `${wf.file} — ${member.name} 코드 수정 요청 실패 (${wf.ai.code}): ${message}`,
+      });
+      save();
+      render();
+      toast(`코드 수정 요청 실패: ${message}`, 'err');
+    }
+  },
+  'wf-ai-apply'() {
+    const wf = ui.wf;
+    if (!wf || !wf.ai || wf.ai.status !== 'done') return;
+    const parsed = wf.ai.parsed || {};
+    if (!parsed.code || parsed.codeKind === 'patch') {
+      toast('적용할 전체 코드가 없습니다(패치는 복사해 직접 적용하세요).', 'warn');
+      return;
+    }
+    wf.draft = W.matchFileEnding(parsed.code, wf.original);
+    wf.ai.applied = true;
+    render();
+    toast('AI 수정안을 편집기와 Diff에 넣었습니다 — 비교한 뒤 확인 모달로 커밋하세요.');
+  },
+  async 'wf-ai-copy-code'() {
+    const wf = ui.wf;
+    const code = wf && wf.ai && wf.ai.parsed && wf.ai.parsed.code;
+    if (!code) {
+      toast('복사할 코드가 없습니다.', 'warn');
+      return;
+    }
+    const ok = await copyText(code);
+    toast(ok ? 'AI 수정 코드를 복사했습니다.' : '복사하지 못했습니다 — 클립보드 권한을 확인하세요.', ok ? 'ok' : 'err');
+  },
   'wf-mode'(node) {
     const wf = ui.wf;
     if (!wf) return;
@@ -5629,19 +6119,52 @@ const actions = {
       return;
     }
     wf.error = '';
+    const linked = wf.fromTask ? taskById(state, wf.fromTask) : null;
+    // v1.10.0 (PR #8 메모 ④) — AI 수정안을 만든 멤버의 canCommit·담당 프로젝트 가드
+    const cguard = wfCommitGuard(p, wf);
+    if (!cguard.ok) {
+      wf.error = cguard.message;
+      W.activityPush(state, {
+        type: 'CODE_EDIT_BLOCKED',
+        level: 'warn',
+        actor: cguard.member ? cguard.member.id : 'system',
+        taskId: linked ? linked.id : null,
+        message: `${wf.file} 커밋 차단 — ${cguard.message}`,
+      });
+      save();
+      render();
+      toast(cguard.message, 'err');
+      return;
+    }
+    const scope = W.workflowScopeCheck(linked, wf.file);
+    const reviewer = wfReviewerGuard(p, linked);
+    const scopeNote = scope.outOfScope
+      ? ` ⚠ scopeFiles 외 파일 — ${wf.file} 은(는) 연결된 Task ${linked.id}의 수정 범위(${(scope.scopeFiles || []).join(', ')})에 없습니다. 그래도 진행하시겠습니까?`
+      : '';
+    const reviewerNote = reviewer
+      ? reviewer.ok
+        ? ` 검수 AI ${reviewer.member.name}: 검수 권한(canReview) 확인됨.`
+        : ` 검수 AI ${reviewer.member.name}: ${reviewer.message}`
+      : '';
     const target =
       wf.mode === 'branch' ? `새 브랜치 ${wf.newBranch.trim()} → ${wf.branch}` : `브랜치 ${wf.branch}`;
-    const linked = wf.fromTask ? taskById(state, wf.fromTask) : null;
     const kinds = wf.mode === 'branch' ? ['COMMIT', 'PR'] : ['COMMIT'];
     if (isLargeChange(stats)) kinds.push('LARGE_CHANGE');
     approvalConfirm({
       task: linked,
       kinds,
-      summary: `${wf.file} ${wf.mode === 'branch' ? '커밋 + PR' : '커밋'} (+${stats.added} / -${stats.removed})`,
+      summary: `${wf.file} ${wf.mode === 'branch' ? '커밋 + PR' : '커밋'} (+${stats.added} / -${stats.removed})${scope.outOfScope ? ' · scopeFiles 외 파일' : ''}`,
       target: `${p.owner}/${p.repo} · ${wf.file} · ${target}`,
       title: wf.mode === 'branch' ? '새 브랜치 커밋 + PR 생성' : '기존 브랜치에 커밋',
-      message: `${p.owner}/${p.repo} · ${wf.file} · ${target} · +${stats.added} / -${stats.removed} · 커밋: ${wf.message.trim()} — 실제 GitHub에 기록됩니다.`,
-      confirmLabel: wf.mode === 'branch' ? '커밋하고 PR 열기' : '커밋 만들기',
+      message: `${p.owner}/${p.repo} · ${wf.file} · ${target} · +${stats.added} / -${stats.removed} · 커밋: ${wf.message.trim()} — 실제 GitHub에 기록됩니다.${scopeNote}${reviewerNote} 자동 병합은 하지 않습니다(canMerge 항상 false).`,
+      confirmLabel:
+        wf.mode === 'branch'
+          ? scope.outOfScope
+            ? 'scopeFiles 외 — 커밋하고 PR 열기'
+            : '커밋하고 PR 열기'
+          : scope.outOfScope
+            ? 'scopeFiles 외 — 커밋 만들기'
+            : '커밋 만들기',
       action: 'do-wf-commit',
     });
   },
@@ -6967,6 +7490,7 @@ async function openWorkflowFile(path) {
   wf.sha = '';
   wf.result = null;
   wf.error = '';
+  wf.ai = null;
   if (wfOnScreen()) render();
   try {
     const { content, sha } = await GH.readFile(p.owner, p.repo, path, wf.branch);
@@ -7248,6 +7772,10 @@ document.addEventListener('input', (ev) => {
     wfRefreshLive();
     return;
   }
+  if (t.dataset.input === 'wf-ai-instruction' && ui.wf) {
+    ui.wf.aiInstruction = t.value;
+    return;
+  }
   if (t.dataset.input === 'wf-new-branch' && ui.wf) {
     ui.wf.newBranch = t.value;
     ui.wf.auto.branch = false;
@@ -7393,11 +7921,27 @@ document.addEventListener('change', (ev) => {
     wf.fileError = '';
     wf.result = null;
     wf.error = '';
+    wf.ai = null;
     render();
     return;
   }
   if (t.dataset.change === 'wf-source') {
     if (ui.wf) ui.wf.source = t.value;
+    return;
+  }
+  if (t.dataset.change === 'wf-task') {
+    const wf = ui.wf;
+    if (!wf) return;
+    wf.fromTask = t.value || '';
+    wf.fromStep = 0;
+    render();
+    return;
+  }
+  if (t.dataset.change === 'wf-ai-member') {
+    const wf = ui.wf;
+    if (!wf) return;
+    wf.aiMember = t.value || '';
+    render();
     return;
   }
   if (t.dataset.change === 'default-project') {
@@ -7550,6 +8094,6 @@ if (!window.__AIOFFICE_BOOTED__) {
     lastAgenda: () => ui.lastAgenda,
     meeting: () => (ui.meeting ? { ...ui.meeting } : null),
     cleanupStaleApprovals: () => W.cleanupStaleApprovals(state),
-    version: '1.9.0',
+    version: '1.10.0',
   };
 }

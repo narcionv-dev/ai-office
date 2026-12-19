@@ -19,9 +19,9 @@
  * this module dispatches to it and implements the others.
  */
 
-import * as ANTHROPIC from './claude.js?v=1.9.0';
-import { relayConfigured, relayFetch, getRelayConfig } from './relay.js?v=1.9.0';
-import { LOCAL_BRIDGES, localBridgeOfEndpoint, isLoopbackEndpoint } from './data.js?v=1.9.0';
+import * as ANTHROPIC from './claude.js?v=1.10.0';
+import { relayConfigured, relayFetch, getRelayConfig } from './relay.js?v=1.10.0';
+import { LOCAL_BRIDGES, localBridgeOfEndpoint, isLoopbackEndpoint } from './data.js?v=1.10.0';
 
 export const MAX_TOKENS = 4096;
 
@@ -947,6 +947,57 @@ export async function callLLM({
     if (err && idemKey) err.idempotency = idempotency;
     throw err;
   }
+}
+
+/**
+ * v1.10.0 (Phase 6) — "이 파일 AI에게 수정 요청" 전용 호출.
+ * 일반 callLLM과 같은 프로바이더·키·429 응답을 쓰고, 코드 수정 결과 형식([코드 작업 결과])을
+ * 시스템 지시문에 붙여 실제 응답만 돌려준다. 키가 없으면 호출하지 않고 실제 오류를 던진다.
+ */
+export const CODE_EDIT_SYSTEM_RULE =
+  '코드 수정 요청을 받는다. 현재 파일 원문과 프로젝트 기억·요구사항을 지키고, 기존 기능을 깨지 않는 최소 수정만 하세요. 응답은 반드시 [코드 작업 결과] 템플릿(요약·수정 파일·변경 이유·전체 수정 코드 또는 패치·테스트/검증 포인트)으로 작성하고, 전체 수정 코드는 파일 전체를 코드 블록에 빠짐없이 넣으세요. 확인하지 못한 것을 지어내지 마세요.';
+
+export async function callCodeEditRequest({
+  member,
+  prompt,
+  maxTokens = MAX_TOKENS,
+  idempotencyKey = '',
+  forceIdempotencyHeader = false,
+} = {}) {
+  const provider = providerOf(member);
+  if (!provider) {
+    throw new LLMError('지원하지 않는 엔드포인트입니다. 코드 수정 요청을 보낼 수 있는 API 멤버가 아닙니다.', {
+      code: 'UNKNOWN_PROVIDER',
+    });
+  }
+  const key = getMemberKey(member && member.id);
+  if (!key) {
+    throw new LLMError(`${provider.label} API 키가 없습니다. 설정에서 키를 먼저 넣어 주세요.`, {
+      code: 'NO_KEY',
+      provider: provider.id,
+    });
+  }
+  const out = await callLLM({
+    provider,
+    endpoint: member.endpoint,
+    apiKey: key,
+    model: resolveModel(member),
+    prompt,
+    system: [member.instructions || '', CODE_EDIT_SYSTEM_RULE].filter(Boolean).join('\n\n'),
+    maxTokens,
+    idempotencyKey,
+    forceIdempotencyHeader,
+  });
+  return {
+    text: out.text,
+    model: out.model || resolveModel(member),
+    providerId: provider.id,
+    providerLabel: provider.label,
+    latencyMs: out.latencyMs || 0,
+    usage: out.usage || { inputTokens: 0, outputTokens: 0 },
+    stopReason: out.stopReason || '',
+    idempotency: out.idempotency || { key: idempotencyKey, headerSent: false },
+  };
 }
 
 /** Remove the caller's own key value from any text we keep or show. */

@@ -32,8 +32,10 @@ import {
   uniqueTaskId,
   memberById,
   projectById,
-} from './data.js?v=1.9.0';
-import * as LOCKS from './locks.js?v=1.9.0';
+  memberAssignedToProject,
+  normalizeMemberPermissions,
+} from './data.js?v=1.10.0';
+import * as LOCKS from './locks.js?v=1.10.0';
 
 export {
   STEP_STATUS,
@@ -1619,6 +1621,374 @@ export function createFixTask(sourceTask, state, issueIds) {
     message: `${task.id} 수정 작업 생성 — 1단계 ChatGPT 분석 카드를 복사하세요.`,
   });
   return task;
+}
+
+/* ── v1.10.0 (Phase 6) · 코드 수정 요청 · [코드 작업 결과] · scopeFiles 밖 경고 ── */
+
+export const CODE_WORK_RESULT_TAG = '[코드 작업 결과]';
+export const CODE_WORK_RESULT_FIELDS = [
+  { key: 'summary', label: '요약' },
+  { key: 'files', label: '수정 파일' },
+  { key: 'reasons', label: '변경 이유' },
+  { key: 'code', label: '전체 수정 코드 또는 패치' },
+  { key: 'tests', label: '테스트/검증 포인트' },
+];
+export const CODE_EDIT_LIMITS = { fileChars: 60000, docChars: 3000, maxDocs: 3, stepChars: 1200 };
+export const CODE_EDIT_ACTIONS = Object.freeze({ REQUEST: 'request', REVIEW: 'review', COMMIT: 'commit' });
+
+/** AI가 반환할 [코드 작업 결과] 표준 템플릿(요약·수정 파일·변경 이유·전체 수정 코드 또는 패치·테스트/검증 포인트). */
+export const CODE_WORK_RESULT_FORMAT = [
+  '응답은 반드시 아래 [코드 작업 결과] 표준 템플릿으로 작성하세요. 첫 줄은 [코드 작업 결과] 입니다.',
+  CODE_WORK_RESULT_TAG,
+  '[담당 AI] <멤버 이름>',
+  '[Task] <TASK-ID 또는 없음>',
+  '[수정 파일] <저장소 기준 경로>',
+  '1) 요약 — 이 수정이 무엇을 어떻게 바꾸는지 3줄 이내',
+  '2) 수정 파일 — 바꾸는 파일 경로(여러 개면 쉼표 또는 줄바꿈)',
+  '3) 변경 이유 — 왜 이렇게 바꾸는지(요구사항·수용 기준과 연결)',
+  '4) 전체 수정 코드 또는 패치 — 아래 코드 블록에 수정할 파일의 전체 내용(바꾸지 않는 부분도 그대로) 또는 통합 diff 패치를 넣습니다. 파일 전체를 빠짐없이 내고, 일부만 보여 주지 마세요.',
+  '```',
+  '<여기에 전체 수정 코드 또는 통합 diff 패치>',
+  '```',
+  '5) 테스트/검증 포인트 — 실제로 확인할 것과 확인하지 못한 것을 구분',
+].join('\n');
+
+function normScopePath(p) {
+  return String(p === null || p === undefined ? '' : p)
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\.\//, '')
+    .replace(/^\/+/, '');
+}
+
+function scopeEntryMatches(entry, file) {
+  const e = normScopePath(entry);
+  const f = normScopePath(file);
+  if (!e || !f) return false;
+  if (e === f) return true;
+  if (e.endsWith('/')) return f.startsWith(e);
+  if (e.includes('*')) {
+    const re = new RegExp(
+      `^${e
+        .split('*')
+        .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+        .join('.*')}$`,
+    );
+    return re.test(f);
+  }
+  return false;
+}
+
+/**
+ * 연결된 Task의 scopeFiles와 이 파일을 비교한다.
+ * scopeFiles 밖이면 차단하지 않고 `scopeFiles 외 파일` 경고 배지·확인 문구에 쓴다.
+ */
+export function workflowScopeCheck(task, file) {
+  if (!task || !file) return { linked: false, inScope: true, outOfScope: false, label: '', scopeFiles: [] };
+  const scopeFiles = Array.isArray(task.scopeFiles) ? task.scopeFiles.filter(Boolean) : [];
+  if (!scopeFiles.length) {
+    return { linked: true, inScope: true, outOfScope: false, label: '', scopeFiles: [], note: 'scopeFiles 없음' };
+  }
+  const inScope = scopeFiles.some((e) => scopeEntryMatches(e, file));
+  return {
+    linked: true,
+    inScope,
+    outOfScope: !inScope,
+    label: inScope ? '' : 'scopeFiles 외 파일',
+    scopeFiles,
+  };
+}
+
+/**
+ * v1.10.0 (PR #8 메모 ④) — 코드 수정 요청·검수·커밋 전에 멤버 권한과 담당 프로젝트를 확인한다.
+ * - 담당 프로젝트(memberAssignedToProject): 비어 있으면 전체 프로젝트
+ * - request: canRead + canWrite · review: canReview · commit: canCommit
+ * - canMerge는 항상 false(자동 merge 금지 원칙은 normalizeMemberPermissions가 강제)
+ */
+export function codeEditGuard(state, member, projectId, action = CODE_EDIT_ACTIONS.REQUEST) {
+  if (!member) return { ok: false, code: 'NO_MEMBER', message: 'AI 멤버를 찾지 못했습니다.' };
+  const name = member.name || member.id || 'AI';
+  if (member.enabled === false) {
+    return { ok: false, code: 'MEMBER_DISABLED', message: `${name} 멤버가 중지(enabled=false)되어 있습니다.`, memberId: member.id };
+  }
+  if (projectId && !memberAssignedToProject(member, projectId)) {
+    const p = state ? (state.projects || []).find((x) => x.id === projectId) : null;
+    return {
+      ok: false,
+      code: 'PROJECT_NOT_ASSIGNED',
+      message: `${name} 멤버는 ${p ? p.name : projectId} 프로젝트 담당(assignedProjectIds)이 아닙니다.`,
+      memberId: member.id,
+    };
+  }
+  const perms = normalizeMemberPermissions(member.permissions);
+  const fail = (code, message) => ({ ok: false, code, message, memberId: member.id, permissions: perms });
+  if (action === CODE_EDIT_ACTIONS.REQUEST) {
+    if (!perms.canRead) return fail('NO_READ_PERMISSION', `${name} 멤버에는 읽기 권한(canRead)이 없습니다.`);
+    if (!perms.canWrite) return fail('NO_WRITE_PERMISSION', `${name} 멤버에는 코드 수정안 작성 권한(canWrite)이 없습니다.`);
+  } else if (action === CODE_EDIT_ACTIONS.REVIEW) {
+    if (!perms.canReview) return fail('NO_REVIEW_PERMISSION', `${name} 멤버에는 검수 권한(canReview)이 없습니다.`);
+  } else if (action === CODE_EDIT_ACTIONS.COMMIT) {
+    if (!perms.canCommit) return fail('NO_COMMIT_PERMISSION', `${name} 멤버에는 커밋 요청 권한(canCommit)이 없습니다.`);
+  } else {
+    return fail('INVALID_ACTION', `알 수 없는 권한 동작입니다: ${action}`);
+  }
+  return { ok: true, code: 'OK', message: '', memberId: member.id, permissions: perms, canMerge: false };
+}
+
+function bulletList(list, empty = '- (없음)') {
+  return list && list.length ? list.map((x) => `- ${x}`).join('\n') : empty;
+}
+
+function numberedList(list, empty = '1. (없음)') {
+  return list && list.length ? list.map((x, i) => `${i + 1}. ${x}`).join('\n') : empty;
+}
+
+function clipBlock(text, max, label) {
+  const s = String(text || '');
+  if (s.length <= max) return s;
+  return `${s.slice(0, max).trim()}\n… (${label || '내용'} ${s.length.toLocaleString()}자 중 앞 ${max.toLocaleString()}자만 포함 — 전문은 저장소/AI OFFICE에 있음)`;
+}
+
+/**
+ * "이 파일 AI에게 수정 요청" 프롬프트 — 현재 파일 원문 + 프로젝트 기억(AI/*.md 캐시 포함) +
+ * 연결된 Task 요구사항·수용 기준 + LOCKED FILES 컨텍스트를 자동으로 넘긴다.
+ */
+export function buildCodeEditPrompt({ task = null, project = null, file = '', original = '', branch = '', state = null, member = null, instruction = '', step = null } = {}) {
+  const projectId = project ? project.id : '';
+  const memory = (project && project.memory) || {};
+  const scope = workflowScopeCheck(task, file);
+  const scopeFiles = task && Array.isArray(task.scopeFiles) ? task.scopeFiles : [];
+  const lines = [];
+  lines.push(`# AI OFFICE · CODE EDIT REQUEST (v1.10.0)`);
+  lines.push('> 현재 파일 원문과 프로젝트 기억, 연결된 Task 요구사항, LOCKED FILES를 바탕으로 최소 범위의 수정안을 만듭니다.');
+  lines.push('');
+  lines.push('## 1. REQUEST');
+  lines.push(`- 대상 파일: ${file || '(미선택)'}`);
+  lines.push(`- 브랜치: ${branch || (project && project.branch) || '(미지정)'}`);
+  lines.push(`- 프로젝트: ${project ? `${project.name} (${project.owner}/${project.repo})` : '(미지정)'}`);
+  lines.push(`- 담당 AI: ${member ? member.name : '(미지정)'}`);
+  if (task) {
+    lines.push(`- 연결 Task: ${task.id} · ${task.title}${task.phase ? ` · phase ${task.phase}` : ''}`);
+  } else {
+    lines.push('- 연결 Task: 없음 (Task를 연결하면 요구사항·수용 기준이 함께 들어갑니다)');
+  }
+  lines.push(`- 수정 범위(scopeFiles): ${scopeFiles.length ? scopeFiles.join(', ') : '(없음)'}${scope.outOfScope ? ' — ⚠ 이 파일은 scopeFiles 밖입니다. 범위 밖 변경을 최소화하고 이유를 적으세요.' : ''}`);
+  lines.push(`- 추가 지시: ${String(instruction || '').trim() || '(없음)'}`);
+  lines.push('');
+
+  lines.push('## 2. PROJECT MEMORY (프로젝트 기억)');
+  const mem = [];
+  if (memory.purpose) mem.push(`- 목적: ${memory.purpose}`);
+  if (memory.current) mem.push(`- 현재 상태: ${memory.current}`);
+  if (memory.keyPaths && memory.keyPaths.length) {
+    mem.push('- 핵심 경로:');
+    memory.keyPaths.slice(0, 6).forEach((k) => mem.push(`  · ${k.path} — ${k.desc}`));
+  }
+  if (memory.rules && memory.rules.length) {
+    mem.push('- 작업 규칙:');
+    memory.rules.slice(0, 8).forEach((r) => mem.push(`  · ${r}`));
+  }
+  if (memory.doNot && memory.doNot.length) {
+    mem.push('- 하지 말 것:');
+    memory.doNot.slice(0, 8).forEach((d) => mem.push(`  · ${d}`));
+  }
+  if (memory.design && memory.design.length) {
+    mem.push('- 디자인 톤:');
+    memory.design.slice(0, 4).forEach((d) => mem.push(`  · ${d}`));
+  }
+  lines.push(mem.length ? mem.join('\n') : '- (등록된 프로젝트 메모리 없음)');
+
+  // AI/MASTER.md 등 저장소 AI 문서 캐시 — 있으면 함께 넣고, 없으면 정직하게 없음으로 적는다.
+  const docPaths = (project && Array.isArray(project.docPaths) ? project.docPaths : []).slice();
+  ['AI/MASTER.md', 'AI/TECHNICAL.md', 'AI/UX.md'].forEach((p) => {
+    if (!docPaths.includes(p)) docPaths.push(p);
+  });
+  const cached = state && state.docs && projectId ? state.docs[projectId] || {} : {};
+  const docsWithContent = docPaths.filter((p) => cached[p] && String(cached[p].content || '').trim());
+  const chosen = docsWithContent.slice(0, CODE_EDIT_LIMITS.maxDocs);
+  lines.push('');
+  lines.push('### AI 문서 캐시 (프로젝트 기억 — AI/MASTER.md 등)');
+  if (chosen.length) {
+    chosen.forEach((p) => {
+      lines.push(`#### ${p}`);
+      lines.push('<<<');
+      lines.push(clipBlock(cached[p].content, CODE_EDIT_LIMITS.docChars, p));
+      lines.push('>>>');
+    });
+    const missing = docPaths.filter((p) => !chosen.includes(p));
+    if (missing.length) lines.push(`- 캐시 없음(이번 요청에 미포함): ${missing.join(', ')}`);
+  } else {
+    lines.push('- AI 문서 캐시 없음 — 프로젝트 화면에서 AI/*.md를 불러오면 AI/MASTER.md 등이 함께 들어갑니다.');
+  }
+  lines.push('');
+
+  lines.push('## 3. LINKED TASK (연결된 Task 요구사항)');
+  if (task) {
+    lines.push(`- ID: ${task.id}`);
+    lines.push(`- 제목: ${task.title || ''}`);
+    lines.push(`- 목표: ${task.goal || '(없음)'}`);
+    lines.push(`- 우선순위/유형: ${task.priority || '-'} / ${task.type || '-'}`);
+    lines.push('- 요구사항:');
+    lines.push(numberedList(task.requirements));
+    lines.push('- 수용 기준:');
+    lines.push(bulletList(task.acceptance));
+    lines.push('- 하지 말 것:');
+    lines.push(bulletList(task.doNot));
+    lines.push('- 수정 범위(scopeFiles):');
+    lines.push(bulletList(scopeFiles));
+    if (step && String(step.result || '').trim()) {
+      lines.push(`- 연결 단계 결과 (${step.index}단계 ${step.name}):`);
+      lines.push('<<<');
+      lines.push(clipBlock(step.result, CODE_EDIT_LIMITS.stepChars, '단계 결과'));
+      lines.push('>>>');
+    }
+    if (scope.outOfScope) {
+      lines.push(`- ⚠ 경고: ${file} 은(는) scopeFiles 밖 파일입니다. 꼭 필요한 최소 수정만 하고 변경 이유에 적으세요.`);
+    }
+  } else {
+    lines.push('- 연결된 Task 없음 — 추가 지시와 프로젝트 기억을 기준으로 최소 수정만 하세요.');
+  }
+  lines.push('');
+
+  lines.push('## 4. LOCKED FILES (단일 브라우저 락 · 다른 작업이 락 중인 파일은 직접 수정 금지)');
+  const locks = state && projectId ? LOCKS.locksFor(state, projectId) : [];
+  if (locks.length) {
+    locks.forEach((l) => {
+      lines.push(
+        `- ${l.path} — ${l.taskId}${l.stepIndex ? ` ${l.stepIndex}단계` : ''}${l.memberId ? ` (${l.memberId})` : ''} 락 · 남은 ${LOCKS.formatLockRemaining(l)}`,
+      );
+    });
+  } else {
+    lines.push('- (없음)');
+  }
+  lines.push('');
+
+  lines.push(`## 5. CURRENT FILE — ${file || '(미선택)'} (원문 ${String(original || '').length.toLocaleString()}자)`);
+  lines.push('<<<');
+  lines.push(clipBlock(original, CODE_EDIT_LIMITS.fileChars, '파일 원문'));
+  lines.push('>>>');
+  lines.push('');
+  lines.push('## 6. OUTPUT FORMAT — [코드 작업 결과]');
+  lines.push(CODE_WORK_RESULT_FORMAT);
+  lines.push('');
+  lines.push('기존 기능을 깨지 않는 최소 수정으로 작성하고, 확인하지 못한 것은 확인 불가로 적으세요.');
+  return lines.join('\n');
+}
+
+function codeWorkSections(lines) {
+  const marks = [];
+  // v1.10.0 검수 보강 — 코드 펜스(```·~~~) 안의 "1) …" 같은 번호 줄은 섹션 머리말이 아니다.
+  // (문서·코드 안의 번호 목록을 섹션 경계로 오인해 전체 코드가 잘려 자동 채워지는 것을 막는다)
+  let inFence = false;
+  lines.forEach((line, i) => {
+    if (/^\s*(?:```|~~~)/.test(line)) {
+      inFence = !inFence;
+      return;
+    }
+    if (inFence) return;
+    const m = line.match(/^\s*(?:\*\*)?([1-5])\)\s*(?:\*\*)?\s*(.*)$/);
+    if (m) marks.push({ n: Number(m[1]), idx: i, rest: m[2] || '' });
+  });
+  const out = {};
+  marks.forEach((mark, k) => {
+    if (out[mark.n] !== undefined) return;
+    const end = k + 1 < marks.length ? marks[k + 1].idx : lines.length;
+    const first = mark.rest
+      .replace(/^\s*[—–:：-]\s*/, '')
+      .replace(
+        /^(?:요약|수정\s*파일|변경\s*이유|전체\s*수정\s*코드(?:\s*또는\s*패치)?|테스트\s*\/\s*검증\s*포인트)\s*[—–:：-]\s*/,
+        '',
+      )
+      .trim();
+    const tail = lines.slice(mark.idx + 1, end).join('\n').trim();
+    out[mark.n] = { first, body: [first, tail].filter(Boolean).join('\n').trim(), tail };
+  });
+  return out;
+}
+
+function splitFiles(text) {
+  return String(text || '')
+    .split(/[\n,，]+/)
+    .map((x) =>
+      x
+        .replace(/^\s*[-*•]\s*/, '')
+        .replace(/^(?:수정\s*파일|파일)\s*[—–:：-]\s*/, '')
+        .replace(/`/g, '')
+        .trim(),
+    )
+    .filter((x) => x && !/^\(?(없음|none)\)?$/i.test(x));
+}
+
+/**
+ * AI 응답을 [코드 작업 결과] 표준 템플릿으로 파싱한다.
+ * 템플릿이 아니어도 코드 블록이 있으면 코드만 뽑고 structured=false로 정직하게 표시한다.
+ */
+export function parseCodeWorkResult(text) {
+  const raw = String(text || '').trim();
+  const result = {
+    raw,
+    structured: false,
+    hasTemplate: raw.includes(CODE_WORK_RESULT_TAG),
+    member: '',
+    task: '',
+    files: [],
+    summary: '',
+    reasons: '',
+    code: '',
+    codeKind: '',
+    tests: '',
+    found: [],
+  };
+  if (!raw) return result;
+  const lines = raw.split(/\r?\n/);
+  const memberM = raw.match(/^\s*\[\s*담당\s*AI\s*\]\s*[:：-]?\s*(.+)$/m);
+  if (memberM) result.member = memberM[1].trim();
+  const taskM = raw.match(/^\s*\[\s*Task\s*\]\s*[:：-]?\s*(.+)$/im);
+  if (taskM) result.task = taskM[1].trim();
+  const headerFiles = [...raw.matchAll(/^\s*\[\s*수정\s*파일\s*\]\s*[:：-]?\s*(.+)$/gm)].flatMap((m) => splitFiles(m[1]));
+
+  const sec = codeWorkSections(lines);
+  result.found = Object.keys(sec).map(Number).sort();
+  result.structured = result.hasTemplate || result.found.length >= 2;
+  if (sec[1]) result.summary = sec[1].body;
+  if (sec[3]) result.reasons = sec[3].body;
+  if (sec[5]) result.tests = sec[5].body;
+  const files = [...headerFiles];
+  if (sec[2]) splitFiles(sec[2].body).forEach((f) => files.push(f));
+  result.files = [...new Set(files)];
+
+  // 코드/패치 — 4) 섹션의 코드 펜스 우선, 없으면 전체 응답의 첫 코드 펜스
+  const fenceRe = /```[^\n]*\r?\n([\s\S]*?)\r?\n```/;
+  if (sec[4]) {
+    const fm = sec[4].body.match(fenceRe) || sec[4].tail.match(fenceRe);
+    if (fm) {
+      result.code = fm[1].replace(/\r\n?/g, '\n');
+    } else {
+      const firstIsProse = sec[4].first && /(아래|다음|코드\s*블록|넣습니다|작성)/.test(sec[4].first) && !/[;{}]/.test(sec[4].first);
+      result.code = (firstIsProse ? sec[4].tail : sec[4].body).replace(/\r\n?/g, '\n').trim();
+    }
+  }
+  if (!result.code) {
+    const anyFence = raw.match(fenceRe);
+    if (anyFence) result.code = anyFence[1].replace(/\r\n?/g, '\n');
+  }
+  if (result.code) {
+    const looksPatch = /^diff --git|^---\s+\S|^\+\+\+\s+\S|^@@\s/m.test(result.code);
+    result.codeKind = looksPatch ? 'patch' : 'file';
+  }
+  return result;
+}
+
+/** 추출한 전체 코드를 원본 파일의 줄바꿈 끝맺음에 맞춘다. */
+export function matchFileEnding(code, original) {
+  let out = String(code || '').replace(/\r\n?/g, '\n');
+  const orig = String(original || '');
+  if (/\n$/.test(orig)) {
+    if (out && !out.endsWith('\n')) out += '\n';
+  } else {
+    out = out.replace(/\n+$/, '');
+  }
+  return out;
 }
 
 /* ── Misc ────────────────────────────────────────────────────────────────── */

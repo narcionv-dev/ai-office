@@ -14,6 +14,21 @@
 
 ---
 
+## 2026-12-19 (v1.11.1 — PR #10 비차단 메모 3건 보완: AI 검수·코드 수정 요청 예산 상한 모달 · orch-review Diff 문맥 · README 예산 기본값 문구, 까바)
+- **날짜**: 2026-12-19
+- **작업 내용**:
+  - **① AI 검수·워크플로 코드 수정 요청에 예산 상한 `COST_INCREASE` 모달 연결**:
+    1. `runReviewAi()` (`js/app.js`) — `reviewGuard`·키 확인 뒤 프롬프트를 만들고 `COST.estimateCallCost` + `COST.budgetCheck(state, est, {since: ui.sessionStartedAt})`로 실행 전 예상 비용을 검사한다. `check.exceeded`면 `requestApiRun()`과 같은 `approvalConfirm({kinds:['COST_INCREASE'], action:'do-review-budget-run'})` 확인 모달을 먼저 연다. 취소(`close-modal`)하면 승인 거절(`REJECTED`)로 기록되고 LLM 호출은 0건, [확인]을 누른 `do-review-budget-run`만 `runReviewAi(..., {budgetApproved:true})`로 실제 호출한다. 오케스트레이터 `orch-run` → `orch-review`도 같은 `runReviewAi()`를 타므로 함께 적용된다.
+    2. 워크플로 AI 코드 수정 요청 (`wf-ai-request`) — 프롬프트 생성·가드·키 확인 뒤 `budgetConfirmCodeEdit()`가 `COST.budgetCheck`로 검사해 초과면 `approvalConfirm({kinds:['COST_INCREASE'], action:'do-codeedit-budget-run'})` 모달을 연다. 취소 시 `REJECTED`·호출 0건, 확인 `do-codeedit-budget-run`이 현재 파일이 그대로인지·가드·키를 다시 확인한 뒤 `sendWfCodeEditRequest()`로 호출한다. `wf-ai-request`의 실행부는 `wfCodeEditPrompt()`·`sendWfCodeEditRequest()`로 분리했다.
+  - **② 워크플로 원클릭 검수(`orch-run` → `orch-review`) Diff 문맥 전달** — `actions['orch-run']`이 `runReviewAi(task, ..., { wf: null })` 대신 현재 워크플로 문맥(`node.dataset.scope === 'wf' ? ui.wf : ui.wf.fromTask === task.id ? ui.wf : null`)을 넘긴다. 이제 `#wf-orch-card`에서 검수를 원클릭해도 `reviewPromptContext()`가 현재 파일 `js/app.js` 원문·수정안 Diff를 AI 검수 프롬프트에 포함한다.
+  - **③ README 예산 기본값 문구 정정** — `README.md` 상태 확장 문단을 실제 코드와 맞췄다: `COST.budgetWarnUsd(state)` 접근자가 미설정·숫자가 아니거나 음수면 **기본 1 USD**를 반환하고 **0이면 경고를 끔**, `migrate()`는 `settings`에 키가 없으면 `defaultState()`의 1 USD를 채우고 이미 정한 값(0 포함)은 보존한다. 예상 비용 절·상태 확장 절·워크플로 카드 절에 AI 검수·코드 수정 요청 예산 모달과 `orch-review` Diff 문맥을 명시.
+  - **④ 버전** — 캐시 버스터 `?v=1.11.1` 일괄(`index.html`·`js/*.js` import), 화면 표기 `v1.11.1`(footer·설정 «이 앱에 대해»), `AIOffice.version = '1.11.1'`, `js/data.js` 프로젝트 기억 `current` 갱신.
+- **변경 파일**: `js/app.js` · `js/data.js` · `index.html` · `js/{claude,cost,github,llm,locks,notion,orchestrator,planner,review,workflow}.js`(import 캐시 버전) · `tests/verify.py` · `tests/last-run.json` · `README.md` · `AI/MASTER.md` · `AI/TECHNICAL.md` · `AI/UX.md` · `AI/CHANGELOG.md` · `AI/CURRENT_TASK.md`
+- **변경 이유**: 까비 검수에서 전달된 `ai-office` PR #10 비차단 메모 3건 보완(까바 님 승인).
+- **테스트 결과**: `python3 -u tests/verify.py` **ALL PASS (332/332)** — 기존 323개 회귀 0 + v1.11.1 검사 9개 추가: ① AI 검수 예산 상한 초과 모달(`COST_INCREASE` PENDING·확인 전 호출 0건·예상/누적/상한·로컬 추정치 안내) → 취소 `REJECTED`·호출 0건 유지·`REVIEW_REQUESTED` 없음 → 확인 `APPROVED` 후에만 호출(+1)·`review_passed`·비용 기록(source review) ② 워크플로 `#wf-orch-card` 원클릭 `orch-run` → `orch-review`가 현재 파일 `js/app.js` Diff(`+export const line4 = 44;`) 문맥 포함·`review_passed` 적용 ③ 워크플로 AI 코드 수정 요청 예산 모달(PENDING·호출 0건) → 취소 `REJECTED`·호출 0건·`CODE_EDIT_REQUESTED` 없음 → 확인 후에만 호출(+1)·`CODE_EDIT_DONE`·비용 기록(source codeedit) · 1440×900·390×844 가로 넘침 0px · 콘솔/페이지 오류 0건 · 캐시 버전 `1.11.1` 일괄.
+- **검수 보강(까비)**: PR #11 검수에서 경계·예외 4항목을 `tests/verify.py` v1.11.1 블록에 추가(332 → **336항목 ALL PASS**): ④ 워크플로 원클릭 검수(`orch-review`)가 예산 상한 초과 모달을 거친 뒤에도 현재 파일 `js/app.js` Diff(`+export const line4 = 44;`) 문맥 유지·승인 `APPROVED`·`review_passed` ⑤ 예산 상한 0(경고 끔)이면 코드 수정 요청·AI 검수를 모달 없이 바로 호출(호출 +2) ⑥ 코드 수정 요청 예산 모달 승인 시점에 대상 파일이 바뀌면(`js/app.js` → `js/cost.js`) 호출 0건·모달 닫힘·안내 토스트. 코드 변경 없음(테스트·문서만).
+- **주의사항**: 예상 비용은 **로컬 추정치**이며 실제 청구·한도는 프로바이더 콘솔이 기준이다. 예산 확인 모달은 `approvalConfirm()` 승인 레코드(`COST_INCREASE`)를 남기고 취소하면 거절로 기록된다. 자동 커밋·자동 merge는 없다.
+
 ## 2026-12-19 (v1.11.0 — Phase 9 검수·테스트 실행기 · Phase 10 예상 비용·예산 · Phase 11 통합 오케스트레이션 + PR #9 비차단 메모 2건, 까바)
 - **날짜**: 2026-12-19
 - **작업 내용**:

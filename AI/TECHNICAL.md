@@ -9,7 +9,7 @@
 - HTML5 + CSS3 + **Vanilla JS ES modules**. 번들러·npm·서버 코드 없음. `file://`로는 동작하지 않는다(정적 서버 필요).
 - 실행: `python3 -m http.server 8080` → `http://localhost:8080`
 - 배포: GitHub Pages(`main` 루트) → `https://narcionv-dev.github.io/ai-office/`
-- 캐시: `index.html`의 `styles.css?v=`·`js/app.js?v=`와 `js/*.js`의 import `?v=`를 같은 값으로 유지한다(현재 `1.11.0`).
+- 캐시: `index.html`의 `styles.css?v=`·`js/app.js?v=`와 `js/*.js`의 import `?v=`를 같은 값으로 유지한다(현재 `1.11.1`).
 
 ## 2. 파일 구조
 
@@ -220,7 +220,7 @@ ai-office/
 - `parseReviewResult(text)` — `[판정]`·1)~5) 라벨의 PASS/FAIL·`[요약]` 파싱. `structured = [검수 결과] 헤더 || (판정 && 체크 2개 이상)`. 템플릿 외 응답은 `structured:false`, 판정을 적용하지 않는다.
 - `llm.js` — `REVIEW_SYSTEM_RULE`·`callReviewRequest({member, prompt, maxTokens, idempotencyKey, forceIdempotencyHeader})`(키 없음·미지원은 실제 `LLMError`, 응답은 `callLLM` 그대로).
 - 화면·동작 — 작업 상세 `#review-card` / 워크플로 `#wf-review-card`(`reviewCard(task, {scope, wf})`): 체크리스트 칩(`review-item`)·검수 메모·판정 버튼(`review-verdict`)·재수정 루프(`review-rework`)·테스트 스냅샷 추가/삭제(`review-test-add`/`review-test-remove`)·AI 검수 멤버 선택(`review-ai-member`, `ui.reviewSel`)·`review-ai-run`.
-  `runReviewAi()`가 가드 → 키 확인 → `callReviewRequest` → `parseReviewResult` → 체크 항목 `reviewSetItem` → 판정 `reviewSetVerdict(source:'AI_REVIEW')` → `COST.recordUsage(source:'review')` → 활동 `REVIEW_REQUESTED`·`REVIEW_AI_DONE`·`REVIEW_AI_UNSTRUCTURED`·`REVIEW_BLOCKED`·`REVIEW_ERROR`. 워크플로에서는 `reviewPromptContext()`로 현재 파일의 unified diff를 함께 넘긴다. 예상 비용 미리보기(`data-review-cost`) 포함.
+  `runReviewAi()`가 가드 → 키 확인 → 예산 상한 확인(v1.11.1: `COST.budgetCheck` 초과 시 `approvalConfirm({kinds:['COST_INCREASE'], action:'do-review-budget-run'})` 모달, 취소 시 `REJECTED`·호출 0건, 확인 `do-review-budget-run`이 `budgetApproved:true`로 재진입) → `callReviewRequest` → `parseReviewResult` → 체크 항목 `reviewSetItem` → 판정 `reviewSetVerdict(source:'AI_REVIEW')` → `COST.recordUsage(source:'review')` → 활동 `REVIEW_REQUESTED`·`REVIEW_AI_DONE`·`REVIEW_AI_UNSTRUCTURED`·`REVIEW_BLOCKED`·`REVIEW_ERROR`. 워크플로에서는 `reviewPromptContext()`로 현재 파일의 unified diff를 함께 넘긴다. 예상 비용 미리보기(`data-review-cost`) 포함.
 
 ### 4.9 예상 비용·요금제 관리 (`js/cost.js`, v1.11.0 · Phase 10)
 
@@ -231,6 +231,7 @@ ai-office/
 - `costTotals(state, {taskId, since})` → `{count, usd, unknownCalls, byKind}`. 화면의 '세션 누적'은 앱 메모리 `ui.sessionStartedAt`(탭 로드 시각) 이후 기록이다.
 - `budgetWarnUsd(state)`(0이면 비활성) · `budgetCheck(state, estimate, {taskId, since})` → `{enabled, warnUsd, soFarUsd, estimateUsd, projectedUsd, exceeded, unknownEstimate}`(추정 단가가 없으면 금액 비교 대신 누적 ≥ 상한일 때만 exceeded).
 - `requestApiRun(task, step, member)` — 실행 전 `estimateCallCost` + `budgetCheck`; 초과면 `approvalConfirm({kinds:['COST_INCREASE'], action:'do-api-budget-run'})` 확인 모달(취소는 REJECTED·호출 0건, 확인 `do-api-budget-run` 후에만 `runApiStep`). 무료·로컬·구독은 $0이라 바로 실행.
+- **v1.11.1 (PR #10 메모 ①)** — 같은 예산 확인 모달을 `runReviewAi()`(`do-review-budget-run`, AI 검수·오케스트레이터 `orch-review` 포함)와 워크플로 `wf-ai-request`(`budgetConfirmCodeEdit()` → `do-codeedit-budget-run`, `wfCodeEditPrompt()`·`sendWfCodeEditRequest()` 분리)에도 연결했다. 취소는 `REJECTED`·호출 0건, 확인 후에만 `LLM.callReviewRequest`·`LLM.callCodeEditRequest`를 호출한다. `budgetWarnUsd(state)`는 미설정·비숫자·음수면 기본 1 USD, 0이면 비활성이다.
 - 화면 — 작업 상세 `#cost-card`(이 작업 누적·세션 누적·전체 기록, kind별 내역, 최근 기록 5건, 예산 상한 안내), 단계 카드 `[data-cost-preview]`, 설정 `#budget-card`(`[data-input="budget-warn-usd"]`·`save-budget`), 검수 카드 `[data-review-cost]`.
 
 ### 4.10 통합 오케스트레이션 파이프라인 (`js/orchestrator.js`, v1.11.0 · Phase 11)
@@ -240,7 +241,7 @@ ai-office/
   - `plan`: 기획(requirements·ux·design) 단계 완료 여부. `assign`: `startedAt` 또는 RUNNING/DONE 또는 단계 착수 여부. `lock`: `LOCKS.locksHeldByTask`가 scopeFiles를 모두 쥐었거나 착수 후 단계 완료로 락 단계를 지났으면 done(충돌 수 detail). `code`: 개발 단계 결과 또는 워크플로 AI 수정 결과. `diff`: `wf.original !== wf.draft` 또는 `task.github.commit/pr`, 핵심 단계가 다 끝났는데 Diff가 없으면 `skipped`("단계 결과로 검수 진행").
   - `review`: `review_passed`→done, `review_failed`→blocked, 미판정→pending. `approval`: PENDING 승인 존재 시 detail, COMMIT/PR APPROVED → done. `commit`: `github.pr/commit`·stage pr/merge/release·phase PR_OPEN/MERGED → done. `done`: `task.status DONE` 또는 MERGED 기준(단계 완료만으로 파생된 phase DONE은 커밋·PR을 건너뛰지 않는다).
   - `next` — `review_failed` → `review-rework`; 미착수 PLANNED → `orch-start`; 진행 가능한 단계(READY/WORKING/WAITING_FOR_INPUT) → API 멤버+키 있으면 `api-run`(원클릭 실제 호출·예산 상한 확인 모달 유지), 아니면 `open-paste`/`copy-prompt`; 단계 종료 후 미검수 → `orch-review`; 통과 후 PR 전 → 워크플로 열기(`orch-workflow`) 또는 wf 수정안 있으면 `orch-commit`(확인 모달); PR/완료 → `none`("GitHub에서 수동 병합·자동 merge 없음").
-- 화면·동작 — 작업 상세 `#orch-card`(`orchStagesHtml`·`orchNextHtml`, 9단계 칩 `[data-orch-stage]`, `[data-orch-next]`, `orch-run` 버튼), 워크플로 `#wf-orch-card`(연결 Task 상태). `actions['orch-run']`이 다음 액션을 실행하고, `orch-commit`은 `wf-commit`(= `approvalConfirm()` 커밋·PR 확인 모달)을 그대로 쓴다. 자동 merge 없음.
+- 화면·동작 — 작업 상세 `#orch-card`(`orchStagesHtml`·`orchNextHtml`, 9단계 칩 `[data-orch-stage]`, `[data-orch-next]`, `orch-run` 버튼), 워크플로 `#wf-orch-card`(연결 Task 상태). `actions['orch-run']`이 다음 액션을 실행하고, `orch-commit`은 `wf-commit`(= `approvalConfirm()` 커밋·PR 확인 모달)을 그대로 쓴다. 자동 merge 없음. **v1.11.1 (PR #10 메모 ②)** — `orch-run`의 `orch-review`는 `{ wf: null }` 대신 현재 워크플로 문맥(`node.dataset.scope === 'wf' ? ui.wf : ui.wf.fromTask === task.id ? ui.wf : null`)을 `runReviewAi()`에 넘겨 AI 검수 프롬프트에 현재 파일 Diff를 포함한다.
 
 ## 5. 외부 연동
 
@@ -324,7 +325,8 @@ ai-office/
 python3 tests/verify.py     # 로컬 서버 기동 → 헤드리스 검증 → 서버 종료
 ```
 
-- 1440×900·390×844(신규 v1.5.0·v1.6.0 화면은 360×640 추가)에서 11개 라우트(`#/meeting` 포함) 가로 넘침 0px, 콘솔/페이지 오류 0건, ES 모듈 16개 로드(2026-12-19 기준 323항목).
+- 1440×900·390×844(신규 v1.5.0·v1.6.0 화면은 360×640 추가)에서 11개 라우트(`#/meeting` 포함) 가로 넘침 0px, 콘솔/페이지 오류 0건, ES 모듈 16개 로드(2026-12-19 기준 336항목).
+- **v1.11.1 (PR #10 비차단 메모 3건)**: AI 검수 예산 상한 초과 모달(`COST_INCREASE` PENDING → 취소 REJECTED·호출 0건 → 확인 APPROVED 후에만 호출·`review_passed`·비용 source review), 워크플로 `#wf-orch-card` 원클릭 `orch-run` → `orch-review`가 현재 파일 js/app.js Diff(+line4=44) 문맥 포함, 워크플로 AI 코드 수정 요청 예산 모달(취소 REJECTED·호출 0건 → 확인 후에만 호출·`CODE_EDIT_DONE`·비용 source codeedit), 1440 넘침 0px·캐시 버전 `1.11.1`(총 323항목 → 332항목 → 검수 보강 4항목 336항목). `v1.11.1 검수 보강(까비)`: 워크플로 원클릭 검수(`orch-review`) 예산 상한 초과 모달 확인 후에도 wf Diff 문맥 유지, 예산 상한 0(경고 끔)이면 모달 없이 바로 호출, 코드 수정 요청 예산 모달 승인 시점에 대상 파일이 바뀌면 호출 0건.
 - v1.11.0(Phase 9·10·11 + PR #9 메모 2건): `hasSpeakerHead` 괄호·`·` 조각 형태, `parseCodeWorkResult().structured` 핵심 섹션 라벨 판정, review 체크리스트 5종·테스트 스냅샷·`review_passed`/`review_failed`·`NEEDS_FIX` 전이·재수정 루프(`IN_PROGRESS`·개발 단계 READY)·[검수 결과] 파서·`reviewGuard`, 모킹된 AI 검수(프롬프트 맥락·5항목 적용·실패 전이·가드/키 없음/401 실제 오류·호출 0건), 비용 모듈(요금제 5구분·예상 토큰·단가 근사·누적·예산 검사)·실행 전 미리보기·예산 초과 확인 모달(COST_INCREASE)·설정 예산 저장, orchestrationState 9단계·다음 권장 액션·작업 상세 `#orch-card`/`#review-card`/`#cost-card`·원클릭 API 실행·워크플로 `#wf-orch-card`/`#wf-review-card`·Diff 문맥 AI 검수, 1440·390 넘침 0px(총 291항목 → 319항목 → 검수 보강 4항목 323항목).
 - **v1.11.0 검수 보강(까비)**: Phase 9 검수 카드 XSS — 테스트 스냅샷 명령·결과와 템플릿 외 AI 검수 응답의 `<img onerror>`·`<script>`가 이스케이프되어 실행되지 않고 원문으로만 보이며 판정을 바꾸지 않음(`REVIEW_AI_UNSTRUCTURED`), AI 검수 진행 중 버튼 잠김·강제 재클릭 무시(실제 호출 1건, `ui.reviewRun` 가드), 파일 락 경합 — 다른 작업이 scopeFiles를 락 중이면 `충돌 1` 표시·시작 전 lock 단계 미완료·내 작업이 쥐면 `1/1` 완료.
 - v1.10.0(Phase 6 + PR #8 메모 4건): `[코드 작업 결과]` 파서(전체 코드/패치)·scopeFiles 판정·`codeEditGuard`(canWrite/canReview/canCommit/담당 프로젝트/canMerge false)·`memberStatus` 오류 우선·`kkabi` 별칭 감지,

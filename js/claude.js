@@ -17,7 +17,7 @@
  * (방화벽·프록시 환경에서 브라우저 직접 호출이 막힐 때). 없으면 기존 직접 호출.
  */
 
-import { relayConfigured, relayFetch } from './relay.js?v=1.11.0';
+import { relayConfigured, relayFetch } from './relay.js?v=1.11.1';
 
 export const ANTHROPIC_ENDPOINT = 'https://api.anthropic.com/v1/messages';
 export const ANTHROPIC_VERSION = '2023-06-01';

@@ -34,8 +34,8 @@ import {
   projectById,
   memberAssignedToProject,
   normalizeMemberPermissions,
-} from './data.js?v=1.11.0';
-import * as LOCKS from './locks.js?v=1.11.0';
+} from './data.js?v=1.11.1';
+import * as LOCKS from './locks.js?v=1.11.1';
 
 export {
   STEP_STATUS,

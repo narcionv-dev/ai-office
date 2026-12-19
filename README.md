@@ -11,6 +11,7 @@
 - GitHub는 실제 `https://api.github.com`만 사용. 가짜 엔드포인트 없음
 - API 멤버는 **실제 LLM API를 브라우저에서 직접 호출**합니다(Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI · Z.ai · Cohere). 실패하면 그 프로바이더의 실제 오류를 보여주고, 가짜 응답은 만들지 않습니다. 브라우저 CORS로 막히는 무료 API(NVIDIA NIM · HASA · Cloudflare Workers AI · SambaNova)는 직접 호출 대신 이유·키 링크를 안내하고, **직접 배포한 Cloudflare Workers 릴레이**를 설정하면 그 Worker를 거쳐 실행됩니다.
 - 팀끼리 API 키를 나눌 때는 **PIN으로 암호화한 1줄 키 번들**(`AIOFFICE-KEY:1:…`, WebCrypto AES-GCM + PBKDF2)을 쓰고, 불러온 키도 `sessionStorage`에만 둡니다.
+- **v1.11.1** — **PR #10 비차단 메모 3건** 보완: ① **AI 검수 요청**과 **워크플로 AI 코드 수정 요청**(및 오케스트레이터의 원클릭 `orch-review`)도 실행 전 예상 비용이 세션 누적 + `settings.budgetWarnUsd` 상한 이상이면 `requestApiRun()`과 같은 **확인 모달**(`approvalConfirm()`, 승인 종류 `COST_INCREASE`)을 먼저 엽니다 — 취소하면 승인 거절(`REJECTED`)로 기록하고 **LLM API 호출은 0건**, [확인] 후에만 실제 호출합니다. ② 워크플로 `#wf-orch-card`의 원클릭 검수(`orch-run` → `orch-review`)가 `{ wf: null }` 대신 **현재 워크플로 파일·Diff 문맥(`wf`)** 을 넘겨 AI 검수 프롬프트에 현재 파일 Diff가 포함됩니다. ③ `README.md`의 `migrate()` 예산 기본값 설명을 실제 `budgetWarnUsd()` 접근자 동작(미설정 시 기본 1 USD, 0이면 경고 끔)에 맞게 정정.
 - **v1.11.0** — **Phase 9 검수·테스트 실행기**(`js/review.js`): 코드 수정안·PR에 대한 **검수 체크리스트**(기능·보안·테스트·회귀·scopeFiles 준수)와 **`review_passed` / `review_failed` 판정**, **테스트 실행 명령·결과 스냅샷**을 `task.review`에 기록하고, `review_failed`는 `NEEDS_FIX` → **재수정 루프(`IN_PROGRESS`, 개발 단계 READY 재오픈)** 로 잇습니다. `canReview`·담당 프로젝트 가드를 통과한 API 멤버에게 **AI 자동 검수**(`[검수 결과]` 템플릿)를 요청할 수 있고, 키 없음·실패는 실제 오류만 표시하며 가짜 판정을 만들지 않습니다.
   **Phase 10 예상 비용·요금제 관리**(`js/cost.js`): 모델별 예상 토큰·단가 기반 **실행 전 예상 비용 미리보기**와 **Task/세션 누적 예상 비용** 추적(무료 티어·구독/수동·API 키(유료)·로컬 브리지·단가 미등록 구분, **로컬 추정치** 명시), **예산 상한(경고 임계값)** 설정과 초과 시 확인 모달(승인 종류 `COST_INCREASE`).
   **Phase 11 통합 오케스트레이션 파이프라인**(`js/orchestrator.js`): 기획 → 분배 → 파일 락 → 코드 수정 요청 → Diff → 검수 → 승인 대기 → 커밋·PR → 완료의 **9단계 진행 상태바·다음 권장 액션·원클릭 실행**(API 멤버만 자동 호출, 커밋·PR·Merge는 언제나 `approvalConfirm()` 확인 모달)을 작업 상세와 GitHub 워크플로에 통합했습니다.
@@ -237,7 +238,7 @@ work/ai-office/
 }
 ```
 
-**상태 확장 (v1.11.0, 기존 `ai_office_state_v1` 호환)** — `settings.budgetWarnUsd`(기본 1 USD, 0이면 경고 끔), `state.cost.records[]`(API 실행·AI 검수·코드 수정 요청의 실제 usage 토큰 기반 누적 **예상** 비용, 키 없음). 기존 저장 상태에는 `migrate()`가 빈 `review`·`cost.records`와 기본 예산 값을 채우며 기존 작업·메모는 보존합니다.
+**상태 확장 (v1.11.0, 기존 `ai_office_state_v1` 호환; v1.11.1 예산 기본값 문구 정정)** — `settings.budgetWarnUsd`는 예산 경고 상한(USD)이며, `COST.budgetWarnUsd(state)` 접근자가 **미설정·숫자가 아니거나 음수면 기본 1 USD**를 반환하고 **0이면 경고를 끕니다**. `migrate()`는 기존 저장 상태의 `settings`에 이 키가 없으면 `defaultState()`의 기본값 1 USD를 채우고, 이미 정한 값(예: `0` = 끔)은 그대로 보존합니다. `state.cost.records[]`는 API 실행·AI 검수·코드 수정 요청의 실제 usage 토큰 기반 누적 **예상** 비용(키 없음)이고, `migrate()`는 빈 `review`·`cost.records`도 채우며 기존 작업·메모는 보존합니다.
 
 ## 5. 워크플로
 
@@ -428,7 +429,7 @@ CORS로 막혀 있던 무료 API도 이때는 AI 팀에 멤버로 추가해 실�
 - **실행 전 예상 비용 미리보기** — API 단계 카드의 `[data-cost-preview]`, 검수 카드의 `예상 비용` 줄이 프롬프트 글자수÷4로 입력 토큰을, 입력의 약 40%(최소 256, 최대 `max_tokens`)로 출력 토큰을 어림해 예상 비용을 보여 줍니다. **모든 숫자는 로컬 추정치**이며 실제 청구·한도는 각 프로바이더 콘솔이 기준입니다.
 - **요금제 구분** — `무료 티어`(Gemini Flash·Groq·OpenRouter `:free`·Z.ai Flash·Cohere Trial) · `구독/수동`(MANUAL AI) · `API 키(유료)`(단가표에 있는 모델: Claude Sonnet 4, GPT-4o mini/4o/4.1 mini, Grok 3 mini/3, Gemini 2.5 Pro 근사 단가) · `로컬 브리지`(비용 $0) · `단가 미등록`(확인 필요).
 - **Task/세션 누적 예상 비용** — API 실행(실제 `usage` 토큰)·AI 검수·코드 수정 요청이 성공할 때마다 `state.cost.records[]`에 기록하고, 작업 상세 `#cost-card`가 **이 작업 누적 · 세션(이 탭을 연 뒤) 누적 · 전체 기록**과 종류별 내역을 보여 줍니다. `#/settings`의 **예상 비용 · 예산 상한** 카드에도 세션/전체 누적이 보입니다.
-- **예산 상한(경고 임계값)** — `settings.budgetWarnUsd`(기본 1 USD, `#/settings` `#budget-warn-usd`에서 변경, 0이면 경고 끔). 세션 누적 + 이번 실행 예상 비용이 임계값 이상이면 API 실행 전에 **확인 모달**(승인 종류 `COST_INCREASE`, `approvalConfirm()` — 취소하면 거절 기록, 확인 후에만 호출)이 열립니다. 무료 티어·로컬 브리지는 $0이라 바로 실행됩니다.
+- **예산 상한(경고 임계값)** — `settings.budgetWarnUsd`(미설정 시 `budgetWarnUsd()` 접근자가 기본 1 USD 반환, `#/settings` `#budget-warn-usd`에서 변경, `0`이면 경고 끔). 세션 누적 + 이번 실행 예상 비용이 임계값 이상이면 **API 실행**·**AI 검수 요청**·**워크플로 AI 코드 수정 요청**(오케스트레이터의 원클릭 검수 `orch-review` 포함) 전에 **확인 모달**(승인 종류 `COST_INCREASE`, `approvalConfirm()` — 취소하면 거절 기록·LLM 호출 0건, 확인 후에만 호출)이 열립니다(v1.11.1). 무료 티어·로컬 브리지는 $0이라 바로 실행됩니다.
 
 ### 통합 오케스트레이션 파이프라인 (v1.11.0 · Phase 11 · `js/orchestrator.js`)
 
@@ -488,7 +489,7 @@ AI OFFICE가 대신 만들어 주지 않습니다.
 ### 워크플로 통합 오케스트레이션·검수 카드 (v1.11.0)
 
 - 연결된 Task가 있으면 워크플로 상단 `#wf-orch-card`에 그 작업의 **9단계 진행 상태바와 다음 권장 액션(원클릭)** 이 보입니다. 연결 Task가 없으면 안내만 표시합니다.
-- 수정안 아래 `#wf-review-card`는 같은 `task.review`의 **검수 체크리스트·판정·테스트 스냅샷·AI 검수**를 워크플로에서 바로 기록하게 합니다. AI 검수 프롬프트에는 **현재 파일의 원문·수정안 Diff**가 함께 들어갑니다.
+- 수정안 아래 `#wf-review-card`는 같은 `task.review`의 **검수 체크리스트·판정·테스트 스냅샷·AI 검수**를 워크플로에서 바로 기록하게 합니다. AI 검수 프롬프트에는 **현재 파일의 원문·수정안 Diff**가 함께 들어갑니다. `#wf-orch-card`의 원클릭 검수(`orch-run` → `orch-review`)도 현재 워크플로 파일·Diff 문맥(`wf`)을 그대로 넘깁니다(v1.11.1).
 - 커밋·PR 버튼과 확인 모달의 경계는 v1.10.0과 같습니다 — 자동 커밋·자동 merge 없음.
 
 ## 7. 보안 원칙
@@ -528,7 +529,8 @@ AI OFFICE가 대신 만들어 주지 않습니다.
 python3 tests/verify.py      # 로컬 서버 기동 → 1440×900 / 390×844 헤드리스 검증 → 서버 종료
 ```
 
-검증 항목(323개, GitHub 실데이터 경로 포함 — 비인증 한도 시 AI/ 문서 검사 SKIP): JS 모듈 로드(16개), 콘솔/페이지 오류 0건, 두 뷰포트(1440×900·390×844, 신규 UI는 360×640 추가) 가로 넘침 0px,
+검증 항목(336개, GitHub 실데이터 경로 포함 — 비인증 한도 시 AI/ 문서 검사 SKIP): JS 모듈 로드(16개), 콘솔/페이지 오류 0건, 두 뷰포트(1440×900·390×844, 신규 UI는 360×640 추가) 가로 넘침 0px,
+**v1.11.1(PR #10 비차단 메모 3건): AI 검수 예산 상한 초과 확인 모달(`COST_INCREASE` PENDING → 취소 REJECTED·호출 0건 → 확인 APPROVED 후에만 호출·비용 기록 source review) · 워크플로 AI 코드 수정 요청 예산 모달(취소 REJECTED·호출 0건 → 확인 후에만 호출·CODE_EDIT_DONE·source codeedit) · 워크플로 `#wf-orch-card` 원클릭 `orch-run` → `orch-review`가 현재 파일 js/app.js Diff(+line4=44) 문맥을 포함해 review_passed 적용 · README 예산 기본값 문구 정정 · 1440·390 넘침 0px · 검수 보강(까비) 4개: 워크플로 원클릭 검수 예산 모달 확인 후에도 wf Diff 문맥 유지 · 예산 상한 0(끔)이면 모달 없이 바로 호출 · 승인 시점에 대상 파일이 바뀌면 호출 0건 · 캐시 버전 `1.11.1` 일괄(336/336 ALL PASS)**,
 **v1.11.0(Phase 9·10·11 + PR #9 메모 2건): PR #9 메모 ① hasSpeakerHead(`[까바]`↔`까바 (@kkaba1)`, `[단계 · 까바]`, `[까바 · 모델]`) · 메모 ② parseCodeWorkResult().structured(일반 번호 목록 false, `[코드 작업 결과]`/핵심 섹션 라벨 true), Phase 9 review 체크리스트 5종·테스트 스냅샷·`review_passed`/`review_failed`·`NEEDS_FIX` 전이·재수정 루프(`IN_PROGRESS`·개발 단계 READY)·[검수 결과] 파서·reviewGuard(canReview·담당 프로젝트·canMerge false) · 모킹된 AI 검수(프롬프트 체크리스트·Task·scopeFiles·스냅샷·템플릿, 5항목 PASS 적용, review_failed 전이, 가드·키 없음·401 실제 오류·호출 0건) · Phase 10 비용(유료/무료/구독/로컬/미등록 구분·예상 토큰·단가 근사·누적 집계·예산 상한 검사) · 실행 전 예상 비용 미리보기 · 예산 초과 확인 모달(`COST_INCREASE` PENDING→취소 REJECTED→확인 APPROVED 후에만 호출) · 설정 예산 저장 · Phase 11 orchestrationState 9단계·다음 권장 액션(시작/API/검수/재수정/워크플로/커밋/수동 merge) · 작업 상세 `#orch-card`·`#review-card`·`#cost-card`·원클릭 API 실행(누적 비용 기록) · 워크플로 `#wf-orch-card`·`#wf-review-card`·Diff 문맥 AI 검수 · 1440·390 넘침 0px · 검수 보강(까비): Phase 9 XSS 이스케이프(테스트 스냅샷·템플릿 외 응답)·AI 검수 진행 중 중복 요청 차단(호출 1건)·파일 락 경합(충돌 1 표시·내 락 1/1)**,
 **v1.10.0(Phase 6 + PR #8 메모 4건): [코드 작업 결과] 템플릿·파서(전체 코드/패치), scopeFiles 판정(포함·밖), codeEditGuard(canWrite/canReview/canCommit/담당 프로젝트/canMerge false), memberStatus 오류 우선, kkabi 별칭 감지,
 워크플로 AI 수정 요청 카드·맥락 칩·`scopeFiles 외 파일` 경고 배지, 화면 권한 가드와 커밋 가드, 모킹된 수정 요청 1건(원문·AI/MASTER.md 캐시·Task 요구사항·LOCKED FILES·추가 지시·템플릿·Idempotency-Key), 결과 5항목 구조화와 편집기·Diff 자동 채움(+1/-1), 패치 미자동 적용,

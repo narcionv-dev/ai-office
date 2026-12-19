@@ -287,7 +287,7 @@ def run(headed=False):
             page.goto(f"{base}/#/dashboard", wait_until="load")
             page.wait_for_selector(".hero h1", timeout=15000)
             version = page.evaluate("() => window.AIOffice && window.AIOffice.version")
-            check("app boots and modules load", version == "1.11.0", f"window.AIOffice.version={version}")
+            check("app boots and modules load", version == "1.11.1", f"window.AIOffice.version={version}")
             asset_v = page.evaluate(
                 "() => { const s = document.querySelector('script[type=module]'); return s ? (s.getAttribute('src') || '').split('v=')[1] || '1' : '1'; }"
             )
@@ -4459,7 +4459,7 @@ def run(headed=False):
             # 렌더 시 파생 규칙(저장 필드 없음) — 합성 상태로 6종을 모두 확인한다
             v19_derive = v19page.evaluate(
                 """async () => {
-                    const D = await import('./js/data.js?v=1.11.0');
+                    const D = await import('./js/data.js?v=1.11.1');
                     const base = {id: 'm1', name: '테스터', enabled: true, connectionType: 'MANUAL'};
                     const task = (step, phase) => ({id: 'T1', title: 't', status: 'RUNNING', phase: phase || 'IN_PROGRESS', steps: [step]});
                     const api = {id: 'a1', name: 'API', enabled: true, connectionType: 'API', provider: 'OpenAI'};
@@ -5113,7 +5113,7 @@ def run(headed=False):
                 """async () => {
                     const W = window.AIOffice.workflow;
                     const P = window.AIOffice.plan;
-                    const D = await import('./js/data.js?v=1.11.0');
+                    const D = await import('./js/data.js?v=1.11.1');
                     const NL = String.fromCharCode(10);
                     const sample = [
                       '[코드 작업 결과]', '[담당 AI] 테스트AI', '[Task] TASK-20261210-001', '[수정 파일] js/app.js',
@@ -6793,6 +6793,429 @@ def run(headed=False):
             v111mpage.screenshot(path=str(v111dir / "ai-office-v1110-workflow-review-390.png"))
             v111mctx.close()
 
+            # ── 9l. v1.11.1 (PR #10 비차단 메모 3건 — AI 검수·코드 수정 요청 예산 상한 모달 · orch-review Diff 문맥) ──
+            v1111ctx = browser.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR")
+            v1111ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=base)
+            v1111page = v1111ctx.new_page()
+            v1111page.on("pageerror", lambda e: page_errors.append("[v1111] " + str(e)))
+            v1111page.on("console", lambda m: on_console(m, "[v1111] "))
+            v1111page.route("https://api.github.com/**", gh_mock)
+            v1111page.route("https://api.openai.com/**", v111_openai)
+            v1111page.goto(f"{base}/#/dashboard", wait_until="load")
+            v1111page.wait_for_selector(".hero h1", timeout=15000)
+            v1111page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    const mk = (id, name) => ({
+                      id, name, provider: 'OpenAI', roles: ['QA', 'BUILDER'], connectionType: 'API', apiStatus: 'UNKNOWN',
+                      enabled: true, endpoint: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini',
+                      instructions: 'v1111 테스트 지시문', accent: '#10a37f', initials: name.slice(0, 2), webUrl: '',
+                      assignedProjectIds: [], permissions: {canRead: true, canWrite: true, canReview: true, canCommit: true, canMerge: false},
+                    });
+                    if (!s.team.some((m) => m.id === 'gpt-api')) s.team.push(mk('gpt-api', 'GPT API'));
+                    if (!s.team.some((m) => m.id === 'gpt-review')) s.team.push(mk('gpt-review', 'GPT 검수'));
+                    s.settings.budgetWarnUsd = 0.000001;
+                    s.cost = {records: []};
+                    const t = s.tasks.find((x) => x.id === 'TASK-20261210-001');
+                    t.review = undefined;
+                    t.approvals = [];
+                    t.steps.forEach((st) => { st.status = 'WAITING'; st.result = ''; });
+                    localStorage.setItem('ai_office_state_v1', JSON.stringify(s));
+                    sessionStorage.setItem('ai_office_key_gpt-api', 'sk-test-key-111111111111');
+                    sessionStorage.setItem('ai_office_key_gpt-review', 'sk-test-key-222222222222');
+                    sessionStorage.setItem('ai_office_gh_pat', 'ghp_verifytoken1234567890');
+                }"""
+            )
+
+            # ① AI 검수 요청 예산 상한 초과 → COST_INCREASE 확인 모달 → 취소 시 REJECTED·호출 0건 → 확인 후에만 호출
+            v1111page.goto(f"{base}/index.html#/tasks/TASK-20261210-001", wait_until="load")
+            v1111page.wait_for_selector(".pipeline .step", timeout=15000)
+            v1111page.locator('[data-action="select-step"][data-step="5"]').first.click()
+            v1111page.wait_for_timeout(400)
+            v1111page.select_option('#review-card [data-change="review-ai-member"]', "gpt-review")
+            v1111page.wait_for_timeout(350)
+            v111_box["resp"] = V111_REVIEW_PASS
+            v111_box["status"] = 200
+            v111_box["hold"] = False
+            v1111_calls_rb = len(v111_box["calls"])
+            v1111page.click('#review-card [data-action="review-ai-run"]')
+            v1111page.wait_for_selector('.modal [data-action="do-review-budget-run"]', timeout=8000)
+            v1111_review_modal = v1111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const a = (t.approvals || [])[(t.approvals || []).length - 1] || {};
+                    return {text: document.querySelector('.modal').innerText, kind: a.kind || '', status: a.status || '', summary: a.summary || '',
+                      aiStatus: (t.review && t.review.ai && t.review.ai.status) || '', acts: window.AIOffice.getState().activity.slice(0, 6).map((x) => x.type)};
+                }"""
+            )
+            check(
+                "v1.11.1 · PR #10 메모 ① AI 검수 예산 상한 초과 확인 모달 — COST_INCREASE 승인 PENDING·예상/누적/상한·로컬 추정치 안내, 확인 전 LLM 호출 0건",
+                len(v111_box["calls"]) == v1111_calls_rb and v1111_review_modal["kind"] == "COST_INCREASE"
+                and v1111_review_modal["status"] == "PENDING"
+                and "예산 상한 초과" in v1111_review_modal["text"] and "경고 상한" in v1111_review_modal["text"]
+                and "로컬 추정치" in v1111_review_modal["text"] and "비용 증가" in v1111_review_modal["text"]
+                and "$" in v1111_review_modal["text"] and v1111_review_modal["aiStatus"] != "running",
+                json.dumps({"kind": v1111_review_modal["kind"], "status": v1111_review_modal["status"], "summary": v1111_review_modal["summary"][:120]}, ensure_ascii=False)[:320],
+            )
+            v1111page.click('.modal-foot [data-action="close-modal"]')
+            v1111page.wait_for_timeout(400)
+            v1111_review_cancel = v1111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const a = (t.approvals || [])[(t.approvals || []).length - 1] || {};
+                    return {status: a.status || '', aiStatus: (t.review && t.review.ai && t.review.ai.status) || '',
+                      verdict: (t.review && t.review.verdict) || '', acts: window.AIOffice.getState().activity.slice(0, 8).map((x) => x.type)};
+                }"""
+            )
+            check(
+                "v1.11.1 · PR #10 메모 ① AI 검수 예산 모달 취소 → 승인 거절(REJECTED)·LLM 호출 0건 유지·REVIEW_REQUESTED 없음·판정 변경 없음",
+                v1111_review_cancel["status"] == "REJECTED" and len(v111_box["calls"]) == v1111_calls_rb
+                and v1111_review_cancel["aiStatus"] != "done" and v1111_review_cancel["aiStatus"] != "running"
+                and v1111_review_cancel["verdict"] == "" and "REVIEW_REQUESTED" not in v1111_review_cancel["acts"],
+                json.dumps(v1111_review_cancel, ensure_ascii=False)[:320],
+            )
+            v1111page.click('#review-card [data-action="review-ai-run"]')
+            v1111page.wait_for_selector('.modal [data-action="do-review-budget-run"]', timeout=8000)
+            v1111page.click('.modal-foot [data-action="do-review-budget-run"]')
+            v1111page.wait_for_function(
+                "() => { const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001'); return t.review && t.review.ai && t.review.ai.status === 'done'; }",
+                timeout=15000,
+            )
+            v1111page.wait_for_timeout(400)
+            v1111_review_ok = v1111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const a = (t.approvals || [])[(t.approvals || []).length - 1] || {};
+                    const recs = window.AIOffice.getState().cost.records;
+                    return {approval: a.status || '', kind: a.kind || '', verdict: t.review.verdict || '', ai: t.review.ai && t.review.ai.status,
+                      source: (recs[recs.length - 1] || {}).source || '', count: recs.length};
+                }"""
+            )
+            check(
+                "v1.11.1 · PR #10 메모 ① AI 검수 예산 모달 확인 후에만 호출(호출 +1)·승인 APPROVED·review_passed 적용·비용 기록(source review)",
+                len(v111_box["calls"]) == v1111_calls_rb + 1 and v1111_review_ok["approval"] == "APPROVED"
+                and v1111_review_ok["kind"] == "COST_INCREASE" and v1111_review_ok["verdict"] == "review_passed"
+                and v1111_review_ok["ai"] == "done" and v1111_review_ok["source"] == "review" and v1111_review_ok["count"] == 1,
+                json.dumps(v1111_review_ok, ensure_ascii=False)[:320],
+            )
+
+            # ② 워크플로 원클릭 검수(orch-run → orch-review)가 현재 파일·Diff 문맥을 AI 검수 프롬프트에 넘긴다
+            v1111page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    const t = s.tasks.find((x) => x.id === 'TASK-20261210-001');
+                    t.status = 'RUNNING'; t.phase = 'IN_PROGRESS';
+                    t.review = {verdict: '', note: '', checklist: [], tests: [], history: [], ai: null};
+                    t.approvals = [];
+                    t.github = {stage: 'task', history: []};
+                    t.steps.forEach((st) => { st.status = 'COMPLETED'; st.result = '결과 ' + st.name; });
+                    s.settings.budgetWarnUsd = 1;
+                    s.cost = {records: []};
+                    localStorage.setItem('ai_office_state_v1', JSON.stringify(s));
+                }"""
+            )
+            v1111page.goto(f"{base}/index.html#/tasks/TASK-20261210-001", wait_until="load")
+            v1111page.wait_for_selector(".pipeline .step", timeout=15000)
+            v1111page.locator('[data-action="select-step"][data-step="2"]').first.click()
+            v1111page.wait_for_timeout(400)
+            v1111page.click('[data-action="send-to-workflow"]')
+            v1111page.wait_for_function("() => location.hash.startsWith('#/github')", timeout=10000)
+            v1111page.wait_for_selector('[data-action="wf-dir"][data-path="js"]', timeout=15000)
+            v1111page.click('[data-action="wf-dir"][data-path="js"]')
+            v1111page.wait_for_selector('[data-action="wf-open"][data-path="js/app.js"]', timeout=15000)
+            v1111page.click('[data-action="wf-open"][data-path="js/app.js"]')
+            v1111page.wait_for_function(
+                "() => { const t = document.querySelector('textarea[data-input=\"wf-draft\"]'); return t && t.value.length > 0; }",
+                timeout=15000,
+            )
+            v1111page.wait_for_timeout(400)
+            v1111page.fill('textarea[data-input="wf-draft"]', V111_NEW_APP)
+            v1111page.wait_for_timeout(400)
+            v1111_wf_orch = v1111page.evaluate(
+                """() => ({
+                    next: (document.querySelector('#wf-orch-card [data-orch-next]') || {}).dataset ? document.querySelector('#wf-orch-card [data-orch-next]').dataset.orchNext : '',
+                    btn: (document.querySelector('#wf-orch-card [data-action="orch-run"]') || {}).innerText || '',
+                    scope: (document.querySelector('#wf-orch-card [data-action="orch-run"]') || {}).dataset ? document.querySelector('#wf-orch-card [data-action="orch-run"]').dataset.scope : '',
+                })"""
+            )
+            check(
+                "v1.11.1 · PR #10 메모 ② 워크플로 #wf-orch-card 다음 권장 액션 'orch-review'(검수) 원클릭 버튼 · 범위 wf",
+                v1111_wf_orch["next"] == "review" and "검수" in v1111_wf_orch["btn"] and v1111_wf_orch["scope"] == "wf",
+                json.dumps(v1111_wf_orch, ensure_ascii=False)[:280],
+            )
+            v111_box["resp"] = V111_REVIEW_PASS
+            v111_box["status"] = 200
+            v1111_calls_orch = len(v111_box["calls"])
+            v1111page.click('#wf-orch-card [data-action="orch-run"]')
+            v1111page.wait_for_function(
+                "() => { const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001'); return t.review && t.review.ai && t.review.ai.status === 'done'; }",
+                timeout=15000,
+            )
+            v1111page.wait_for_timeout(400)
+            v1111_orch_call = v111_box["calls"][-1] if v111_box["calls"] else {}
+            v1111_orch_user = " ".join(str(m.get("content", "")) for m in v1111_orch_call.get("body", {}).get("messages", []) if m.get("role") == "user")
+            v1111_orch_res = v1111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    return {verdict: t.review.verdict || '', ai: t.review.ai && t.review.ai.status, acts: window.AIOffice.getState().activity.slice(0, 8).map((x) => x.type)};
+                }"""
+            )
+            check(
+                "v1.11.1 · PR #10 메모 ② orch-run → orch-review가 wf 문맥을 넘겨 AI 검수 프롬프트에 현재 파일 js/app.js Diff(+line4=44) 포함·review_passed 적용",
+                len(v111_box["calls"]) == v1111_calls_orch + 1
+                and "CHANGE UNDER REVIEW" in v1111_orch_user and "js/app.js" in v1111_orch_user
+                and "Diff:" in v1111_orch_user and "+export const line4 = 44;" in v1111_orch_user
+                and v1111_orch_res["verdict"] == "review_passed" and v1111_orch_res["ai"] == "done"
+                and "REVIEW_AI_DONE" in v1111_orch_res["acts"],
+                json.dumps({"len": len(v1111_orch_user), "diff": "Diff:" in v1111_orch_user, "line4": "+export const line4 = 44;" in v1111_orch_user, "verdict": v1111_orch_res["verdict"]}, ensure_ascii=False)[:320],
+            )
+
+            # ③ 워크플로 AI 코드 수정 요청도 예산 상한 초과 시 COST_INCREASE 확인 모달 → 취소 시 REJECTED·호출 0건 → 확인 후에만 호출
+            v1111page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    s.settings.budgetWarnUsd = 0.000001;
+                    localStorage.setItem('ai_office_state_v1', JSON.stringify(s));
+                }"""
+            )
+            v1111page.select_option('#wf-ai-card [data-change="wf-ai-member"]', "gpt-api")
+            v1111page.wait_for_timeout(350)
+            v1111page.fill('#wf-ai-card [data-input="wf-ai-instruction"]', '예산 모달 검증용 수정 지시')
+            v1111page.wait_for_timeout(200)
+            v111_box["resp"] = V111_REVIEW_PASS
+            v111_box["status"] = 200
+            v1111_calls_ce = len(v111_box["calls"])
+            v1111page.click('#wf-ai-card [data-action="wf-ai-request"]')
+            v1111page.wait_for_selector('.modal [data-action="do-codeedit-budget-run"]', timeout=8000)
+            v1111_ce_modal = v1111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const a = (t.approvals || [])[(t.approvals || []).length - 1] || {};
+                    const wf = window.AIOffice.workflowState();
+                    return {text: document.querySelector('.modal').innerText, kind: a.kind || '', status: a.status || '', summary: a.summary || '',
+                      aiStatus: (wf && wf.ai && wf.ai.status) || '', acts: window.AIOffice.getState().activity.slice(0, 6).map((x) => x.type)};
+                }"""
+            )
+            check(
+                "v1.11.1 · PR #10 메모 ① 워크플로 AI 코드 수정 요청 예산 상한 초과 확인 모달 — COST_INCREASE 승인 PENDING·예상/누적/상한·로컬 추정치 안내, 확인 전 호출 0건",
+                len(v111_box["calls"]) == v1111_calls_ce and v1111_ce_modal["kind"] == "COST_INCREASE"
+                and v1111_ce_modal["status"] == "PENDING"
+                and "예산 상한 초과" in v1111_ce_modal["text"] and "경고 상한" in v1111_ce_modal["text"]
+                and "로컬 추정치" in v1111_ce_modal["text"] and "비용 증가" in v1111_ce_modal["text"]
+                and "$" in v1111_ce_modal["text"] and v1111_ce_modal["aiStatus"] != "running",
+                json.dumps({"kind": v1111_ce_modal["kind"], "status": v1111_ce_modal["status"], "summary": v1111_ce_modal["summary"][:120]}, ensure_ascii=False)[:320],
+            )
+            v1111page.click('.modal-foot [data-action="close-modal"]')
+            v1111page.wait_for_timeout(400)
+            v1111_ce_cancel = v1111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const a = (t.approvals || [])[(t.approvals || []).length - 1] || {};
+                    const wf = window.AIOffice.workflowState();
+                    return {status: a.status || '', aiStatus: (wf && wf.ai && wf.ai.status) || '', acts: window.AIOffice.getState().activity.slice(0, 8).map((x) => x.type)};
+                }"""
+            )
+            check(
+                "v1.11.1 · PR #10 메모 ① 코드 수정 요청 예산 모달 취소 → 승인 거절(REJECTED)·LLM 호출 0건 유지·CODE_EDIT_REQUESTED 없음",
+                v1111_ce_cancel["status"] == "REJECTED" and len(v111_box["calls"]) == v1111_calls_ce
+                and v1111_ce_cancel["aiStatus"] != "done" and v1111_ce_cancel["aiStatus"] != "running"
+                and "CODE_EDIT_REQUESTED" not in v1111_ce_cancel["acts"],
+                json.dumps(v1111_ce_cancel, ensure_ascii=False)[:320],
+            )
+            v1111page.click('#wf-ai-card [data-action="wf-ai-request"]')
+            v1111page.wait_for_selector('.modal [data-action="do-codeedit-budget-run"]', timeout=8000)
+            v1111page.click('.modal-foot [data-action="do-codeedit-budget-run"]')
+            v1111page.wait_for_function(
+                "() => { const wf = window.AIOffice.workflowState(); return wf && wf.ai && wf.ai.status === 'done'; }",
+                timeout=15000,
+            )
+            v1111page.wait_for_timeout(400)
+            v1111_ce_ok = v1111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const a = (t.approvals || [])[(t.approvals || []).length - 1] || {};
+                    const recs = window.AIOffice.getState().cost.records;
+                    const wf = window.AIOffice.workflowState();
+                    return {approval: a.status || '', kind: a.kind || '', ai: wf && wf.ai && wf.ai.status,
+                      source: (recs[recs.length - 1] || {}).source || '', count: recs.length,
+                      acts: window.AIOffice.getState().activity.slice(0, 8).map((x) => x.type)};
+                }"""
+            )
+            check(
+                "v1.11.1 · PR #10 메모 ① 코드 수정 요청 예산 모달 확인 후에만 호출(호출 +1)·승인 APPROVED·CODE_EDIT_DONE·비용 기록(source codeedit)",
+                len(v111_box["calls"]) == v1111_calls_ce + 1 and v1111_ce_ok["approval"] == "APPROVED"
+                and v1111_ce_ok["kind"] == "COST_INCREASE" and v1111_ce_ok["ai"] == "done"
+                and v1111_ce_ok["source"] == "codeedit" and "CODE_EDIT_DONE" in v1111_ce_ok["acts"],
+                json.dumps(v1111_ce_ok, ensure_ascii=False)[:320],
+            )
+            # ④-b 경계 — 워크플로 원클릭 검수(orch-review)가 예산 상한을 넘을 때: COST_INCREASE 모달 확인 후에도 현재 파일·Diff 문맥 유지
+            v1111page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    const t = s.tasks.find((x) => x.id === 'TASK-20261210-001');
+                    t.review = {verdict: '', note: '', checklist: [], tests: [], history: [], ai: null};
+                    t.approvals = [];
+                    t.phase = 'IN_PROGRESS';
+                    s.settings.budgetWarnUsd = 0.000001;
+                    window.dispatchEvent(new Event('hashchange'));
+                }"""
+            )
+            v1111page.wait_for_timeout(500)
+            # ③의 코드 수정 응답(검수 템플릿)으로 수정안이 대체되었으므로, 현재 파일 js/app.js 수정안(line4 = 44)을 다시 넣는다
+            v1111page.fill('textarea[data-input="wf-draft"]', V111_NEW_APP)
+            v1111page.wait_for_timeout(400)
+            v1111_orch_next_b = v1111page.evaluate(
+                """() => {
+                    const n = document.querySelector('#wf-orch-card [data-orch-next]');
+                    const b = document.querySelector('#wf-orch-card [data-action=\"orch-run\"]');
+                    return {next: n ? n.dataset.orchNext : '', scope: b && b.dataset ? b.dataset.scope : ''};
+                }"""
+            )
+            v111_box["resp"] = V111_REVIEW_PASS
+            v111_box["status"] = 200
+            v1111_calls_orchb = len(v111_box["calls"])
+            v1111page.click('#wf-orch-card [data-action="orch-run"]')
+            v1111page.wait_for_selector('.modal [data-action="do-review-budget-run"]', timeout=8000)
+            v1111_orchb_modal = v1111page.evaluate(
+                """() => {
+                    const b = document.querySelector('.modal [data-action=\"do-review-budget-run\"]');
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const a = (t.approvals || [])[(t.approvals || []).length - 1] || {};
+                    return {text: document.querySelector('.modal').innerText, kind: a.kind || '', status: a.status || '',
+                      scope: b && b.dataset ? b.dataset.scope : '', task: b && b.dataset ? b.dataset.task : '',
+                      aiStatus: (t.review && t.review.ai && t.review.ai.status) || ''};
+                }"""
+            )
+            check(
+                "v1.11.1 · 경계 · 워크플로 원클릭 검수(orch-review)도 예산 상한 초과 시 COST_INCREASE 확인 모달 — scope=wf·대상 Task 일치·확인 전 LLM 호출 0건",
+                v1111_orch_next_b["next"] == "review" and v1111_orch_next_b["scope"] == "wf"
+                and v1111_orchb_modal["kind"] == "COST_INCREASE" and v1111_orchb_modal["status"] == "PENDING"
+                and v1111_orchb_modal["scope"] == "wf" and v1111_orchb_modal["task"] == "TASK-20261210-001"
+                and "경고 상한" in v1111_orchb_modal["text"] and "로컬 추정치" in v1111_orchb_modal["text"]
+                and len(v111_box["calls"]) == v1111_calls_orchb and v1111_orchb_modal["aiStatus"] != "running",
+                json.dumps({"next": v1111_orch_next_b, "kind": v1111_orchb_modal["kind"], "status": v1111_orchb_modal["status"], "scope": v1111_orchb_modal["scope"], "task": v1111_orchb_modal["task"]}, ensure_ascii=False)[:320],
+            )
+            v1111page.click('.modal-foot [data-action="do-review-budget-run"]')
+            v1111page.wait_for_function(
+                "() => { const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001'); return t.review && t.review.ai && t.review.ai.status === 'done'; }",
+                timeout=15000,
+            )
+            v1111page.wait_for_timeout(400)
+            v1111_orchb_call = v111_box["calls"][-1] if v111_box["calls"] else {}
+            v1111_orchb_user = " ".join(str(m.get("content", "")) for m in v1111_orchb_call.get("body", {}).get("messages", []) if m.get("role") == "user")
+            v1111_orchb_res = v1111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const a = (t.approvals || [])[(t.approvals || []).length - 1] || {};
+                    return {approval: a.status || '', kind: a.kind || '', verdict: t.review.verdict || '', ai: t.review.ai && t.review.ai.status};
+                }"""
+            )
+            check(
+                "v1.11.1 · 경계 · 워크플로 원클릭 검수 예산 모달 확인 후에도 현재 파일 js/app.js Diff(+line4=44) 문맥을 넘겨 호출·승인 APPROVED·review_passed",
+                len(v111_box["calls"]) == v1111_calls_orchb + 1 and v1111_orchb_res["approval"] == "APPROVED"
+                and v1111_orchb_res["kind"] == "COST_INCREASE"
+                and "Diff:" in v1111_orchb_user and "+export const line4 = 44;" in v1111_orchb_user and "js/app.js" in v1111_orchb_user
+                and v1111_orchb_res["verdict"] == "review_passed" and v1111_orchb_res["ai"] == "done",
+                json.dumps({"len": len(v1111_orchb_user), "diff": "Diff:" in v1111_orchb_user, "line4": "+export const line4 = 44;" in v1111_orchb_user, "res": v1111_orchb_res}, ensure_ascii=False)[:320],
+            )
+
+            # ④-c 경계 — 예산 상한 0(경고 끔)이면 AI 검수·워크플로 코드 수정 요청은 모달 없이 바로 호출
+            v1111page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    const t = s.tasks.find((x) => x.id === 'TASK-20261210-001');
+                    t.review = {verdict: '', note: '', checklist: [], tests: [], history: [], ai: null};
+                    s.settings.budgetWarnUsd = 0;
+                    window.dispatchEvent(new Event('hashchange'));
+                }"""
+            )
+            v1111page.wait_for_timeout(500)
+            v111_box["resp"] = V111_REVIEW_PASS
+            v111_box["status"] = 200
+            v1111_calls_zero = len(v111_box["calls"])
+            v1111page.select_option('#wf-ai-card [data-change="wf-ai-member"]', "gpt-api")
+            v1111page.wait_for_timeout(300)
+            v1111page.click('#wf-ai-card [data-action="wf-ai-request"]')
+            v1111page.wait_for_function("() => { const wf = window.AIOffice.workflowState(); return wf && wf.ai && wf.ai.status === 'done'; }", timeout=15000)
+            v1111page.wait_for_timeout(300)
+            v1111page.select_option('#wf-review-card [data-change="review-ai-member"]', "gpt-review")
+            v1111page.wait_for_timeout(300)
+            v1111page.click('#wf-review-card [data-action="review-ai-run"]')
+            v1111page.wait_for_function(
+                "() => { const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001'); return t.review && t.review.ai && t.review.ai.status === 'done'; }",
+                timeout=15000,
+            )
+            v1111page.wait_for_timeout(400)
+            v1111_zero = v1111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const wf = window.AIOffice.workflowState();
+                    return {modal: !!document.querySelector('.modal'), warn: window.AIOffice.costOf('').warnUsd,
+                      verdict: t.review.verdict || '', reviewAi: t.review.ai && t.review.ai.status, wfAi: wf && wf.ai && wf.ai.status};
+                }"""
+            )
+            check(
+                "v1.11.1 · 경계 · 예산 상한 0(경고 끔)이면 모달 없이 코드 수정 요청·AI 검수를 바로 호출(호출 +2)·review_passed",
+                v1111_zero["warn"] == 0 and v1111_zero["modal"] is False
+                and len(v111_box["calls"]) == v1111_calls_zero + 2
+                and v1111_zero["wfAi"] == "done" and v1111_zero["reviewAi"] == "done" and v1111_zero["verdict"] == "review_passed",
+                json.dumps({**v1111_zero, "calls": len(v111_box["calls"]) - v1111_calls_zero}, ensure_ascii=False)[:320],
+            )
+
+            # ④-d 경계 — 코드 수정 요청 예산 모달을 연 뒤 승인 시점에 대상 파일이 바뀌면 호출하지 않는다
+            v1111page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    s.settings.budgetWarnUsd = 0.000001;
+                    window.dispatchEvent(new Event('hashchange'));
+                }"""
+            )
+            v1111page.wait_for_timeout(500)
+            v111_box["resp"] = V111_REVIEW_PASS
+            v111_box["status"] = 200
+            v1111_calls_stale = len(v111_box["calls"])
+            v1111_acts_before = v1111page.evaluate("() => window.AIOffice.getState().activity.filter((a) => a.type === 'CODE_EDIT_REQUESTED').length")
+            v1111page.click('#wf-ai-card [data-action="wf-ai-request"]')
+            v1111page.wait_for_selector('.modal [data-action="do-codeedit-budget-run"]', timeout=8000)
+            v1111_stale_pre = v1111page.evaluate(
+                """() => {
+                    const b = document.querySelector('.modal [data-action=\"do-codeedit-budget-run\"]');
+                    return {file: b && b.dataset ? b.dataset.file : ''};
+                }"""
+            )
+            # 모달을 연 뒤 다른 파일로 전환된 상황을 승인 버튼의 data-file로 재현한다
+            v1111page.evaluate(
+                """() => {
+                    const b = document.querySelector('.modal [data-action=\"do-codeedit-budget-run\"]');
+                    if (b) b.dataset.file = 'js/cost.js';
+                }"""
+            )
+            v1111page.click('.modal-foot [data-action="do-codeedit-budget-run"]')
+            v1111page.wait_for_timeout(600)
+            v1111_stale = v1111page.evaluate(
+                """() => {
+                    const wf = window.AIOffice.workflowState();
+                    const toasts = Array.from(document.querySelectorAll('.toast')).map((x) => x.innerText).join(' | ');
+                    return {modal: !!document.querySelector('.modal'), wfAi: wf && wf.ai && wf.ai.status,
+                      toasts, acts: window.AIOffice.getState().activity.filter((a) => a.type === 'CODE_EDIT_REQUESTED').length};
+                }"""
+            )
+            check(
+                "v1.11.1 · 경계 · 코드 수정 요청 예산 모달 승인 시점에 대상 파일이 바뀌면(js/app.js → js/cost.js) 호출 0건·모달 닫힘·안내 토스트",
+                v1111_stale_pre["file"] == "js/app.js" and v1111_stale["modal"] is False
+                and len(v111_box["calls"]) == v1111_calls_stale and v1111_stale["acts"] == v1111_acts_before
+                and v1111_stale["wfAi"] != "running" and "다른 파일로 바뀌어" in v1111_stale["toasts"],
+                json.dumps({"pre": v1111_stale_pre, "calls": len(v111_box["calls"]) - v1111_calls_stale, "wfAi": v1111_stale["wfAi"], "actsDelta": v1111_stale["acts"] - v1111_acts_before, "toast": "다른 파일로 바뀌어" in v1111_stale["toasts"]}, ensure_ascii=False)[:320],
+            )
+
+            v1111_overflow = v1111page.evaluate(OVERFLOW_JS)
+            check(
+                "v1.11.1 · overflow @1440 · 워크플로 원클릭 검수·코드 수정 예산 흐름",
+                v1111_overflow["overflow"] <= 0,
+                f"overflow={v1111_overflow['overflow']}px" + (f" offenders={v1111_overflow['offenders']}" if v1111_overflow["overflow"] > 0 else ""),
+            )
+            v1111ctx.close()
+
 
             # ── 10. desktop screenshot + console error gate ────────────────
             page.goto(f"{base}/#/dashboard")
@@ -6959,10 +7382,10 @@ def run(headed=False):
             for vs in version_report["mods"].values():
                 versions |= set(vs)
             check(
-                "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.11.0이다",
-                versions == {"1.11.0"} and len(version_report["html"]) >= 2 and set(version_report["mods"]["app"]) == {"1.11.0"}
-                and set(version_report["mods"]["review"]) == {"1.11.0"} and set(version_report["mods"]["cost"]) == {"1.11.0"}
-                and set(version_report["mods"]["orchestrator"]) == {"1.11.0"},
+                "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.11.1이다",
+                versions == {"1.11.1"} and len(version_report["html"]) >= 2 and set(version_report["mods"]["app"]) == {"1.11.1"}
+                and set(version_report["mods"]["review"]) == {"1.11.1"} and set(version_report["mods"]["cost"]) == {"1.11.1"}
+                and set(version_report["mods"]["orchestrator"]) == {"1.11.1"},
                 json.dumps({"html": version_report["html"], "versions": sorted(versions)}, ensure_ascii=False),
             )
 

@@ -54,12 +54,12 @@
 2. **캐시 버전 정합성**: `index.html`(app.js·styles.css)과 `js/*.js`의 `?v=`를 같은 값으로 올린다. **HTML/CSS/JS를 고치면 버전을 올리고**, 문서(`AI/*.md`)만 고칠 때는 올리지 않는다.
 3. **`index.html` · `js/app.js` · `styles.css` 정합성**: 화면에 새 요소를 넣으면 스타일·이벤트 위임·라우팅이 함께 맞는지 확인한다.
 4. **데이터 마이그레이션**: `localStorage` 상태는 `loadState()` → `migrate()`가 기본값과 병합한다. 시드 프로젝트·`docPaths`를 추가하면 **기존 사용자 상태에도 자동으로 채워지게** 하고, 사용자가 고친 메모·작업은 덮어쓰지 않는다.
-5. **검증 필수**: `python3 tests/verify.py`(2026-12-19 v1.11.0 기준 323항목) — 1440×900·390×844 가로 넘침 0px, 콘솔/페이지 오류 0건, 핵심 흐름(계획→시작→카드 복사→결과 붙여넣기→다음 카드 주입), QA·GitHub 워크플로·LLM 요청 형식 검사, 코드 수정 요청·`[코드 작업 결과]`·scopeFiles 밖 경고·권한 가드 검사, **검수(review_passed/review_failed·재수정 루프)·AI 검수·예상 비용/예산 상한·통합 오케스트레이션 검사**. 실패 항목이 있으면 병합하지 않는다.
+5. **검증 필수**: `python3 tests/verify.py`(2026-12-19 v1.11.1 기준 336항목) — 1440×900·390×844 가로 넘침 0px, 콘솔/페이지 오류 0건, 핵심 흐름(계획→시작→카드 복사→결과 붙여넣기→다음 카드 주입), QA·GitHub 워크플로·LLM 요청 형식 검사, 코드 수정 요청·`[코드 작업 결과]`·scopeFiles 밖 경고·권한 가드 검사, **검수(review_passed/review_failed·재수정 루프)·AI 검수·예상 비용/예산 상한·통합 오케스트레이션 검사**. 실패 항목이 있으면 병합하지 않는다.
 6. **의미 있는 변경 뒤 `AI/CHANGELOG.md`·`AI/CURRENT_TASK.md`(Test Result / Final Result) 갱신.**
 7. `README.md`의 화면·시드 프로젝트·검증 항목 수를 실제 코드와 맞춘다.
 8. 작업 전 `git pull`, 같은 파일 동시 수정 금지. `main` 병합은 검증 후.
 9. **코드 수정 요청 경계 (v1.10.0)**: 「이 파일 AI에게 수정 요청」은 현재 파일 원문·프로젝트 기억·연결 Task·`LOCKED FILES`만 넘기고, 반환 코드는 편집기·Diff에 채워 검토한 뒤 기존 `approvalConfirm()` 확인 모달로만 커밋·PR한다(자동 커밋·자동 merge 금지). `scopeFiles` 밖 파일은 차단하지 않고 `scopeFiles 외 파일` 경고 배지·확인 문구로 알린다. 멤버 `canWrite`/`canReview`/`canCommit`·담당 프로젝트를 확인하고 `canMerge`는 항상 false다.
-10. **검수·비용·오케스트레이션 경계 (v1.11.0)**: ① 검수 판정은 `review_passed` / `review_failed`로 `task.review`에 남기고, `review_failed`는 phase `NEEDS_FIX`를 거쳐 재수정 루프(`review-rework` → `IN_PROGRESS`, 개발 단계 READY)로만 되돌린다. ② AI 자동 검수는 `canReview`·담당 프로젝트 가드를 통과한 API 멤버만 호출하고, 키 없음·권한 없음·실패는 실제 오류로 표시하며 **가짜 판정을 만들지 않는다**. ③ 예상 비용은 **로컬 추정치**이며 실제 청구로 표시하지 않는다(무료 티어·구독/수동·API 키·로컬 브리지·단가 미등록 구분, `state.cost.records[]`에는 키가 없다). 예산 상한 초과 시 `approvalConfirm()`(종류 `COST_INCREASE`) 확인 모달을 거친다. ④ 통합 오케스트레이션의 원클릭 실행(`orch-run`)은 **API 멤버 단계만 자동 호출**하고, 커밋·PR·Merge는 언제나 확인 모달을 거치며 자동 merge는 없다.
+10. **검수·비용·오케스트레이션 경계 (v1.11.0)**: ① 검수 판정은 `review_passed` / `review_failed`로 `task.review`에 남기고, `review_failed`는 phase `NEEDS_FIX`를 거쳐 재수정 루프(`review-rework` → `IN_PROGRESS`, 개발 단계 READY)로만 되돌린다. ② AI 자동 검수는 `canReview`·담당 프로젝트 가드를 통과한 API 멤버만 호출하고, 키 없음·권한 없음·실패는 실제 오류로 표시하며 **가짜 판정을 만들지 않는다**. ③ 예상 비용은 **로컬 추정치**이며 실제 청구로 표시하지 않는다(무료 티어·구독/수동·API 키·로컬 브리지·단가 미등록 구분, `state.cost.records[]`에는 키가 없다). 예산 상한 초과 시 `approvalConfirm()`(종류 `COST_INCREASE`) 확인 모달을 거친다 — v1.11.1부터 API 단계 실행뿐 아니라 **AI 검수 요청**과 **워크플로 AI 코드 수정 요청**(오케스트레이터 `orch-review` 포함)에도 적용되며, 취소하면 `REJECTED`·호출 0건이다. 워크플로 `orch-run` → `orch-review`는 현재 파일·Diff 문맥(`wf`)을 AI 검수 프롬프트에 넘긴다. ④ 통합 오케스트레이션의 원클릭 실행(`orch-run`)은 **API 멤버 단계만 자동 호출**하고, 커밋·PR·Merge는 언제나 확인 모달을 거치며 자동 merge는 없다.
 
 ---
 

@@ -324,8 +324,9 @@ ai-office/
 python3 tests/verify.py     # 로컬 서버 기동 → 헤드리스 검증 → 서버 종료
 ```
 
-- 1440×900·390×844(신규 v1.5.0·v1.6.0 화면은 360×640 추가)에서 11개 라우트(`#/meeting` 포함) 가로 넘침 0px, 콘솔/페이지 오류 0건, ES 모듈 16개 로드(2026-12-19 기준 319항목).
-- v1.11.0(Phase 9·10·11 + PR #9 메모 2건): `hasSpeakerHead` 괄호·`·` 조각 형태, `parseCodeWorkResult().structured` 핵심 섹션 라벨 판정, review 체크리스트 5종·테스트 스냅샷·`review_passed`/`review_failed`·`NEEDS_FIX` 전이·재수정 루프(`IN_PROGRESS`·개발 단계 READY)·[검수 결과] 파서·`reviewGuard`, 모킹된 AI 검수(프롬프트 맥락·5항목 적용·실패 전이·가드/키 없음/401 실제 오류·호출 0건), 비용 모듈(요금제 5구분·예상 토큰·단가 근사·누적·예산 검사)·실행 전 미리보기·예산 초과 확인 모달(COST_INCREASE)·설정 예산 저장, orchestrationState 9단계·다음 권장 액션·작업 상세 `#orch-card`/`#review-card`/`#cost-card`·원클릭 API 실행·워크플로 `#wf-orch-card`/`#wf-review-card`·Diff 문맥 AI 검수, 1440·390 넘침 0px(총 291항목 → 319항목).
+- 1440×900·390×844(신규 v1.5.0·v1.6.0 화면은 360×640 추가)에서 11개 라우트(`#/meeting` 포함) 가로 넘침 0px, 콘솔/페이지 오류 0건, ES 모듈 16개 로드(2026-12-19 기준 323항목).
+- v1.11.0(Phase 9·10·11 + PR #9 메모 2건): `hasSpeakerHead` 괄호·`·` 조각 형태, `parseCodeWorkResult().structured` 핵심 섹션 라벨 판정, review 체크리스트 5종·테스트 스냅샷·`review_passed`/`review_failed`·`NEEDS_FIX` 전이·재수정 루프(`IN_PROGRESS`·개발 단계 READY)·[검수 결과] 파서·`reviewGuard`, 모킹된 AI 검수(프롬프트 맥락·5항목 적용·실패 전이·가드/키 없음/401 실제 오류·호출 0건), 비용 모듈(요금제 5구분·예상 토큰·단가 근사·누적·예산 검사)·실행 전 미리보기·예산 초과 확인 모달(COST_INCREASE)·설정 예산 저장, orchestrationState 9단계·다음 권장 액션·작업 상세 `#orch-card`/`#review-card`/`#cost-card`·원클릭 API 실행·워크플로 `#wf-orch-card`/`#wf-review-card`·Diff 문맥 AI 검수, 1440·390 넘침 0px(총 291항목 → 319항목 → 검수 보강 4항목 323항목).
+- **v1.11.0 검수 보강(까비)**: Phase 9 검수 카드 XSS — 테스트 스냅샷 명령·결과와 템플릿 외 AI 검수 응답의 `<img onerror>`·`<script>`가 이스케이프되어 실행되지 않고 원문으로만 보이며 판정을 바꾸지 않음(`REVIEW_AI_UNSTRUCTURED`), AI 검수 진행 중 버튼 잠김·강제 재클릭 무시(실제 호출 1건, `ui.reviewRun` 가드), 파일 락 경합 — 다른 작업이 scopeFiles를 락 중이면 `충돌 1` 표시·시작 전 lock 단계 미완료·내 작업이 쥐면 `1/1` 완료.
 - v1.10.0(Phase 6 + PR #8 메모 4건): `[코드 작업 결과]` 파서(전체 코드/패치)·scopeFiles 판정·`codeEditGuard`(canWrite/canReview/canCommit/담당 프로젝트/canMerge false)·`memberStatus` 오류 우선·`kkabi` 별칭 감지,
   워크플로 AI 수정 요청 카드·맥락 칩·`scopeFiles 외 파일` 경고 배지·화면 권한/커밋 가드, 모킹된 OpenAI 수정 요청 1건(원문·AI/MASTER.md 캐시·요구사항·LOCKED FILES·추가 지시·템플릿·Idempotency-Key),
   구조화 결과·편집기/Diff 자동 채움(+1/-1)·파일 링크·패치 미자동 적용, 확인 모달 경고·취소 거절·확인 후에만 브랜치/커밋/PR(merge 없음), 삭제한 시드 멤버 재추가 방지·legacy 1회 merge,

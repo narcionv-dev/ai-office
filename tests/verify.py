@@ -5894,6 +5894,10 @@ def run(headed=False):
                 except Exception:
                     body = {}
                 v111_box["calls"].append({"url": request.url, "headers": dict(request.headers), "body": body})
+                if v111_box.get("hold"):
+                    # 검수 중복 요청 경합 검증용 — 응답을 붙잡아 두고 나중에 직접 fulfill 한다
+                    v111_box.setdefault("held", []).append(route)
+                    return
                 if v111_box.get("status", 200) != 200:
                     route.fulfill(
                         status=v111_box["status"],
@@ -6519,6 +6523,143 @@ def run(headed=False):
                     s.settings.budgetWarnUsd = 1;
                     localStorage.setItem('ai_office_state_v1', JSON.stringify(s));
                 }"""
+            )
+
+            # ④-b 경계·예외 — Phase 9~11 카드 XSS 이스케이프, AI 검수 진행 중 중복 요청 차단(상태 경합), 파일 락 경합
+            v111page.fill('#review-card [data-input="review-test-command"]', '<img src=x onerror="window.__xss1=1">')
+            v111page.select_option('#review-card [data-input="review-test-status"]', 'UNKNOWN')
+            v111page.fill('#review-card [data-input="review-test-result"]', '<script>window.__xss2=1</script> 결과 <b onmouseover="window.__xss1=1">굵게</b>')
+            v111page.click('#review-card [data-action="review-test-add"]')
+            v111page.wait_for_timeout(400)
+            v111page.select_option('#review-card [data-change="review-ai-member"]', "gpt-review")
+            v111page.wait_for_timeout(350)
+            V111_REVIEW_XSS = "\n".join([
+                '<img src=x onerror="window.__xss3=1"> 템플릿이 아닌 응답',
+                '<script>window.__xss4=1</script> 판정 없음',
+            ])
+            v111_box["resp"] = V111_REVIEW_XSS
+            v111_box["status"] = 200
+            v111page.click('#review-card [data-action="review-ai-run"]')
+            v111page.wait_for_selector('#review-card [data-review-ai-result="0"]', timeout=15000)
+            v111page.wait_for_timeout(400)
+            v111_xss = v111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const card = document.querySelector('#review-card');
+                    const injected = card ? card.querySelectorAll('img, script, b[onmouseover], [onerror], [onmouseover]').length : -1;
+                    const text = card ? card.textContent : '';
+                    return {
+                      xss1: window.__xss1 === undefined ? null : window.__xss1,
+                      xss2: window.__xss2 === undefined ? null : window.__xss2,
+                      xss3: window.__xss3 === undefined ? null : window.__xss3,
+                      xss4: window.__xss4 === undefined ? null : window.__xss4,
+                      injected, text, tests: t.review.tests.length, verdict: t.review.verdict,
+                      aiStatus: t.review.ai && t.review.ai.status, aiStructured: t.review.ai && t.review.ai.parsed && t.review.ai.parsed.structured,
+                      acts: window.AIOffice.getState().activity.slice(0, 6).map((a) => a.type),
+                    };
+                }"""
+            )
+            check(
+                "v1110 · Phase 9 XSS — 테스트 스냅샷(명령·결과)과 템플릿 외 AI 검수 응답의 HTML·스크립트는 이스케이프되어 실행되지 않고 원문 텍스트로만 보이며 판정을 바꾸지 않는다",
+                v111_xss["xss1"] is None and v111_xss["xss2"] is None and v111_xss["xss3"] is None and v111_xss["xss4"] is None
+                and v111_xss["injected"] == 0 and v111_xss["tests"] == 2
+                and '<img src=x onerror="window.__xss1=1">' in v111_xss["text"]
+                and '<script>window.__xss2=1</script>' in v111_xss["text"]
+                and '<img src=x onerror="window.__xss3=1">' in v111_xss["text"]
+                and v111_xss["aiStatus"] == "done" and v111_xss["aiStructured"] is False
+                and v111_xss["verdict"] == "review_passed" and "REVIEW_AI_UNSTRUCTURED" in v111_xss["acts"],
+                json.dumps({"injected": v111_xss["injected"], "xss": v111_xss["xss1"], "verdict": v111_xss["verdict"], "structured": v111_xss["aiStructured"], "tests": v111_xss["tests"], "acts": v111_xss["acts"], "has1": '<img src=x onerror="window.__xss1=1">' in v111_xss["text"], "has2": '<script>window.__xss2=1</script>' in v111_xss["text"], "has3": '<img src=x onerror="window.__xss3=1">' in v111_xss["text"]}, ensure_ascii=False)[:360],
+            )
+
+            # AI 검수 진행 중 — 버튼 잠김·두 번째 클릭 무시(호출 1건), 응답을 풀어 주면 완료
+            v111_box["resp"] = V111_REVIEW_PASS
+            v111_box["status"] = 200
+            v111_box["hold"] = True
+            v111_box["held"] = []
+            v111_calls_hold = len(v111_box["calls"])
+            v111page.click('#review-card [data-action="review-ai-run"]')
+            v111page.wait_for_timeout(700)
+            v111_hold_btn = v111page.evaluate(
+                """() => {
+                    const b = document.querySelector('#review-card [data-action="review-ai-run"]');
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    return {disabled: b ? b.disabled : null, label: b ? b.innerText : '', running: !!document.querySelector('#review-card [data-review-ai-status=\"running\"]'), aiStatus: t.review.ai && t.review.ai.status};
+                }"""
+            )
+            v111_forced = v111page.evaluate(
+                """() => {
+                    const b = document.querySelector('#review-card [data-action=\"review-ai-run\"]');
+                    if (!b) return false;
+                    const was = b.disabled; b.disabled = false; b.click(); b.disabled = was; return was;
+                }"""
+            )
+            v111page.wait_for_timeout(500)
+            v111_hold_toast = v111page.evaluate("() => Array.from(document.querySelectorAll('.toast')).map((x) => x.innerText).join(' | ')")
+            check(
+                "v1110 · Phase 9 AI 검수 상태 경합 — 요청 진행 중에는 버튼이 잠기고, 한 번 더 눌러도 같은 검수를 두 번 보내지 않는다(호출 1건)",
+                v111_hold_btn["disabled"] is True and "검수 중" in v111_hold_btn["label"] and v111_hold_btn["running"] is True
+                and v111_hold_btn["aiStatus"] == "running" and v111_forced is True
+                and len(v111_box["held"]) == 1 and len(v111_box["calls"]) == v111_calls_hold + 1
+                and ("진행 중" in v111_hold_toast or "이미" in v111_hold_toast),
+                json.dumps({"btn": v111_hold_btn, "held": len(v111_box["held"]), "calls": len(v111_box["calls"]) - v111_calls_hold, "toast": v111_hold_toast[:80]}, ensure_ascii=False)[:320],
+            )
+            try:
+                v111_box["held"][0].fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({
+                        "model": "gpt-4o-mini",
+                        "choices": [{"message": {"role": "assistant", "content": V111_REVIEW_PASS}, "finish_reason": "stop"}],
+                        "usage": {"prompt_tokens": 120, "completion_tokens": 60},
+                    }),
+                )
+                v111page.wait_for_function(
+                    "() => { const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001'); return t.review.ai && t.review.ai.status === 'done'; }",
+                    timeout=15000,
+                )
+            except Exception:
+                pass
+            v111_box["hold"] = False
+            v111page.wait_for_timeout(400)
+            v111_hold_done = v111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    return {verdict: t.review.verdict, ai: t.review.ai && t.review.ai.status, applied: t.review.ai && t.review.ai.appliedVerdict, calls: 0};
+                }"""
+            )
+            check(
+                "v1110 · Phase 9 AI 검수 상태 경합 — 붙잡아 둔 첫 요청만 실제로 나갔고, 풀어 주면 그 응답으로 review_passed가 적용된다",
+                v111_hold_done["ai"] == "done" and v111_hold_done["applied"] is True and v111_hold_done["verdict"] == "review_passed"
+                and len(v111_box["held"]) == 1 and len(v111_box["calls"]) == v111_calls_hold + 1,
+                json.dumps({"done": v111_hold_done, "calls": len(v111_box["calls"]) - v111_calls_hold}, ensure_ascii=False)[:260],
+            )
+
+            v111_lock = v111page.evaluate(
+                """() => {
+                    const O = window.AIOffice.orchestrator;
+                    const st = window.AIOffice.getState();
+                    const mk = (k, i) => ({key: k, index: i, name: k, role: 'pickle1', status: 'WAITING'});
+                    const base = { id: 'T-LOCK', title: 'lock', projectId: 'kkabi-office', status: 'RUNNING', startedAt: '2026-12-19T00:00:00Z', scopeFiles: ['js/app.js'], approvals: [], phaseHistory: [], steps: [mk('requirements', 1), mk('ux', 2), mk('design', 3), mk('build', 4)], github: {stage: 'task', history: []}, review: {verdict: '', note: '', checklist: [], tests: [], history: [], ai: null} };
+                    const future = new Date(Date.now() + 3600000).toISOString();
+                    const other = { tasks: [], team: st.team, projects: st.projects, locks: { 'kkabi-office': { 'js/app.js': { taskId: 'T-OTHER', expiresAt: future } } } };
+                    const progressed = JSON.parse(JSON.stringify(base));
+                    progressed.steps.forEach((s) => { if (s.key !== 'build') { s.status = 'COMPLETED'; s.result = 'r'; } });
+                    const oConflict = O.orchestrationState({ task: JSON.parse(JSON.stringify(progressed)), state: other, opts: {} });
+                    const notStarted = JSON.parse(JSON.stringify(base)); notStarted.status = 'PLANNED'; notStarted.startedAt = null;
+                    const oWait = O.orchestrationState({ task: notStarted, state: other, opts: {} });
+                    const mine = { tasks: [], team: st.team, projects: st.projects, locks: { 'kkabi-office': { 'js/app.js': { taskId: 'T-LOCK', expiresAt: future } } } };
+                    const oMine = O.orchestrationState({ task: JSON.parse(JSON.stringify(base)), state: mine, opts: {} });
+                    const pick = (o) => { const s = o.stages.find((x) => x.key === 'lock'); return {status: s.status, detail: s.detail, current: o.currentKey}; };
+                    return {conflict: pick(oConflict), wait: pick(oWait), mine: pick(oMine)};
+                }"""
+            )
+            check(
+                "v1110 · Phase 11 파일 락 경합 — 다른 작업이 scopeFiles를 락 중이면 '충돌 1' 표시, 시작 전엔 파일 락 단계 미완료, 내 작업이 쥐면 1/1 완료",
+                "충돌 1" in v111_lock["conflict"]["detail"] and v111_lock["conflict"]["status"] == "done"
+                and "락 단계 지남" in v111_lock["conflict"]["detail"]
+                and v111_lock["wait"]["status"] == "pending" and "0/1" in v111_lock["wait"]["detail"] and "충돌 1" in v111_lock["wait"]["detail"]
+                and v111_lock["mine"]["status"] == "done" and "1/1" in v111_lock["mine"]["detail"] and "충돌" not in v111_lock["mine"]["detail"],
+                json.dumps(v111_lock, ensure_ascii=False)[:360],
             )
 
             # ⑤ 워크플로 통합 — wf-orch-card·wf-review-card, 현재 파일 Diff 문맥을 포함한 AI 검수

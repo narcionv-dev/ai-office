@@ -12,7 +12,7 @@
   ④ **Phase 11** `js/orchestrator.js`(신규): 기획→분배→파일 락→코드 수정→Diff→검수→승인 대기→커밋·PR→완료 9단계 상태바·다음 권장 액션·원클릭 실행(`orch-run`, API 멤버만 자동·커밋/PR/Merge는 확인 모달 유지)을 작업 상세 `#orch-card`·워크플로 `#wf-orch-card`에 통합
 - **Status**: 구현·검증 완료 — 브랜치 `feat/phase9-12-orchestration`, PR 까비 검수·병합 대기(자동 merge 금지)
 - **핵심 구현**: `js/review.js` · `js/cost.js` · `js/orchestrator.js`(신규) · `js/workflow.js`(파서 structured 보강) · `js/llm.js`(`callReviewRequest`·`REVIEW_SYSTEM_RULE`) · `js/data.js`(`task.review`·`cost.records`·`budgetWarnUsd` 마이그레이션) · `js/app.js`(검수·비용·오케스트레이션 카드/액션·`hasSpeakerHead`·설정 예산) · `styles.css` · `index.html`
-- **검증**: `python3 -u tests/verify.py` **ALL PASS (319/319)** — v1.11.0 검사 28개 추가(PR #9 메모 2건 · review 5항목/판정/재수정 루프/AI 검수 5경로 · 비용 5구분/누적/예산 모달 · 오케스트레이션 9단계/원클릭 · 워크플로 통합 · 1440·390 넘침 0px) · 캐시 버전 `1.11.0` 일괄(ES 모듈 16개) · 콘솔/페이지 오류 0건 · 스크린샷 `work/ai-office-v1110-shots/ai-office-v1110-*.png`
+- **검증**: `python3 -u tests/verify.py` **ALL PASS (323/323)** — v1.11.0 검사 28개 + 검수 보강 4개(까비: Phase 9 XSS 이스케이프·AI 검수 진행 중 중복 요청 차단·파일 락 경합) 추가(PR #9 메모 2건 · review 5항목/판정/재수정 루프/AI 검수 5경로 · 비용 5구분/누적/예산 모달 · 오케스트레이션 9단계/원클릭 · 워크플로 통합 · 1440·390 넘침 0px) · 캐시 버전 `1.11.0` 일괄(ES 모듈 16개) · 콘솔/페이지 오류 0건 · 스크린샷 `work/ai-office-v1110-shots/ai-office-v1110-*.png`
 - **Next**: 까비 검수·병합 후 Pages 배포 확인. Notion API 실연동(2단계)·Worker KV 다중 기기 락은 이후 작업
 
 ---

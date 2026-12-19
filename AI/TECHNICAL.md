@@ -9,7 +9,7 @@
 - HTML5 + CSS3 + **Vanilla JS ES modules**. 번들러·npm·서버 코드 없음. `file://`로는 동작하지 않는다(정적 서버 필요).
 - 실행: `python3 -m http.server 8080` → `http://localhost:8080`
 - 배포: GitHub Pages(`main` 루트) → `https://narcionv-dev.github.io/ai-office/`
-- 캐시: `index.html`의 `styles.css?v=`·`js/app.js?v=`와 `js/*.js`의 import `?v=`를 같은 값으로 유지한다(현재 `1.10.0`).
+- 캐시: `index.html`의 `styles.css?v=`·`js/app.js?v=`와 `js/*.js`의 import `?v=`를 같은 값으로 유지한다(현재 `1.11.0`).
 
 ## 2. 파일 구조
 
@@ -20,15 +20,18 @@ ai-office/
 ├── js/
 │   ├── data.js         스키마·시드(팀·프로젝트·작업)·localStorage 저장/복원/마이그레이션
 │   ├── planner.js      자연어 → 작업 계획(프로젝트·의도·우선순위·요구사항·9단계)
-│   ├── workflow.js     상태 머신·AI Task Card·이전 결과 주입·QA·수정 작업 루프 · 코드 수정 요청 프롬프트·[코드 작업 결과] 파서·scopeFiles/권한 가드
+│   ├── workflow.js     상태 머신·AI Task Card·이전 결과 주입·QA·수정 작업 루프 · 코드 수정 요청 프롬프트·[코드 작업 결과] 파서·scopeFiles/권한 가드 (PR #9 메모 ② structured 보강)
 │   ├── github.js       GitHub REST API v3 읽기/쓰기(브랜치·커밋·PR), PAT·시크릿 검사 · fileUrl
 │   ├── claude.js       Anthropic Messages API 어댑터 + 키 슬롯
-│   ├── llm.js          LLM 프로바이더 레지스트리·호출·연결 테스트·무료 API 상태판·로컬 브리지 · callCodeEditRequest
+│   ├── llm.js          LLM 프로바이더 레지스트리·호출·연결 테스트·무료 API 상태판·로컬 브리지 · callCodeEditRequest · callReviewRequest(AI 검수)
 │   ├── idem.js         Idempotency-Key 발급·실행 상태(SENDING/DONE/UNCERTAIN)·확인 안내
 │   ├── keyshare.js     PIN 키 번들(WebCrypto AES-GCM + PBKDF2) 내보내기/불러오기
 │   ├── relay.js        Cloudflare Workers 릴레이 설정(sessionStorage)·호출·worker.js 템플릿
 │   ├── locks.js        localStorage 단일 브라우저 파일 락(획득·해제·TTL·강제 해제·충돌)
 │   ├── notion.js       Notion 회의실 1단계(정적) — 안건 항목 11개·agendaMarkdown·[이름] 머리말·파일명(API·토큰 없음)
+│   ├── review.js       Phase 9 검수·테스트 실행기 — 체크리스트 5종·review_passed/review_failed·테스트 스냅샷·재수정 루프·reviewGuard·[검수 결과] 파서
+│   ├── cost.js         Phase 10 예상 비용 — 모델 단가표(근사)·요금제 구분·예상 토큰/비용·누적 기록·예산 상한 검사
+│   ├── orchestrator.js Phase 11 통합 오케스트레이션 — 9단계 상태·다음 권장 액션·원클릭 실행 판단
 │   ├── diff.js         순수 LCS 라인 diff(+N/-M, unified 텍스트)
 │   └── app.js          라우팅·화면 렌더링·이벤트 위임·테마·토스트/모달
 ├── tests/verify.py     헤드리스 브라우저 검증(Playwright)
@@ -39,7 +42,7 @@ ai-office/
 
 | 키 | 위치 | 내용 |
 | --- | --- | --- |
-| `ai_office_state_v1` | localStorage | `team`·`projects`·`tasks`·`plans`·`activity`·`notifications`·`docs`·`ui`·`settings`·`meta` + v1.8.0 `locks`·`approvals`(v1.9.0에서 `defaultState()`·`migrate()`가 `state.approvals: []`·`task.approvals: []`를 항상 보장). `SCHEMA_VERSION = 1` |
+| `ai_office_state_v1` | localStorage | `team`·`projects`·`tasks`·`plans`·`activity`·`notifications`·`docs`·`ui`·`settings`·`meta` + v1.8.0 `locks`·`approvals`(v1.9.0에서 `defaultState()`·`migrate()`가 `state.approvals: []`·`task.approvals: []`를 항상 보장) + **v1.11.0 `cost { records[] }`·`settings.budgetWarnUsd`(기본 1)·`task.review`**. `SCHEMA_VERSION = 1` |
 | `ai_office_gh_pat` | sessionStorage | GitHub PAT(탭 닫으면 삭제) |
 | `ai_office_key_<memberId>` | sessionStorage | API 멤버별 키 슬롯 |
 | `ai_office_relay_url` · `ai_office_relay_pass` | sessionStorage | Cloudflare Workers 릴레이 주소·팀 패스코드(둘 다 있어야 릴레이 사용) |
@@ -87,8 +90,15 @@ ai-office/
   qa: { verdict, checklist[15], personas[4], issues[] },
   approvals: [{ id, taskId, kind, status, summary, target, requestedBy, requestedAt,
                 decidedBy, decidedAt, note, previousPhase }],
-  phaseHistory: [{ from, to, at, source, stepIndex, actor, note }] }
+  phaseHistory: [{ from, to, at, source, stepIndex, actor, note }],
+  review: { verdict: ''|'review_passed'|'review_failed', note,
+            checklist: [{ key, status: 'PENDING'|'PASS'|'FAIL', note }],
+            tests: [{ id, command, result, status: 'PASS'|'FAIL'|'UNKNOWN', by, note, at }],
+            history: [{ id, verdict, at, by, actor, memberId, source, note }],
+            ai: null | { status, memberId, memberName, providerLabel, model, at, idemKey, raw, parsed, error, code, ... } } }
 ```
+
+- `review` — v1.11.0 (Phase 9) 검수·테스트 실행기 기록. `migrate()`·`normalizeTask()`가 기존 저장 작업에도 빈 `review` 객체를 채우고(기존 값 보존), 체크리스트 5키 정규화는 `reviewEnsure()`가 한다. `state.cost.records[]`는 API 실행·AI 검수·코드 수정 요청이 성공할 때 실제 `usage` 토큰으로 남기는 **로컬 추정 비용 기록**이다(키는 들어가지 않음).
 
 - `phase` — v1.8.0 12상태 머신(§4.1). `approvals`·`phaseHistory`는 migrate()가 빈 배열로 채운다(기존 저장 작업 보존). v1.9.0의 `cleanupStaleApprovals()`가 새로고침으로 모달이 사라진 `PENDING` 승인을 자동 거절로 마감한다(§4.3).
 
@@ -178,6 +188,7 @@ ai-office/
 - 화면 `#/meeting`(상단 내비·드로어에 기존 10개 라우트를 유지한 채 추가): 프로젝트/Task 선택(`data-change="meeting-project"`·`meeting-task"`), 한줄 결론 입력, `[안건 초안 생성]`·`[클립보드로 복사]`(`meeting-copy`, 활동 로그 `NOTION_AGENDA`)·`[Markdown .md 저장]`(`meeting-download`), 11개 항목 카드(`#meeting-fields`), Markdown 미리보기(`#meeting-preview`). 작업 상세에서 `[💬 회의실 안건 초안]`으로 바로 열 수 있다.
 - `planner.js`의 `detectAiMentions(input, team, projects)`는 프로젝트 이름·힌트를 지운 문장에서 AI 이름을 찾는다(팀 멤버 `까비`가 `까비오피스` 안에서 잘못 감지되지 않도록). **v1.10.0 (PR #8 메모 ③)** — 마스킹 대상 중 AI 이름/별칭과 겹치는 단어(`kkabi`)는 남기므로 `kkabi`는 까비로 감지되고 `kkabi-office`/`까비오피스`는 프로젝트로만 마스킹된다.
 - **v1.10.0 (PR #8 메모 ③)** — 병렬·비교 결과 패널은 응답 첫 줄이 이미 `[멤버이름]` 머리말로 시작하면(`hasSpeakerHead()`) `.speaker-prefix`를 중복 렌더하지 않고 `.par-text[data-speaker-inline="1"]`로 표시한다. 머리말이 없는 응답에만 `.speaker-prefix`를 렌더한다.
+  **v1.11.0 (PR #9 메모 ①)** — `hasSpeakerHead()`가 괄호 부가정보(`[까바]` ↔ `까바 (@kkaba1)`)와 `·` 조각 형태(`[요구사항 분석 · 까바]`, `[까바 · gpt-4o-mini]`)를 정규화해 비교하므로 이런 머리말에서도 중복 표시하지 않는다. 다른 이름(`[Pickle 2]` vs `Pickle 1`)은 여전히 일치하지 않는다.
 
 ### 4.7 코드 수정 요청 · `[코드 작업 결과]` · scopeFiles 밖 경고 (v1.10.0 · Phase 6)
 
@@ -185,6 +196,7 @@ ai-office/
 - **프롬프트 (`workflow.js` `buildCodeEditPrompt`)** — ① 요청 대상 파일·브랜치·프로젝트·담당 AI·연결 Task·scopeFiles·추가 지시 ② 프로젝트 기억(`project.memory`) + **`state.docs`의 `AI/MASTER.md` 등 AI 문서 캐시**(문서당 3,000자·최대 3개, 없으면 캐시 없음 명시) ③ 연결 Task의 요구사항·수용 기준·하지 말 것·scopeFiles·연결 단계 결과 ④ **`LOCKED FILES`**(`LOCKS.locksFor`, 다른 작업이 락 중인 파일) ⑤ 현재 파일 원문(최대 60,000자, 초과분은 생략 명시) ⑥ `[코드 작업 결과]` OUTPUT FORMAT. 파일 원문·기억·요구사항·락은 모두 실제 저장 값만 넣는다.
 - **호출 (`llm.js` `callCodeEditRequest`)** — `providerOf`·`getMemberKey`·`resolveModel`로 API 멤버를 호출하고 시스템 지시문에 `CODE_EDIT_SYSTEM_RULE`을 붙인다. 키 없음·미지원 엔드포인트는 실제 오류로 표시하며 가짜 수정안을 만들지 않는다. `IDEM.newRunKey('codeedit')` 키를 `wf.ai.idemKey`·활동 로그에 남긴다.
 - **`[코드 작업 결과]` 템플릿** — `CODE_WORK_RESULT_TAG`·`CODE_WORK_RESULT_FIELDS`(요약·수정 파일·변경 이유·전체 수정 코드 또는 패치·테스트/검증 포인트)·`CODE_WORK_RESULT_FORMAT`. `parseCodeWorkResult(text)`가 `[담당 AI]`·`[Task]`·`[수정 파일]` 헤더와 1)~5) 섹션을 파싱하고, 4) 섹션(없으면 응답 전체)의 코드 펜스를 추출해 `codeKind`를 `file`(전체 코드) 또는 `patch`(통합 diff)로 구분한다. 템플릿이 아니면 `structured:false`로 정직하게 원문을 표시한다.
+  **v1.11.0 (PR #9 메모 ②)** — `structured`는 `[코드 작업 결과]` 헤더 또는 **핵심 섹션 라벨 신호**(2) `수정 파일`, 4) `전체 수정 코드`/`패치`, 또는 헤더+섹션 라벨, 1)·3) 라벨 3개 이상)가 있을 때만 true다. 일반 번호 목록(`1) … 2) …`, `1. … 2. …`)만으로는 false. `1.` 형식은 해당 자리의 라벨(요약·수정 파일·변경 이유·전체 수정 코드·테스트/검증 포인트)이 있을 때만 섹션으로 본다(`sectionLabels`에 감지된 라벨 번호).
 - **편집기·Diff 자동 채움** — `parsed.codeKind === 'file'`이면 `matchFileEnding()`으로 원본의 줄바꿈 끝맺음에 맞춰 `wf.draft`에 채우고 기존 LCS Diff(`js/diff.js`)를 즉시 다시 그린다. `patch`는 자동으로 덮어쓰지 않고 패치 표시·복사만 한다(`[수정안에 넣기]` 비활성). 커밋은 자동으로 하지 않는다.
   **검수 보강** — `codeWorkSections()`는 코드 펜스(```·~~~) 안의 `1) …` 번호 줄을 섹션 경계로 보지 않는다(문서·코드 안 번호 목록 때문에 전체 코드가 잘려 자동 채워지는 것을 방지). `wf-ai-request` 응답 대기 중 다른 파일로 전환하면(`ui.wf !== wf || wf.file !== requestFile`) 이전 파일의 응답을 현재 파일 `wf.draft`에 반영하지 않고 `CODE_EDIT_DONE`(미반영)으로만 기록한다.
 - **`scopeFiles` 밖 파일 경고** — `workflowScopeCheck(task, file)`이 정확 일치·디렉터리(`/`로 끝)·`*` 와일드카드로 범위를 판정하고 `outOfScope`·`label:'scopeFiles 외 파일'`을 돌려준다. 화면은 편집기 헤더·커밋 카드·AI 카드의 `.wf-scope-badge[data-scope-out]` 배지와 `.wf-scope-warn[data-scope-warning]` 공지로 표시하지만 **차단하지 않는다**. 커밋 확인 모달 문구·승인 레코드 summary에도 `scopeFiles 외 파일`을 넣어 한 번 더 확인한다.
@@ -194,6 +206,41 @@ ai-office/
   - `commit`: `canCommit` (`wfCommitGuard` — AI 수정안을 만든 멤버가 권한이 없으면 커밋 버튼 비활성·게이트 오류·핸들러 차단)
   - `permissions.canMerge`는 항상 `false`이며 커밋·PR 승인 종류는 `COMMIT`·`PR`(+대규모 변경 `LARGE_CHANGE`)뿐이다. 승인은 기존 `approvalConfirm()` 확인 모달을 반드시 거치고 취소하면 거절로 기록된다.
 - **활동 로그** — `CODE_EDIT_REQUESTED` · `CODE_EDIT_DONE` · `CODE_EDIT_ERROR` · `CODE_EDIT_BLOCKED`.
+
+### 4.8 검수·테스트 실행기 (`js/review.js`, v1.11.0 · Phase 9)
+
+- `REVIEW_VERDICT = { PASSED: 'review_passed', FAILED: 'review_failed' }`, `REVIEW_VERDICT_LABEL`, `REVIEW_CHECK_STATUS = PENDING|PASS|FAIL`.
+- `REVIEW_CHECKLIST` 5종: `feature` 기능 · `security` 보안 · `test` 테스트 · `regression` 회귀 · `scope` scopeFiles 준수(hint 포함).
+- `reviewEnsure(task)` — `task.review` 기본 구조(체크리스트 5키·tests[]·history[]·ai) 보장(기존 값 보존). `reviewChecklistState` · `reviewSetItem(task,key,status,note)` · `reviewAddTest(task,{command,result,status,by,note})`(최대 30개) · `reviewRemoveTest` · `reviewTotals` · `reviewSummaryLine`.
+- `reviewSetVerdict(task, verdict, state, {note, actor, memberName, memberId, source})` — `task.review.verdict`·`history[]`·활동 로그(`REVIEW_PASSED`/`REVIEW_FAILED`) 기록.
+  `review_failed`는 `transitionTask(task, NEEDS_FIX, state, {source:'REVIEW_FAILED'|'REVIEW_FAILED_AI'})`로 되돌리고 알림(`REVIEW_FAILED`)을 남긴다. 이전이 실패였다가 통과하면 `syncTaskPhase()`로 파생 상태로 복귀한다.
+- `reviewStartRework(task, state)` — phase를 `IN_PROGRESS`로 전이(`REVIEW_REWORK`), 실패 체크 항목을 PENDING으로 초기화하고, 개발(`build`/`dev`/`implementation`/`develop`) 단계가 `COMPLETED`면 다시 `READY`로 열어(이전 result 보존, note에 재수정 안내) 재작업한다.
+- `reviewGuard(state, member, projectId)` — `enabled`·`memberAssignedToProject()`·`permissions.canReview` 확인, `canMerge:false` 항상.
+- `buildReviewPrompt({task, project, state, member, file, original, draft, diffText, step})` — 요청·체크리스트 기준·Task 요구사항/수용 기준/doNot/scopeFiles/scope 판정/현재 체크리스트/테스트 스냅샷/개발·QA 단계 결과·검토대상 Diff(또는 원문·수정안 발췌)·프로젝트 기억·`REVIEW_RESULT_FORMAT`(`[검수 결과]`, `[판정] review_passed|review_failed`, 1)~5) `PASS|FAIL`, `[요약]`).
+- `parseReviewResult(text)` — `[판정]`·1)~5) 라벨의 PASS/FAIL·`[요약]` 파싱. `structured = [검수 결과] 헤더 || (판정 && 체크 2개 이상)`. 템플릿 외 응답은 `structured:false`, 판정을 적용하지 않는다.
+- `llm.js` — `REVIEW_SYSTEM_RULE`·`callReviewRequest({member, prompt, maxTokens, idempotencyKey, forceIdempotencyHeader})`(키 없음·미지원은 실제 `LLMError`, 응답은 `callLLM` 그대로).
+- 화면·동작 — 작업 상세 `#review-card` / 워크플로 `#wf-review-card`(`reviewCard(task, {scope, wf})`): 체크리스트 칩(`review-item`)·검수 메모·판정 버튼(`review-verdict`)·재수정 루프(`review-rework`)·테스트 스냅샷 추가/삭제(`review-test-add`/`review-test-remove`)·AI 검수 멤버 선택(`review-ai-member`, `ui.reviewSel`)·`review-ai-run`.
+  `runReviewAi()`가 가드 → 키 확인 → `callReviewRequest` → `parseReviewResult` → 체크 항목 `reviewSetItem` → 판정 `reviewSetVerdict(source:'AI_REVIEW')` → `COST.recordUsage(source:'review')` → 활동 `REVIEW_REQUESTED`·`REVIEW_AI_DONE`·`REVIEW_AI_UNSTRUCTURED`·`REVIEW_BLOCKED`·`REVIEW_ERROR`. 워크플로에서는 `reviewPromptContext()`로 현재 파일의 unified diff를 함께 넘긴다. 예상 비용 미리보기(`data-review-cost`) 포함.
+
+### 4.9 예상 비용·요금제 관리 (`js/cost.js`, v1.11.0 · Phase 10)
+
+- `COST_NOTICE`("로컬 추정치 — 실제 청구·한도는 각 프로바이더 콘솔에서 확인하세요.") · `COST_BASIS_NOTE`(문자수÷4 입력, 입력의 약 40%·최소 256·최대 `max_tokens` 출력) · `COST_KIND = free|subscription|api|local|unknown` · `COST_KIND_LABEL` · `MODEL_PRICING`(USD/1M tokens 근사: anthropic `claude-sonnet-4-20250514` 3/15, openai `gpt-4o-mini` 0.15/0.6·`gpt-4o` 2.5/10·`gpt-4.1-mini` 0.4/1.6, xai `grok-3-mini` 0.3/0.5·`grok-3` 3/15, gemini `gemini-2.5-pro` 1.25/10) · `DEFAULT_BUDGET_WARN_USD = 1`.
+- `estimateTokens` · `estimateCallCost({providerId, model, provider, promptText, promptChars, maxTokens})` → `{kind, kindLabel, inputTokens, outputTokens, costUsd, priced, note}`. `billingOf()`: 로컬 브리지 → local($0), 단가표 모델 → api(단가 계산), `provider.freeTier` → free($0), providerId 없음(MANUAL) → subscription($0), 그 외 → unknown(`costUsd:null`).
+- `costFromTokens` · `formatUsd`(null → '확인 필요', 0 → '$0.00') · `formatTokens`.
+- `state.cost.records[]` — `recordUsage(state, {taskId, stepIndex, memberId, memberName, providerId, providerLabel, model, provider, inputTokens, outputTokens, source, ...})`가 id·at·kind·kindLabel·costUsd·estimated:true를 채워 push(최대 500개). 기록 지점: `runApiStep` 성공(실제 `usage` 토큰, source `step`) · `runReviewAi`(source `review`) · `wf-ai-request`(source `codeedit`).
+- `costTotals(state, {taskId, since})` → `{count, usd, unknownCalls, byKind}`. 화면의 '세션 누적'은 앱 메모리 `ui.sessionStartedAt`(탭 로드 시각) 이후 기록이다.
+- `budgetWarnUsd(state)`(0이면 비활성) · `budgetCheck(state, estimate, {taskId, since})` → `{enabled, warnUsd, soFarUsd, estimateUsd, projectedUsd, exceeded, unknownEstimate}`(추정 단가가 없으면 금액 비교 대신 누적 ≥ 상한일 때만 exceeded).
+- `requestApiRun(task, step, member)` — 실행 전 `estimateCallCost` + `budgetCheck`; 초과면 `approvalConfirm({kinds:['COST_INCREASE'], action:'do-api-budget-run'})` 확인 모달(취소는 REJECTED·호출 0건, 확인 `do-api-budget-run` 후에만 `runApiStep`). 무료·로컬·구독은 $0이라 바로 실행.
+- 화면 — 작업 상세 `#cost-card`(이 작업 누적·세션 누적·전체 기록, kind별 내역, 최근 기록 5건, 예산 상한 안내), 단계 카드 `[data-cost-preview]`, 설정 `#budget-card`(`[data-input="budget-warn-usd"]`·`save-budget`), 검수 카드 `[data-review-cost]`.
+
+### 4.10 통합 오케스트레이션 파이프라인 (`js/orchestrator.js`, v1.11.0 · Phase 11)
+
+- `ORCH_STAGES` 9단계: `plan` 기획 · `assign` 분배 · `lock` 파일 락 · `code` 코드 수정 요청 · `diff` Diff · `review` 검수 · `approval` 승인 대기 · `commit` 커밋·PR · `done` 완료. `ORCH_STAGE_STATUS = done|current|pending|blocked|skipped`.
+- `orchestrationState({task, state, wf, opts:{isApiMember, hasKey}})` → `{stages[{key,label,hint,status,detail,isCurrent}], currentKey, next, pct, doneCount, total}`.
+  - `plan`: 기획(requirements·ux·design) 단계 완료 여부. `assign`: `startedAt` 또는 RUNNING/DONE 또는 단계 착수 여부. `lock`: `LOCKS.locksHeldByTask`가 scopeFiles를 모두 쥐었거나 착수 후 단계 완료로 락 단계를 지났으면 done(충돌 수 detail). `code`: 개발 단계 결과 또는 워크플로 AI 수정 결과. `diff`: `wf.original !== wf.draft` 또는 `task.github.commit/pr`, 핵심 단계가 다 끝났는데 Diff가 없으면 `skipped`("단계 결과로 검수 진행").
+  - `review`: `review_passed`→done, `review_failed`→blocked, 미판정→pending. `approval`: PENDING 승인 존재 시 detail, COMMIT/PR APPROVED → done. `commit`: `github.pr/commit`·stage pr/merge/release·phase PR_OPEN/MERGED → done. `done`: `task.status DONE` 또는 MERGED 기준(단계 완료만으로 파생된 phase DONE은 커밋·PR을 건너뛰지 않는다).
+  - `next` — `review_failed` → `review-rework`; 미착수 PLANNED → `orch-start`; 진행 가능한 단계(READY/WORKING/WAITING_FOR_INPUT) → API 멤버+키 있으면 `api-run`(원클릭 실제 호출·예산 상한 확인 모달 유지), 아니면 `open-paste`/`copy-prompt`; 단계 종료 후 미검수 → `orch-review`; 통과 후 PR 전 → 워크플로 열기(`orch-workflow`) 또는 wf 수정안 있으면 `orch-commit`(확인 모달); PR/완료 → `none`("GitHub에서 수동 병합·자동 merge 없음").
+- 화면·동작 — 작업 상세 `#orch-card`(`orchStagesHtml`·`orchNextHtml`, 9단계 칩 `[data-orch-stage]`, `[data-orch-next]`, `orch-run` 버튼), 워크플로 `#wf-orch-card`(연결 Task 상태). `actions['orch-run']`이 다음 액션을 실행하고, `orch-commit`은 `wf-commit`(= `approvalConfirm()` 커밋·PR 확인 모달)을 그대로 쓴다. 자동 merge 없음.
 
 ## 5. 외부 연동
 
@@ -277,7 +324,9 @@ ai-office/
 python3 tests/verify.py     # 로컬 서버 기동 → 헤드리스 검증 → 서버 종료
 ```
 
-- 1440×900·390×844(신규 v1.5.0·v1.6.0 화면은 360×640 추가)에서 11개 라우트(`#/meeting` 포함) 가로 넘침 0px, 콘솔/페이지 오류 0건, ES 모듈 13개 로드(2026-12-19 기준 291항목).
+- 1440×900·390×844(신규 v1.5.0·v1.6.0 화면은 360×640 추가)에서 11개 라우트(`#/meeting` 포함) 가로 넘침 0px, 콘솔/페이지 오류 0건, ES 모듈 16개 로드(2026-12-19 기준 323항목).
+- v1.11.0(Phase 9·10·11 + PR #9 메모 2건): `hasSpeakerHead` 괄호·`·` 조각 형태, `parseCodeWorkResult().structured` 핵심 섹션 라벨 판정, review 체크리스트 5종·테스트 스냅샷·`review_passed`/`review_failed`·`NEEDS_FIX` 전이·재수정 루프(`IN_PROGRESS`·개발 단계 READY)·[검수 결과] 파서·`reviewGuard`, 모킹된 AI 검수(프롬프트 맥락·5항목 적용·실패 전이·가드/키 없음/401 실제 오류·호출 0건), 비용 모듈(요금제 5구분·예상 토큰·단가 근사·누적·예산 검사)·실행 전 미리보기·예산 초과 확인 모달(COST_INCREASE)·설정 예산 저장, orchestrationState 9단계·다음 권장 액션·작업 상세 `#orch-card`/`#review-card`/`#cost-card`·원클릭 API 실행·워크플로 `#wf-orch-card`/`#wf-review-card`·Diff 문맥 AI 검수, 1440·390 넘침 0px(총 291항목 → 319항목 → 검수 보강 4항목 323항목).
+- **v1.11.0 검수 보강(까비)**: Phase 9 검수 카드 XSS — 테스트 스냅샷 명령·결과와 템플릿 외 AI 검수 응답의 `<img onerror>`·`<script>`가 이스케이프되어 실행되지 않고 원문으로만 보이며 판정을 바꾸지 않음(`REVIEW_AI_UNSTRUCTURED`), AI 검수 진행 중 버튼 잠김·강제 재클릭 무시(실제 호출 1건, `ui.reviewRun` 가드), 파일 락 경합 — 다른 작업이 scopeFiles를 락 중이면 `충돌 1` 표시·시작 전 lock 단계 미완료·내 작업이 쥐면 `1/1` 완료.
 - v1.10.0(Phase 6 + PR #8 메모 4건): `[코드 작업 결과]` 파서(전체 코드/패치)·scopeFiles 판정·`codeEditGuard`(canWrite/canReview/canCommit/담당 프로젝트/canMerge false)·`memberStatus` 오류 우선·`kkabi` 별칭 감지,
   워크플로 AI 수정 요청 카드·맥락 칩·`scopeFiles 외 파일` 경고 배지·화면 권한/커밋 가드, 모킹된 OpenAI 수정 요청 1건(원문·AI/MASTER.md 캐시·요구사항·LOCKED FILES·추가 지시·템플릿·Idempotency-Key),
   구조화 결과·편집기/Diff 자동 채움(+1/-1)·파일 링크·패치 미자동 적용, 확인 모달 경고·취소 거절·확인 후에만 브랜치/커밋/PR(merge 없음), 삭제한 시드 멤버 재추가 방지·legacy 1회 merge,

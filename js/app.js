@@ -60,17 +60,20 @@ import {
   memberProjects,
   memberAssignedToProject,
   TEAM_PRESETS,
-} from './data.js?v=1.10.0';
-import { planTask, PLAN_SAMPLES } from './planner.js?v=1.10.0';
-import * as W from './workflow.js?v=1.10.0';
-import * as GH from './github.js?v=1.10.0';
-import * as LLM from './llm.js?v=1.10.0';
-import * as D from './diff.js?v=1.10.0';
-import * as KEYS from './keyshare.js?v=1.10.0';
-import * as RELAY from './relay.js?v=1.10.0';
-import * as IDEM from './idem.js?v=1.10.0';
-import * as LOCKS from './locks.js?v=1.10.0';
-import * as NOTION from './notion.js?v=1.10.0';
+} from './data.js?v=1.11.0';
+import { planTask, PLAN_SAMPLES } from './planner.js?v=1.11.0';
+import * as W from './workflow.js?v=1.11.0';
+import * as GH from './github.js?v=1.11.0';
+import * as LLM from './llm.js?v=1.11.0';
+import * as D from './diff.js?v=1.11.0';
+import * as KEYS from './keyshare.js?v=1.11.0';
+import * as RELAY from './relay.js?v=1.11.0';
+import * as IDEM from './idem.js?v=1.11.0';
+import * as LOCKS from './locks.js?v=1.11.0';
+import * as NOTION from './notion.js?v=1.11.0';
+import * as REVIEW from './review.js?v=1.11.0';
+import * as COST from './cost.js?v=1.11.0';
+import * as ORCH from './orchestrator.js?v=1.11.0';
 
 /* ── State ───────────────────────────────────────────────────────────────── */
 
@@ -110,6 +113,10 @@ const ui = {
   // v1.9.0 — AI 회의실(#/meeting) 선택 상태(세션 메모리)와 마지막으로 만든 안건 초안
   meeting: null, // { projectId, taskId, conclusion }
   lastAgenda: '', // 마지막으로 만든 안건 Markdown(복사·검증용, localStorage 아님)
+  // v1.11.0 (Phase 9·10) — AI 검수 선택/진행(세션 메모리), 세션 누적 비용 시작 시각
+  reviewSel: {}, // taskId -> memberId
+  reviewRun: null, // { taskId, memberId } while an AI review call is in flight
+  sessionStartedAt: nowIso(),
 };
 
 /* ── Utilities ───────────────────────────────────────────────────────────── */
@@ -586,7 +593,7 @@ function viewDashboard() {
     <section class="hero">
       <div class="hero-top">
         <div>
-          <div class="eyebrow">AI OFFICE · v1.10</div>
+          <div class="eyebrow">AI OFFICE · v1.11</div>
           <h1>여러 AI를 한 팀처럼 굴리는 작업실</h1>
           <p>기획(ChatGPT) → 디자인(Muse) → 개발(Pickle 1) → QA(Pickle 2) → 모션(Kling) → 저장(GitHub).
           각 단계의 결과가 다음 AI의 작업 카드에 자동으로 이어집니다.</p>
@@ -1058,15 +1065,39 @@ function clipText(text, max = PAR_TEXT_CAP) {
 /**
  * v1.10.0 (PR #8 메모 ③) — 응답 첫 줄에 이미 `[이름]` 머리말이 있으면
  * 병렬·비교 결과 패널의 .speaker-prefix 를 중복 표시하지 않는다.
+ * v1.11.0 (PR #9 메모 ①) — 정확 일치뿐 아니라 다음 형태도 머리말이 있는 것으로 본다.
+ *   · `[까바]` vs 이름 `까바 (@kkaba1)` (괄호 부가정보 제거)
+ *   · `[요구사항 분석 · 까바]` · `[까바 · gpt-4o-mini]` (`·` 등으로 나뉜 조각 중 하나가 이름)
  */
 function hasSpeakerHead(text, name) {
   const t = String(text || '').replace(/^\s+/, '');
   const n = String(name || '').trim();
   if (!t || !n) return false;
-  const m = t.match(/^\[([^\]\n]{1,60})\]/);
+  const m = t.match(/^\[([^\]\n]{1,80})\]/);
   if (!m) return false;
   const norm = (x) => String(x || '').replace(/\s+/g, '').toLowerCase();
-  return norm(m[1]) === norm(n);
+  const unParen = (x) => String(x || '').replace(/[\(（][^)）]*[\)）]/g, '').trim();
+  const head = m[1];
+  const names = new Set([norm(n), norm(unParen(n))].filter(Boolean));
+  const heads = new Set([norm(head), norm(unParen(head))].filter(Boolean));
+  head.split(/[·|/,:：—]+/).forEach((part) => {
+    const a = norm(part);
+    const b = norm(unParen(part));
+    if (a) heads.add(a);
+    if (b) heads.add(b);
+  });
+  head.split(/[\s·|/,:：—]+/).forEach((part) => {
+    const a = norm(part);
+    const b = norm(unParen(part));
+    if (a) heads.add(a);
+    if (b) heads.add(b);
+  });
+  for (const h of heads) {
+    for (const nm of names) {
+      if (h === nm) return true;
+    }
+  }
+  return false;
 }
 
 const PAR_STATUS_LABEL = { OK: 'OK', ERROR: '오류', NO_KEY: '키 없음' };
@@ -1568,6 +1599,605 @@ function taskLogCard(task) {
     </div>`;
 }
 
+/* ── v1.11.0 (Phase 9·10·11) · 검수·테스트 실행기 · 예상 비용 · 통합 오케스트레이션 ── */
+
+function reviewCandidates(p) {
+  const rows = [];
+  (state.team || []).forEach((m) => {
+    if (!m || m.id === 'github') return;
+    const api = LLM.isApiMember(m);
+    if (m.connectionType !== 'API' && !api) return;
+    const guard = REVIEW.reviewGuard(state, m, p ? p.id : '');
+    const hasKey = Boolean(LLM.getMemberKey(m.id));
+    let reason = '';
+    if (!api) reason = 'API 호출 대상 아님(릴레이 필요 또는 미지원)';
+    else if (!guard.ok) reason = guard.message;
+    else if (!hasKey) reason = `${LLM.providerLabel(m)} API 키 없음`;
+    rows.push({ member: m, api, hasKey, guard, eligible: api && guard.ok && hasKey, reason });
+  });
+  return rows;
+}
+
+function reviewSelected(p, task) {
+  const cands = reviewCandidates(p);
+  const eligible = cands.filter((c) => c.eligible);
+  if (!cands.length) return { cands, row: null, eligible };
+  const saved = task && ui.reviewSel[task.id];
+  if (saved) {
+    // 사용자가 고른 멤버가 막힌 멤버(canReview 없음·키 없음)여도 그대로 선택해 이유를 보여 준다.
+    const hit = cands.find((c) => c.member.id === saved);
+    if (hit) return { cands, row: hit, eligible };
+  }
+  const reviewStep = task ? (task.steps || []).find((s) => s && ['review', 'qa', 'test'].includes(s.key)) : null;
+  if (reviewStep) {
+    const hit = eligible.find((c) => c.member.id === reviewStep.role);
+    if (hit) return { cands, row: hit, eligible };
+  }
+  return { cands, row: eligible[0] || cands[0], eligible };
+}
+
+/** 검수 프롬프트에 넣을 현재 워크플로 Diff 문맥(있으면). */
+function reviewPromptContext(task, wf = null) {
+  const use = wf && task && wf.fromTask === task.id ? wf : null;
+  let file = '';
+  let original = '';
+  let draft = '';
+  let diffText = '';
+  if (use && use.file) {
+    file = use.file;
+    original = use.original || '';
+    draft = use.draft || '';
+    if (original !== draft) {
+      try {
+        diffText = D.toUnifiedText(D.diffLines(original, draft), { path: file });
+      } catch (err) {
+        diffText = '';
+      }
+    }
+  }
+  return { file, original, draft, diffText };
+}
+
+function reviewCard(task, opts = {}) {
+  const scope = opts.scope === 'wf' ? 'wf' : 'task';
+  const cardId = scope === 'wf' ? 'wf-review-card' : 'review-card';
+  const p = projectById(state, task.projectId);
+  const r = REVIEW.reviewEnsure(task);
+  const items = REVIEW.reviewChecklistState(task);
+  const totals = REVIEW.reviewTotals(task);
+  const verdict = r.verdict || '';
+  const verdictBadge = verdict
+    ? `<span class="badge badge-${verdict === REVIEW.REVIEW_VERDICT.PASSED ? 'ok' : 'fail'}" data-review-verdict="${esc(verdict)}">${esc(verdict)}</span>`
+    : `<span class="badge badge-skip" data-review-verdict="">미판정</span>`;
+  const sel = reviewSelected(p, task);
+  const selRow = sel.row || sel.fallback || null;
+  const selMember = selRow ? selRow.member : null;
+  const running = Boolean(ui.reviewRun && ui.reviewRun.taskId === task.id);
+  const blocked = sel.cands.filter((c) => !c.eligible);
+  const blockedNote = blocked.length
+    ? `<div class="hint wf-ai-blocked" data-review-blocked>${blocked
+        .slice(0, 5)
+        .map((c) => `${esc(c.member.name)} — ${esc(c.reason || '사용 불가')}`)
+        .join(' · ')}${blocked.length > 5 ? ` 外 ${blocked.length - 5}명` : ''}</div>`
+    : '';
+  const options = sel.cands.length
+    ? sel.cands
+        .map(
+          (c) =>
+            `<option value="${esc(c.member.id)}" ${selMember && selMember.id === c.member.id ? 'selected' : ''}>${esc(c.member.name)} · ${esc(
+              LLM.providerLabel(c.member),
+            )}${LLM.resolveModel(c.member) ? ` · ${esc(LLM.resolveModel(c.member))}` : ''}${c.eligible ? '' : ` — ${esc(c.reason || '사용 불가')}`}</option>`,
+        )
+        .join('')
+    : '<option value="">API 멤버 없음</option>';
+
+  // 실행 전 예상 비용 미리보기(로컬 추정치)
+  let estHtml = '';
+  if (selMember) {
+    const ctx = reviewPromptContext(task, opts.wf || (scope === 'wf' ? ui.wf : null));
+    const prompt = REVIEW.buildReviewPrompt({ task, project: p, state, member: selMember, ...ctx });
+    const prov = LLM.providerOf(selMember);
+    const est = COST.estimateCallCost({
+      providerId: prov ? prov.id : '',
+      model: LLM.resolveModel(selMember),
+      provider: prov,
+      promptText: prompt,
+      maxTokens: LLM.MAX_TOKENS,
+    });
+    estHtml = `<div class="hint" data-review-cost>예상 비용 ${esc(COST.formatUsd(est.costUsd))} (${esc(est.kindLabel)}) · 토큰 in ${COST.formatTokens(est.inputTokens)} / out ${COST.formatTokens(est.outputTokens)} · 로컬 추정치</div>`;
+  }
+
+  const ai = r.ai || null;
+  let aiStatus = '';
+  if (ai && ai.status === 'running') {
+    aiStatus = `<div class="notice" data-review-ai-status="running"><span class="n-icon">⏳</span><div><strong>${esc(ai.memberName || 'AI')}에게 AI 검수를 요청했습니다…</strong> 응답이 오면 [검수 결과]로 정리해 보여 줍니다.${
+      ai.idemKey ? `<div class="hint mono">Idempotency-Key ${esc(ai.idemKey)}</div>` : ''
+    }</div></div>`;
+  } else if (ai && ai.status === 'error') {
+    aiStatus = `<div class="notice err" data-review-ai-status="error"><span class="n-icon">✕</span><div><strong>AI 검수 요청이 실패했습니다${ai.code ? ` (${esc(ai.code)})` : ''}</strong><div>${esc(ai.error || '알 수 없는 오류')}</div><div class="hint">가짜 판정은 만들지 않았습니다. 키·검수 권한(canReview)·담당 프로젝트를 확인한 뒤 다시 요청하세요.</div></div></div>`;
+  } else if (ai && ai.status === 'done') {
+    const parsed = ai.parsed || REVIEW.parseReviewResult(ai.raw || '');
+    const metaRow = `<div class="tag-row" data-review-ai-meta><span class="badge badge-api">${esc(ai.providerLabel || 'API')}${ai.model ? ` · ${esc(ai.model)}` : ''}</span>${
+      ai.latencyMs ? `<span class="tag">${(ai.latencyMs / 1000).toFixed(1)}s</span>` : ''
+    }${ai.usage && ai.usage.outputTokens ? `<span class="tag">out ${esc(String(ai.usage.outputTokens))} tokens</span>` : ''}${
+      ai.idemKey ? `<span class="tag mono">Idempotency-Key ${esc(ai.idemKey)}</span>` : ''
+    }</div>`;
+    const rawBlock = `<details class="cwr-raw"><summary>응답 원문 보기 (${(ai.raw || '').length.toLocaleString()}자)</summary><pre class="cwr-code">${esc(clipText(ai.raw || '', 14000))}</pre></details>`;
+    if (!parsed.structured) {
+      aiStatus = `<div class="code-work-result" data-review-ai-result="0" data-review-ai-status="done">${metaRow}<div class="notice warn"><span class="n-icon">⚠️</span><div><strong>응답이 [검수 결과] 표준 템플릿 형식과 다릅니다.</strong> 판정을 자동 적용하지 않았으니 원문을 확인하세요.</div></div>${rawBlock}</div>`;
+    } else {
+      const checkRows = REVIEW.REVIEW_CHECKLIST.map((item, i) => {
+        const c = (parsed.checks || {})[item.key];
+        const st = c ? c.status : 'UNKNOWN';
+        const tone = st === 'PASS' ? 'ok' : st === 'FAIL' ? 'fail' : 'skip';
+        return `<div class="data-row" data-review-ai-check="${esc(item.key)}"><div class="dr-main"><div class="dr-title">${i + 1}) ${esc(item.label)} <span class="badge badge-${tone}">${esc(st)}</span></div><div class="dr-sub">${esc((c && c.note) || '—')}</div></div></div>`;
+      }).join('');
+      const vTone = parsed.verdict === REVIEW.REVIEW_VERDICT.PASSED ? 'ok' : parsed.verdict === REVIEW.REVIEW_VERDICT.FAILED ? 'fail' : 'work';
+      aiStatus = `<div class="code-work-result" data-review-ai-result="1" data-review-ai-status="done">
+          <div class="cwr-head"><span class="badge badge-ok">[검수 결과]</span><span class="badge badge-${vTone}" data-review-ai-verdict>${esc(parsed.verdict || '판정 없음')}</span></div>
+          ${metaRow}
+          <div class="data-list">${checkRows}</div>
+          ${parsed.summary ? `<div class="hint">${esc(parsed.summary)}</div>` : ''}
+          ${rawBlock}
+        </div>`;
+    }
+  }
+
+  const checklistHtml = items
+    .map(
+      (item) => `<div class="review-item" data-review-item="${esc(item.key)}" data-status="${esc(item.status)}">
+        <div class="review-item-main"><strong>${esc(item.label)}</strong><span class="hint">${esc(item.hint)}</span></div>
+        <div class="chip-row">
+          ${['PASS', 'FAIL', 'PENDING']
+            .map(
+              (st) => `<button class="chip ${item.status === st ? 'is-on' : ''}" type="button" data-action="review-item" data-task="${esc(task.id)}" data-key="${esc(item.key)}" data-status="${st}">${st === 'PENDING' ? '미확인' : st}</button>`,
+            )
+            .join('')}
+        </div>
+      </div>`,
+    )
+    .join('');
+
+  const testsHtml = r.tests.length
+    ? `<div class="data-list">${r.tests
+        .slice()
+        .reverse()
+        .map((t) => {
+          const tone = t.status === 'PASS' ? 'ok' : t.status === 'FAIL' ? 'fail' : 'skip';
+          return `<div class="data-row" data-review-test="${esc(t.id)}">
+            <div class="dr-main">
+              <div class="dr-title"><span class="badge badge-${tone}">${esc(t.status)}</span> <span class="mono">${esc(t.command || '(명령 없음)')}</span></div>
+              ${t.result ? `<pre class="review-test-result">${esc(clipText(t.result, 1200))}</pre>` : ''}
+              <div class="dr-sub"><span>${esc(fmtDate(t.at))}</span><span>·</span><span>${esc(t.by || 'user')}</span>${t.note ? `<span>·</span><span>${esc(t.note)}</span>` : ''}</div>
+            </div>
+            <button class="btn btn-sm btn-ghost" type="button" data-action="review-test-remove" data-task="${esc(task.id)}" data-test="${esc(t.id)}">삭제</button>
+          </div>`;
+        })
+        .join('')}</div>`
+    : `<div class="empty small">테스트 실행 명령·결과 스냅샷이 아직 없습니다.</div>`;
+
+  const historyHtml = r.history.length
+    ? `<div class="rev-history" data-review-history>${r.history
+        .slice(-4)
+        .reverse()
+        .map(
+          (h) => `<div class="rev-item"><span class="badge badge-${h.verdict === REVIEW.REVIEW_VERDICT.PASSED ? 'ok' : 'fail'}">${esc(h.verdict)}</span> ${esc(fmtDate(h.at))} <span class="muted small">${esc(h.by || h.actor || 'user')}${h.source === 'AI_REVIEW' ? ' · AI' : ''}${h.note ? ` · ${esc(h.note)}` : ''}</span></div>`,
+        )
+        .join('')}</div>`
+    : '';
+
+  const reworkVisible = verdict === REVIEW.REVIEW_VERDICT.FAILED || task.phase === TASK_PHASE.NEEDS_FIX || (r.history.length && r.history[r.history.length - 1].verdict === REVIEW.REVIEW_VERDICT.FAILED);
+  const scopeHint = scope === 'wf' ? '현재 파일·Diff 문맥을 함께 보냅니다.' : '';
+  const aiDisabled = running || !sel.cands.length;
+  const selGuard = selMember ? REVIEW.reviewGuard(state, selMember, p ? p.id : '') : null;
+
+  return `
+    <div class="card review-card" id="${cardId}" data-review-scope="${scope}">
+      <div class="card-head">
+        <h2>검수·테스트 실행기 <span class="count">Phase 9</span></h2>
+        <span class="tag-row">${verdictBadge}<span class="badge badge-idle">PASS ${totals.PASS} · FAIL ${totals.FAIL} · 미확인 ${totals.PENDING}</span></span>
+      </div>
+      <div class="card-body stack" style="gap:10px">
+        <div class="hint">체크리스트(기능·보안·테스트·회귀·scopeFiles 준수)와 판정을 <span class="mono">task.review</span>에 기록합니다. <strong>review_failed</strong>는 단계 상태를 <strong>수정 필요(NEEDS_FIX)</strong>로 되돌리고 재수정 루프로 이어집니다.</div>
+        <div class="review-checklist" data-review-checklist>${checklistHtml}</div>
+        <div class="field">
+          <label for="${cardId}-note">검수 메모</label>
+          <input id="${cardId}-note" class="input" data-input="review-note" data-task="${esc(task.id)}" value="${esc(r.note || '')}" placeholder="통과/실패 이유, 남은 위험 한 줄" autocomplete="off" />
+        </div>
+        <div class="page-actions">
+          <button class="btn btn-sm btn-primary" type="button" data-action="review-verdict" data-task="${esc(task.id)}" data-verdict="review_passed">review_passed — 통과</button>
+          <button class="btn btn-sm btn-danger" type="button" data-action="review-verdict" data-task="${esc(task.id)}" data-verdict="review_failed">review_failed — 실패</button>
+          ${reworkVisible ? `<button class="btn btn-sm" type="button" data-action="review-rework" data-task="${esc(task.id)}">↺ 재수정 루프 시작 (IN_PROGRESS)</button>` : ''}
+          <span class="hint">${scopeHint} 판정은 기록이며 승인·커밋·자동 merge를 대신하지 않습니다.</span>
+        </div>
+        ${historyHtml}
+
+        <div class="section-title">테스트 실행 명령 · 결과 스냅샷 <span class="count">${r.tests.length}개</span></div>
+        ${testsHtml}
+        <div class="review-test-form">
+          <input class="input mono" data-input="review-test-command" data-task="${esc(task.id)}" placeholder="예: python3 tests/verify.py" autocomplete="off" />
+          <select class="select" data-input="review-test-status" data-task="${esc(task.id)}" aria-label="테스트 결과">
+            <option value="UNKNOWN">결과 미확인</option>
+            <option value="PASS">PASS</option>
+            <option value="FAIL">FAIL</option>
+          </select>
+          <textarea class="textarea" data-input="review-test-result" data-task="${esc(task.id)}" placeholder="실행 결과 요약(실제 출력만)"></textarea>
+          <button class="btn btn-sm" type="button" data-action="review-test-add" data-task="${esc(task.id)}">테스트 스냅샷 추가</button>
+        </div>
+
+        <div class="section-title">AI 자동 검수 <span class="count">canReview · 담당 프로젝트</span></div>
+        <div class="wf-ai-controls">
+          <label class="wf-ai-field"><span class="label">검수 AI</span>
+            <select class="select" data-change="review-ai-member" data-task="${esc(task.id)}" aria-label="검수 AI" ${sel.cands.length ? '' : 'disabled'}>${options}</select>
+          </label>
+        </div>
+        ${selMember && selGuard ? `<div class="wf-ai-member-meta"><span class="hint">${esc(selMember.name)} · 담당 프로젝트: ${esc(memberProjectLabel(selMember))}</span> ${memberPermissionsHtml(selMember)}${selGuard.ok ? '' : `<div class="hint wf-warn">${esc(selGuard.message)}</div>`}</div>` : ''}
+        ${blockedNote}
+        ${estHtml}
+        <div class="page-actions">
+          <button class="btn btn-sm btn-primary" type="button" data-action="review-ai-run" data-task="${esc(task.id)}" data-scope="${scope}" ${aiDisabled ? 'disabled' : ''}>${running ? '검수 중…' : '🔎 AI 자동 검수 요청'}</button>
+          <span class="hint">${running ? '응답 대기 중…' : !sel.cands.length ? 'API 키·검수 권한(canReview)·담당 프로젝트를 확인하세요.' : '키가 없거나 권한이 없으면 가짜 판정 없이 실제 오류만 표시합니다.'}</span>
+        </div>
+        ${aiStatus}
+      </div>
+    </div>`;
+}
+
+function costBreakdownHtml(totals) {
+  const kinds = [
+    ['free', '무료 티어'],
+    ['subscription', '구독/수동'],
+    ['api', 'API 키(유료)'],
+    ['local', '로컬 브리지'],
+    ['unknown', '단가 미등록'],
+  ];
+  return `<div class="tag-row" data-cost-breakdown>${kinds
+    .map(([k, label]) => {
+      const row = totals.byKind[k] || { count: 0, usd: 0 };
+      if (!row.count) return '';
+      return `<span class="tag" data-cost-kind="${k}">${esc(label)} ${row.count}회${k === 'api' ? ` · ${esc(COST.formatUsd(row.usd))}` : ''}</span>`;
+    })
+    .join('')}${totals.unknownCalls ? `<span class="tag">단가 미등록 ${totals.unknownCalls}회 — 확인 필요</span>` : ''}</div>`;
+}
+
+function costCard(task) {
+  const taskTotals = COST.costTotals(state, { taskId: task.id });
+  const sessionTotals = COST.costTotals(state, { since: ui.sessionStartedAt });
+  const allTotals = COST.costTotals(state);
+  const warnUsd = COST.budgetWarnUsd(state);
+  const records = COST.costRoot(state)
+    .records.filter((r) => r && r.taskId === task.id)
+    .slice(-5)
+    .reverse();
+  const sessionOver = warnUsd > 0 && sessionTotals.usd >= warnUsd;
+  return `
+    <div class="card" id="cost-card">
+      <div class="card-head">
+        <h2>예상 비용 <span class="count">Phase 10</span></h2>
+        <span class="badge badge-idle" title="${esc(COST.NOTICE)}">로컬 추정치</span>
+      </div>
+      <div class="card-body stack" style="gap:8px">
+        <div class="cost-totals">
+          <div class="cost-total" data-cost-task-total="${esc(COST.formatUsd(taskTotals.usd))}"><span>이 작업 누적</span><strong>${esc(COST.formatUsd(taskTotals.usd))}</strong><small>${taskTotals.count}회${taskTotals.unknownCalls ? ` · 미등록 ${taskTotals.unknownCalls}회` : ''}</small></div>
+          <div class="cost-total" data-cost-session-total="${esc(COST.formatUsd(sessionTotals.usd))}"><span>세션 누적</span><strong>${esc(COST.formatUsd(sessionTotals.usd))}</strong><small>이 탭을 연 뒤 ${sessionTotals.count}회</small></div>
+          <div class="cost-total"><span>전체 기록</span><strong>${esc(COST.formatUsd(allTotals.usd))}</strong><small>${allTotals.count}회</small></div>
+        </div>
+        ${costBreakdownHtml(taskTotals)}
+        <div class="hint">예산 상한(경고) <strong>${warnUsd > 0 ? esc(COST.formatUsd(warnUsd)) : '비활성'}</strong> — <a href="#/settings">설정</a>에서 바꿉니다.${sessionOver ? ' <span class="badge badge-work">세션 누적이 상한 이상</span>' : ''}</div>
+        ${sessionOver ? `<div class="notice warn"><span class="n-icon">💸</span><div>세션 누적 예상 비용이 경고 상한을 넘었습니다 — 다음 API 실행 전에 확인 모달이 열립니다.</div></div>` : ''}
+        ${
+          records.length
+            ? `<div class="data-list">${records
+                .map(
+                  (r) => `<div class="data-row" data-cost-record="${esc(r.id)}">
+                    <div class="dr-main">
+                      <div class="dr-title">${esc(r.source === 'step' ? `${r.stepIndex ? `${r.stepIndex}단계 ` : ''}단계 API${r.stepIndex ? '' : ''}` : r.source === 'review' ? 'AI 검수' : r.source === 'codeedit' ? '코드 수정 요청' : r.source)} <span class="badge badge-${r.kind === 'api' ? 'api' : r.kind === 'unknown' ? 'work' : 'skip'}">${esc(r.kindLabel || r.kind)}</span></div>
+                      <div class="dr-sub">${esc(r.memberName || r.memberId || 'AI')} · ${esc(r.model || '')} · in ${esc(String(r.inputTokens || 0))} / out ${esc(String(r.outputTokens || 0))} tokens · <strong>${esc(COST.formatUsd(r.costUsd))}</strong></div>
+                      <div class="dr-sub"><span>${esc(fmtDate(r.at))}</span></div>
+                    </div>
+                  </div>`,
+                )
+                .join('')}</div>`
+            : '<div class="empty small">이 작업의 API 실행 기록이 아직 없습니다.</div>'
+        }
+        <div class="hint">${esc(COST.COST_NOTICE)} ${esc(COST.COST_BASIS_NOTE)}</div>
+      </div>
+    </div>`;
+}
+
+/** 단계 카드 안의 실행 전 예상 비용 미리보기. */
+function stepCostPreview(task, step, member) {
+  const prov = LLM.providerOf(member);
+  const card = W.buildTaskCard(task, step, state);
+  const est = COST.estimateCallCost({
+    providerId: prov ? prov.id : '',
+    model: LLM.resolveModel(member),
+    provider: prov,
+    promptText: card,
+    maxTokens: LLM.MAX_TOKENS,
+  });
+  const check = COST.budgetCheck(state, est, { since: ui.sessionStartedAt });
+  return `<div class="hint cost-preview" data-cost-preview="${esc(COST.formatUsd(est.costUsd))}">실행 전 예상 — 토큰 in ${COST.formatTokens(est.inputTokens)} / out ${COST.formatTokens(
+    est.outputTokens,
+  )} · 예상 비용 <strong>${esc(COST.formatUsd(est.costUsd))}</strong> (${esc(est.kindLabel)}) · 로컬 추정치${
+    check.enabled ? ` · 세션 누적 ${esc(COST.formatUsd(check.soFarUsd))} / 상한 ${esc(COST.formatUsd(check.warnUsd))}` : ' · 예산 경고 꺼짐'
+  }${check.exceeded ? ' <span class="badge badge-work">상한 초과 — 확인 모달</span>' : ''}</div>`;
+}
+
+function orchOpts() {
+  return {
+    isApiMember: (m) => Boolean(m && LLM.isApiMember(m)),
+    hasKey: (id) => Boolean(LLM.getMemberKey(id)),
+  };
+}
+
+function orchStateFor(task) {
+  const wf = ui.wf && ui.wf.fromTask === task.id ? ui.wf : null;
+  return ORCH.orchestrationState({ task, state, wf, opts: orchOpts() });
+}
+
+function orchStageClass(status) {
+  if (status === 'done') return 'ok';
+  if (status === 'current') return 'work';
+  if (status === 'blocked') return 'fail';
+  if (status === 'skipped') return 'skip';
+  return 'idle';
+}
+
+function orchStagesHtml(o) {
+  return `<div class="orch-stages" data-orch-progress="${o.pct}">${o.stages
+    .map(
+      (s, i) =>
+        `<span class="orch-stage is-${esc(s.status)}${s.isCurrent ? ' is-current' : ''}" data-orch-stage="${esc(s.key)}" data-status="${esc(s.status)}" title="${esc(s.detail)}"><b>${
+          s.status === 'done' ? '✓' : i + 1
+        }</b>${esc(s.label)}</span>`,
+    )
+    .join('')}</div>`;
+}
+
+function orchNextHtml(task, o, scope) {
+  const next = o.next;
+  if (!next) return '';
+  const cls = next.tone === 'warn' ? 'warn' : next.tone === 'ok' ? 'ok' : '';
+  return `<div class="notice ${cls} orch-next" data-orch-next="${esc(next.key)}">
+    <span class="n-icon">▶</span>
+    <div>
+      <strong>다음 권장 액션 — ${esc(next.label)}</strong>
+      ${next.reason ? `<div class="hint">${esc(next.reason)}</div>` : ''}
+      ${
+        next.buttonLabel
+          ? `<div class="page-actions" style="margin-top:6px"><button class="btn btn-sm btn-primary" type="button" data-action="orch-run" data-task="${esc(task.id)}" data-scope="${esc(scope)}" data-next="${esc(next.key)}">${esc(next.buttonLabel)}</button></div>`
+          : ''
+      }
+    </div>
+  </div>`;
+}
+
+function orchCard(task) {
+  const o = orchStateFor(task);
+  return `
+    <div class="card" id="orch-card" data-orch-scope="task">
+      <div class="card-head">
+        <h2>통합 오케스트레이션 <span class="count">${o.doneCount}/${o.total} · ${o.pct}%</span></h2>
+        <span class="hint">기획 → 분배 → 파일 락 → 코드 수정 요청 → Diff → 검수 → 승인 대기 → 커밋·PR → 완료</span>
+      </div>
+      <div class="card-body stack" style="gap:8px">
+        ${orchStagesHtml(o)}
+        <div class="orch-bar"><i style="width:${o.pct}%"></i></div>
+        ${orchNextHtml(task, o, 'task')}
+        <div class="data-list" data-orch-details>${o.stages
+          .map(
+            (s) => `<div class="data-row" data-orch-detail="${esc(s.key)}">
+              <div class="dr-main"><div class="dr-title">${esc(s.label)} <span class="badge badge-${orchStageClass(s.status)}">${esc(
+                s.status === 'done' ? '완료' : s.status === 'current' ? '지금' : s.status === 'blocked' ? '막힘' : s.status === 'skipped' ? '건너뜀' : '대기',
+              )}</span></div><div class="dr-sub">${esc(s.detail)}</div></div>
+            </div>`,
+          )
+          .join('')}</div>
+        <div class="hint">원클릭 실행은 <strong>API 멤버만 자동 호출</strong>하고, 커밋·PR·Merge는 언제나 <strong>확인 모달(수동 승인)</strong>을 거칩니다(자동 merge 없음).</div>
+      </div>
+    </div>`;
+}
+
+function wfOrchCard(p, wf) {
+  const task = wfLinkedTask(wf);
+  if (!task) {
+    return `<div class="card" id="wf-orch-card" data-orch-scope="wf"><div class="card-head"><h2>통합 오케스트레이션</h2></div><div class="card-body"><div class="empty small">연결 Task를 고르면 이 워크플로가 전체 파이프라인(기획 → 분배 → 파일 락 → 코드 수정 요청 → Diff → 검수 → 승인 → 커밋·PR → 완료)의 어디인지 보여 줍니다.</div></div></div>`;
+  }
+  const o = ORCH.orchestrationState({ task, state, wf, opts: orchOpts() });
+  return `<div class="card" id="wf-orch-card" data-orch-scope="wf">
+    <div class="card-head">
+      <h2>통합 오케스트레이션 <span class="count">${esc(task.id)} · ${o.doneCount}/${o.total} · ${o.pct}%</span></h2>
+      <a class="btn btn-sm btn-ghost" href="#/tasks/${esc(task.id)}">작업 상세</a>
+    </div>
+    <div class="card-body stack" style="gap:8px">
+      ${orchStagesHtml(o)}
+      <div class="orch-bar"><i style="width:${o.pct}%"></i></div>
+      ${orchNextHtml(task, o, 'wf')}
+      <div class="hint">원클릭 실행은 API 멤버만 자동 호출하고, 커밋·PR·Merge는 항상 확인 모달을 거칩니다(자동 merge 없음).</div>
+    </div>
+  </div>`;
+}
+
+function wfReviewCard(p, wf) {
+  const task = wfLinkedTask(wf);
+  if (!task) {
+    return `<div class="card review-card" id="wf-review-card" data-review-scope="wf"><div class="card-head"><h2>검수·테스트 실행기 <span class="count">Phase 9</span></h2></div><div class="card-body"><div class="empty small">연결 Task를 고르면 이 수정안의 검수 체크리스트·판정·테스트 스냅샷·AI 검수(현재 파일 Diff 문맥 포함)를 기록할 수 있습니다.</div></div></div>`;
+  }
+  return reviewCard(task, { scope: 'wf', wf });
+}
+
+/** 카드 안의 입력값을 읽는다(작업 상세·워크플로에 같은 카드가 두 번 보여도 서로 섞이지 않게). */
+function cardField(node, inputName) {
+  const card = (node && node.closest && node.closest('.card')) || document;
+  const el = card.querySelector(`[data-input="${inputName}"]`);
+  return el ? el.value : '';
+}
+
+/**
+ * v1.11.0 (Phase 9) — AI 자동 검수 요청.
+ * canReview·담당 프로젝트 가드 → 키 확인 → 실제 호출 → [검수 결과] 파싱까지.
+ * 실패·키 없음은 실제 오류를 card에 남기고, 가짜 판정을 만들지 않는다.
+ */
+async function runReviewAi(task, member, opts = {}) {
+  if (!task) return;
+  const p = projectById(state, task.projectId);
+  const r = REVIEW.reviewEnsure(task);
+  if (ui.reviewRun && ui.reviewRun.taskId === task.id) {
+    toast('이미 AI 검수 요청이 진행 중입니다.', 'warn');
+    return;
+  }
+  if (!member) {
+    r.ai = { status: 'error', code: 'NO_MEMBER', error: '검수할 AI 멤버가 없습니다. AI 팀에서 API 멤버와 키를 확인하세요.', at: nowIso() };
+    W.activityPush(state, { type: 'REVIEW_ERROR', level: 'err', taskId: task.id, message: `${task.id} AI 검수 요청 실패 (NO_MEMBER) — 검수할 API 멤버가 없습니다.` });
+    save();
+    render();
+    toast('검수할 AI 멤버가 없습니다.', 'err');
+    return;
+  }
+  const guard = REVIEW.reviewGuard(state, member, p ? p.id : '');
+  if (!guard.ok) {
+    r.ai = { status: 'error', code: guard.code, memberId: member.id, memberName: member.name, error: guard.message, at: nowIso() };
+    W.activityPush(state, { type: 'REVIEW_BLOCKED', level: 'warn', actor: member.id, taskId: task.id, message: `${task.id} AI 검수 차단 — ${guard.message}` });
+    save();
+    render();
+    toast(guard.message, 'err');
+    return;
+  }
+  if (!LLM.isApiMember(member) || !LLM.getMemberKey(member.id)) {
+    r.ai = {
+      status: 'error',
+      code: 'NO_KEY',
+      memberId: member.id,
+      memberName: member.name,
+      error: `${member.name} API 키가 없거나 API 호출 대상이 아닙니다. 설정에서 키를 넣어 주세요.`,
+      at: nowIso(),
+    };
+    W.activityPush(state, { type: 'REVIEW_ERROR', level: 'err', actor: member.id, taskId: task.id, message: `${task.id} AI 검수 요청 실패 (NO_KEY): ${member.name} API 키 없음` });
+    save();
+    render();
+    toast('API 키가 없습니다.', 'err');
+    return;
+  }
+  const wfUse = opts.wf && opts.wf.fromTask === task.id ? opts.wf : null;
+  const ctx = reviewPromptContext(task, wfUse);
+  const prompt = REVIEW.buildReviewPrompt({ task, project: p, state, member, ...ctx });
+  const idemKey = IDEM.newRunKey('review');
+  ui.reviewRun = { taskId: task.id, memberId: member.id };
+  r.ai = {
+    status: 'running',
+    memberId: member.id,
+    memberName: member.name,
+    providerLabel: LLM.providerLabel(member),
+    model: LLM.resolveModel(member),
+    at: nowIso(),
+    idemKey,
+    promptChars: prompt.length,
+  };
+  W.activityPush(state, {
+    type: 'REVIEW_REQUESTED',
+    level: 'info',
+    actor: member.id,
+    taskId: task.id,
+    message: `${task.id} — ${member.name}(${LLM.providerLabel(member)})에게 AI 검수를 요청했습니다 (프롬프트 ${prompt.length.toLocaleString()}자 · Idempotency-Key ${idemKey}).`,
+  });
+  save();
+  render();
+  try {
+    const out = await LLM.callReviewRequest({
+      member,
+      prompt,
+      idempotencyKey: idemKey,
+      forceIdempotencyHeader: state.settings.idempotencyHeader === true,
+    });
+    const parsed = REVIEW.parseReviewResult(out.text);
+    ui.reviewRun = null;
+    member.apiStatus = API_STATUS.CONNECTED;
+    COST.recordUsage(state, {
+      taskId: task.id,
+      memberId: member.id,
+      memberName: member.name,
+      providerId: out.providerId,
+      providerLabel: out.providerLabel,
+      model: out.model,
+      provider: LLM.providerOf(member),
+      inputTokens: (out.usage && out.usage.inputTokens) || 0,
+      outputTokens: (out.usage && out.usage.outputTokens) || 0,
+      source: 'review',
+    });
+    r.ai = {
+      status: 'done',
+      memberId: member.id,
+      memberName: member.name,
+      providerLabel: out.providerLabel,
+      model: out.model,
+      latencyMs: out.latencyMs,
+      usage: out.usage,
+      idemKey,
+      at: nowIso(),
+      raw: out.text,
+      parsed,
+    };
+    if (parsed.structured) {
+      Object.keys(parsed.checks || {}).forEach((key) => {
+        const c = parsed.checks[key];
+        if (c && c.status) REVIEW.reviewSetItem(task, key, c.status, c.note || '');
+      });
+      if (parsed.verdict) {
+        const vres = REVIEW.reviewSetVerdict(task, parsed.verdict, state, {
+          note: parsed.summary || '',
+          actor: member.id,
+          memberName: member.name,
+          memberId: member.id,
+          source: 'AI_REVIEW',
+        });
+        r.ai.verdict = parsed.verdict;
+        r.ai.appliedVerdict = Boolean(vres.ok);
+        r.ai.phase = task.phase;
+      }
+    }
+    W.activityPush(state, {
+      type: parsed.structured ? 'REVIEW_AI_DONE' : 'REVIEW_AI_UNSTRUCTURED',
+      level: parsed.structured ? (parsed.verdict === REVIEW.REVIEW_VERDICT.FAILED ? 'warn' : 'success') : 'warn',
+      actor: member.id,
+      taskId: task.id,
+      message: `${task.id} — ${member.name} AI 검수 응답 수신 (${out.text.length.toLocaleString()}자 · ${parsed.structured ? `판정 ${parsed.verdict || '없음'}` : '템플릿 외 응답 — 판정 미적용'}).`,
+    });
+    save();
+    render();
+    toast(
+      parsed.structured
+        ? `AI 검수 완료 — ${parsed.verdict || '판정 없음'}${parsed.verdict === REVIEW.REVIEW_VERDICT.FAILED ? ' (수정 필요로 되돌림)' : ''}`
+        : 'AI 응답이 [검수 결과] 템플릿 형식과 달라 판정을 적용하지 않았습니다.',
+      parsed.structured && parsed.verdict !== REVIEW.REVIEW_VERDICT.FAILED ? 'ok' : 'warn',
+    );
+  } catch (err) {
+    const message = LLM.redactKey((err && err.message) || '알 수 없는 오류', LLM.getMemberKey(member.id));
+    ui.reviewRun = null;
+    if (err && err.code !== 'NO_KEY') member.apiStatus = API_STATUS.ERROR;
+    r.ai = {
+      status: 'error',
+      code: (err && err.code) || 'ERROR',
+      statusCode: (err && err.status) || null,
+      memberId: member.id,
+      memberName: member.name,
+      idemKey,
+      error: message,
+      at: nowIso(),
+    };
+    W.activityPush(state, {
+      type: 'REVIEW_ERROR',
+      level: 'err',
+      actor: member.id,
+      taskId: task.id,
+      message: `${task.id} — ${member.name} AI 검수 실패 (${r.ai.code}): ${message}`,
+    });
+    save();
+    render();
+    toast(`AI 검수 실패: ${message}`, 'err');
+  }
+}
+
 function viewTaskDetail(taskId) {
   const task = taskById(state, taskId);
   if (!task) {
@@ -1655,6 +2285,8 @@ function viewTaskDetail(taskId) {
       </div>
     </div>
 
+    <div style="margin-bottom:14px">${orchCard(task)}</div>
+
     <div class="split">
       <div class="stack">
         <div class="card">
@@ -1724,6 +2356,7 @@ function viewTaskDetail(taskId) {
                 : ''
             }
             ${idemNoticeHtml(task, step)}
+            ${apiMember ? stepCostPreview(task, step, aiMember) : ''}
             ${apiMember && !apiRunning && !LLM.getMemberKey(aiMember.id) ? `<div class="notice warn"><span class="n-icon">🔑</span><div>${esc(LLM.providerLabel(aiMember))} 키가 없습니다. <a href="#/settings">설정</a>에서 키를 넣으면 [▶ API 실행]이 동작합니다. 키는 sessionStorage에만 저장됩니다.</div></div>` : ''}
             ${
               apiMember && apiProv && apiProv.relayOnly && !RELAY.relayConfigured()
@@ -1857,6 +2490,8 @@ function viewTaskDetail(taskId) {
           </div>
         </div>
 
+        ${reviewCard(task)}
+        ${costCard(task)}
         ${phaseCard(task)}
         ${approvalsCard(task)}
         ${locksCard(task)}
@@ -3608,6 +4243,7 @@ function wfCard(p) {
     <div class="wf-stages" id="wf-stages">${wfStageBar(wf)}</div>
     ${wf.intent ? `<div class="notice wf-intent" data-wf-intent><span class="n-icon">↪</span><div><strong>${esc(wf.fromTask || '작업')} ${wf.fromStep ? `${wf.fromStep}단계` : ''} 결과에서 왔습니다</strong> — ${esc(wf.intent)}<div class="hint" style="margin-top:4px">아래에서 대상 파일을 고르면 이 결과가 수정안으로 들어가고, 브랜치·PR 문구도 작업 기준으로 채워집니다. 커밋·PR은 확인 모달을 거쳐 실제 GitHub에 반영됩니다(자동 병합 없음).</div></div></div>` : ''}
     <div class="notice" style="margin-bottom:12px"><span class="n-icon">🛡️</span><div>읽기는 공개 저장소면 토큰 없이 동작합니다. 브랜치 생성·커밋·PR 생성은 PAT(<code>contents:write</code> · <code>pull_requests:write</code>)가 필요하며, 기본 브랜치가 아니라 <strong>새 브랜치</strong>에 커밋한 뒤 PR을 엽니다.</div></div>
+    <div style="margin-bottom:12px">${wfOrchCard(p, wf)}</div>
     <div class="wf-layout">
       <div class="card">
         <div class="card-head">
@@ -3626,6 +4262,7 @@ function wfCard(p) {
         ${wfEditor(p, wf)}
         ${wfAiPanel(p, wf)}
         ${wfDiffPanel(p, wf)}
+        ${wfReviewCard(p, wf)}
         ${wfCommitPanel(p, wf)}
       </div>
     </div>`;
@@ -4124,6 +4761,8 @@ function viewMeeting() {
 function viewSettings() {
   const token = GH.hasToken();
   const ghM = memberById(state, 'github');
+  const sessionTotals = COST.costTotals(state, { since: ui.sessionStartedAt });
+  const allTotals = COST.costTotals(state);
   const size = (() => {
     try {
       return new Blob([localStorage.getItem('ai_office_state_v1') || '']).size;
@@ -4267,6 +4906,27 @@ function viewSettings() {
       </div>
 
       <div class="stack">
+        <div class="card" id="budget-card">
+          <div class="card-head"><h2>예상 비용 · 예산 상한</h2><span class="badge badge-idle">로컬 추정치</span></div>
+          <div class="card-body stack" style="gap:10px">
+            <div class="field">
+              <label for="budget-warn-usd">경고 상한 (USD)</label>
+              <div class="page-actions">
+                <input id="budget-warn-usd" class="input" data-input="budget-warn-usd" value="${esc(String(COST.budgetWarnUsd(state)))}" inputmode="decimal" autocomplete="off" style="flex:1;min-width:120px" />
+                <button class="btn btn-sm" type="button" data-action="save-budget">저장</button>
+              </div>
+              <span class="hint">세션 누적 예상 비용 + 이번 실행 예상 비용이 이 값 이상이면 실행 전에 확인 모달(승인 종류: 비용 증가)이 열립니다. 0이면 경고를 끕니다.</span>
+            </div>
+            <div class="kv">
+              <dt>세션 누적</dt><dd>${esc(COST.formatUsd(sessionTotals.usd))} · ${sessionTotals.count}회</dd>
+              <dt>전체 기록</dt><dd>${esc(COST.formatUsd(allTotals.usd))} · ${allTotals.count}회</dd>
+              <dt>기록 수</dt><dd>${COST.costRoot(state).records.length}건</dd>
+            </div>
+            ${costBreakdownHtml(sessionTotals)}
+            <p class="hint">${esc(COST.COST_NOTICE)} ${esc(COST.COST_BASIS_NOTE)}</p>
+            <p class="hint">요금제 구분: <strong>무료 티어</strong>(Gemini Flash·Groq·OpenRouter :free·Z.ai Flash·Cohere Trial) · <strong>구독/수동</strong>(MANUAL AI) · <strong>API 키(유료)</strong>(단가표 있는 모델) · <strong>로컬 브리지</strong> · <strong>단가 미등록</strong>(확인 필요).</p>
+          </div>
+        </div>
         ${relayCardHtml()}
         <div class="card">
           <div class="card-head"><h2>데이터</h2><span class="count">${bytes(size)}</span></div>
@@ -4291,12 +4951,13 @@ function viewSettings() {
         <div class="card">
           <div class="card-head"><h2>이 앱에 대해</h2></div>
           <div class="card-body stack" style="gap:10px">
-            <p class="small">AI OFFICE v1.10 — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). Claude API 연동 포함. GitHub Pages에 그대로 올릴 수 있습니다.</p>
+            <p class="small">AI OFFICE v1.11 — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). Claude API 연동 포함. GitHub Pages에 그대로 올릴 수 있습니다.</p>
             <div class="kv">
-              <dt>파일</dt><dd class="mono small">index.html · styles.css · js/data.js · js/planner.js · js/workflow.js · js/github.js · js/claude.js · js/llm.js · js/idem.js · js/locks.js · js/notion.js · js/app.js</dd>
+              <dt>파일</dt><dd class="mono small">index.html · styles.css · js/data.js · js/planner.js · js/workflow.js · js/github.js · js/claude.js · js/llm.js · js/idem.js · js/locks.js · js/notion.js · js/review.js · js/cost.js · js/orchestrator.js · js/app.js</dd>
               <dt>워크플로</dt><dd>9단계 · 선택 단계 1개(모션)</dd>
               <dt>QA</dt><dd>15항목 + PASS/FAIL/WARNING + 이슈 루프</dd>
               <dt>실행</dt><dd>API 실행 · 병렬 · 토론 · 비교(Compare) · Idempotency-Key</dd>
+              <dt>v1.11.0</dt><dd>Phase 9 검수·테스트 실행기(review_passed/review_failed · 재수정 루프) · Phase 10 예상 비용·예산 상한 · Phase 11 통합 오케스트레이션 파이프라인 · PR #9 메모 2건</dd>
               <dt>v1.10.0</dt><dd>Phase 6 — 이 파일 AI에게 수정 요청 · [코드 작업 결과] 템플릿 · scopeFiles 밖 경고 배지 · 멤버 권한/담당 프로젝트 가드</dd>
               <dt>v1.9.0</dt><dd>AI 멤버 담당 프로젝트·권한 · 6종 AI 상태(파생) · AI 회의실(#/meeting, 안건 초안 수동 복사 / 2단계 API 연동 예정)</dd>
             </div>
@@ -4611,13 +5272,23 @@ const actions = {
       });
       return;
     }
-    await runApiStep(task, step, member);
+    await requestApiRun(task, step, member);
   },
   async 'do-api-run'(node) {
     const task = taskById(state, node.dataset.task);
     const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
     if (!task || !step) return;
     const member = memberById(state, step.role);
+    closeModal();
+    if (!member || !LLM.isApiMember(member)) return;
+    await requestApiRun(task, step, member);
+  },
+  async 'do-api-budget-run'(node) {
+    const task = taskById(state, node.dataset.task);
+    const step = task && task.steps.find((s) => s.index === Number(node.dataset.step));
+    if (!task || !step) return;
+    const member = memberById(state, step.role);
+    decidePendingApproval(APPROVAL_STATUS.APPROVED);
     closeModal();
     if (!member || !LLM.isApiMember(member)) return;
     await runApiStep(task, step, member);
@@ -5978,6 +6649,19 @@ const actions = {
         applyNote = '응답에서 적용할 코드 블록을 찾지 못했습니다 — 원문을 확인하세요.';
       }
       member.apiStatus = API_STATUS.CONNECTED;
+      // v1.11.0 (Phase 10) — 코드 수정 요청도 누적 예상 비용에 기록
+      COST.recordUsage(state, {
+        taskId: task ? task.id : '',
+        memberId: member.id,
+        memberName: member.name,
+        providerId: out.providerId,
+        providerLabel: out.providerLabel,
+        model: out.model,
+        provider: LLM.providerOf(member),
+        inputTokens: (out.usage && out.usage.inputTokens) || 0,
+        outputTokens: (out.usage && out.usage.outputTokens) || 0,
+        source: 'codeedit',
+      });
       wf.ai = {
         status: 'done',
         memberId: member.id,
@@ -6581,6 +7265,208 @@ const actions = {
     render();
     toast('초기 상태로 되돌렸습니다.', 'warn');
   },
+  /* ── v1.11.0 (Phase 9·10·11) · 검수·예상 비용·통합 오케스트레이션 ── */
+  'review-item'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    REVIEW.reviewSetItem(task, node.dataset.key, node.dataset.status);
+    save();
+    render();
+  },
+  'review-verdict'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    const note = cardField(node, 'review-note');
+    const out = REVIEW.reviewSetVerdict(task, node.dataset.verdict, state, { note, actor: 'user' });
+    if (!out.ok) {
+      toast('판정을 기록하지 못했습니다.', 'err');
+      return;
+    }
+    save();
+    render();
+    toast(
+      out.verdict === REVIEW.REVIEW_VERDICT.FAILED
+        ? '검수 실패(review_failed) — 수정 필요(NEEDS_FIX)로 되돌렸습니다. 재수정 루프를 시작하세요.'
+        : '검수 통과(review_passed)로 기록했습니다 — 승인·커밋은 확인 모달로 진행합니다.',
+      out.verdict === REVIEW.REVIEW_VERDICT.FAILED ? 'warn' : 'ok',
+    );
+  },
+  'review-test-add'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    const command = cardField(node, 'review-test-command');
+    const result = cardField(node, 'review-test-result');
+    const status = cardField(node, 'review-test-status') || 'UNKNOWN';
+    const out = REVIEW.reviewAddTest(task, { command, result, status, by: 'user' });
+    if (!out.ok) {
+      toast('테스트 명령이나 결과를 먼저 적어 주세요.', 'warn');
+      return;
+    }
+    W.activityPush(state, {
+      type: 'REVIEW_TEST_ADDED',
+      level: 'info',
+      actor: 'user',
+      taskId: task.id,
+      message: `${task.id} 테스트 스냅샷 추가 [${out.entry.status}] ${out.entry.command || '(명령 없음)'}`,
+    });
+    save();
+    render();
+    toast('테스트 실행 명령·결과 스냅샷을 기록했습니다.');
+  },
+  'review-test-remove'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    REVIEW.reviewRemoveTest(task, node.dataset.test);
+    save();
+    render();
+  },
+  'review-rework'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    const out = REVIEW.reviewStartRework(task, state, { actor: 'user' });
+    if (!out.ok) {
+      toast('재수정 루프를 시작하지 못했습니다.', 'err');
+      return;
+    }
+    save();
+    render();
+    toast(
+      out.reopened
+        ? `재수정 루프 시작 — ${out.reopened.index}단계 ${out.reopened.name}이(가) 다시 READY가 됐습니다(IN_PROGRESS).`
+        : '재수정 루프를 시작했습니다 — 단계 상태 IN_PROGRESS.',
+    );
+  },
+  async 'review-ai-run'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    const card = (node.closest && node.closest('.card')) || document;
+    const sel = card.querySelector('[data-change="review-ai-member"]');
+    const p = projectById(state, task.projectId);
+    const picked = sel && sel.value ? memberById(state, sel.value) : null;
+    const fallback = reviewSelected(p, task);
+    const member = picked || (fallback.row ? fallback.row.member : fallback.fallback ? fallback.fallback.member : null);
+    await runReviewAi(task, member, { wf: node.dataset.scope === 'wf' ? ui.wf : null });
+  },
+  async 'orch-run'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    const o = orchStateFor(task);
+    const next = o.next;
+    if (!next || next.action === 'none') {
+      toast(next ? next.label : '지금 실행할 다음 단계가 없습니다.', 'warn');
+      return;
+    }
+    if (next.action === 'orch-start') {
+      W.startTask(task, state);
+      task.branchSuggestion = task.branchSuggestion || `feat/${String(task.id).toLowerCase()}`;
+      if (task.github && !task.github.branch) {
+        task.github.branch = task.branchSuggestion;
+        task.github.history = Array.isArray(task.github.history) ? task.github.history : [];
+        task.github.history.push({ stage: 'branch', at: nowIso(), note: '제안 브랜치 (아직 생성 전)' });
+      }
+      save();
+      render();
+      toast('작업을 시작했습니다 — 담당 AI 배정·파일 락이 적용됐습니다.');
+      return;
+    }
+    if (next.action === 'api-run') {
+      const step = (task.steps || []).find((s) => s.index === Number(next.stepIndex));
+      const member = memberById(state, step ? step.role : '');
+      if (!step || !member || !LLM.isApiMember(member)) {
+        toast('API 멤버 단계를 찾지 못했습니다.', 'warn');
+        return;
+      }
+      if (ui.apiRun) {
+        toast('이미 API 실행이 진행 중입니다.', 'warn');
+        return;
+      }
+      if (step.status === STEP_STATUS.COMPLETED && step.result) {
+        confirmModal({
+          title: 'API 다시 실행',
+          message: `이 단계에는 이미 결과(${step.result.length.toLocaleString()}자)가 있습니다. 다시 실행하면 결과를 새 응답으로 덮어씁니다.`,
+          confirmLabel: '다시 실행',
+          action: 'do-api-run',
+          dataset: { task: task.id, step: step.index },
+        });
+        return;
+      }
+      await requestApiRun(task, step, member);
+      return;
+    }
+    if (next.action === 'copy-prompt') {
+      await actions['copy-prompt']({ dataset: { task: task.id, step: String(next.stepIndex) } });
+      return;
+    }
+    if (next.action === 'open-paste') {
+      actions['open-paste']({ dataset: { task: task.id, step: String(next.stepIndex) } });
+      return;
+    }
+    if (next.action === 'review-rework') {
+      actions['review-rework']({ dataset: { task: task.id } });
+      return;
+    }
+    if (next.action === 'orch-review') {
+      const p = projectById(state, task.projectId);
+      const sel = reviewSelected(p, task);
+      if (sel.row && sel.row.eligible) {
+        await runReviewAi(task, sel.row.member, { wf: null });
+        return;
+      }
+      const card = document.getElementById('review-card');
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      toast('검수 카드에서 체크리스트·테스트 스냅샷을 채우세요. AI 검수는 canReview·키가 있는 API 멤버가 필요합니다.', 'warn');
+      return;
+    }
+    if (next.action === 'orch-workflow' || next.action === 'orch-commit') {
+      const p = projectById(state, task.projectId);
+      if (!p || !p.owner || !p.repo) {
+        toast('이 작업에는 GitHub 저장소가 연결된 프로젝트가 없습니다.', 'warn');
+        return;
+      }
+      const wfLinked = ui.wf && ui.wf.fromTask === task.id ? ui.wf : null;
+      if (next.action === 'orch-commit' && wfLinked && wfLinked.file && wfLinked.original !== wfLinked.draft) {
+        ui.ghProjectId = wfLinked.projectId;
+        state.ui.ghProjectId = ui.ghProjectId;
+        save();
+        actions['wf-commit']();
+        return;
+      }
+      const resultStep = (task.steps || [])
+        .slice()
+        .reverse()
+        .find((s) => s && String(s.result || '').trim());
+      if (resultStep) {
+        actions['send-to-workflow']({ dataset: { task: task.id, step: String(resultStep.index) } });
+      } else {
+        state.ui.ghProjectId = p.id;
+        ui.ghProjectId = p.id;
+        ui.ghTab = 'workflow';
+        ui.doc = null;
+        ui.wf = null;
+        const wf = wfGet(p);
+        wf.fromTask = task.id;
+        wf.fromStep = 0;
+        wf.intent = `${task.id} 작업의 워크플로입니다. 대상 파일을 골라 수정안·Diff를 확인하세요.`;
+        save();
+        go('github');
+      }
+      return;
+    }
+    toast(next.label || '다음 액션을 실행하지 못했습니다.', 'warn');
+  },
+  'save-budget'() {
+    const el = document.querySelector('[data-input="budget-warn-usd"]');
+    const raw = el ? el.value.trim() : '';
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0) {
+      toast('0 이상의 숫자(USD)를 넣어 주세요. 0이면 경고를 끕니다.', 'warn');
+      return;
+    }
+    state.settings.budgetWarnUsd = n;
+    save();
+    render();
+    toast(n > 0 ? `예산 경고 상한을 ${COST.formatUsd(n)}로 저장했습니다(로컬 추정치).` : '예산 경고를 껐습니다(0).');
+  },
   'close-modal'() {
     closeModal();
   },
@@ -7108,6 +7994,45 @@ async function runRevision(task, step, comment) {
 /* ── LLM API execution (Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI) ── */
 
 /**
+ * v1.11.0 (Phase 10) — API 실행 전 예상 비용을 계산하고, 세션 누적이 경고 상한을
+ * 넘으면 `approvalConfirm()`(종류 COST_INCREASE) 확인 모달을 먼저 연다.
+ * 무료 티어·구독/수동·로컬 브리지는 비용이 0이라 바로 실행된다.
+ */
+async function requestApiRun(task, step, member) {
+  if (!task || !step || !member) return;
+  const prov = LLM.providerOf(member);
+  const card = W.buildTaskCard(task, step, state);
+  const est = COST.estimateCallCost({
+    providerId: prov ? prov.id : '',
+    model: LLM.resolveModel(member),
+    provider: prov,
+    promptText: card,
+    maxTokens: LLM.MAX_TOKENS,
+  });
+  const check = COST.budgetCheck(state, est, { since: ui.sessionStartedAt });
+  if (check.exceeded) {
+    approvalConfirm({
+      task,
+      kinds: ['COST_INCREASE'],
+      summary: `${step.index}단계 ${step.name} API 실행 — 예상 ${COST.formatUsd(est.costUsd)} (세션 누적 ${COST.formatUsd(check.soFarUsd)} → 예상 ${COST.formatUsd(
+        check.projectedUsd,
+      )}, 상한 ${COST.formatUsd(check.warnUsd)})`,
+      target: `${task.id} · ${step.name} · ${member.name}`,
+      stepIndex: step.index,
+      title: '예상 비용 경고 — 예산 상한 초과',
+      message: `이 실행의 예상 비용은 ${COST.formatUsd(est.costUsd)}(${est.kindLabel})이고, 세션 누적 예상 비용은 ${COST.formatUsd(
+        check.projectedUsd,
+      )}로 경고 상한 ${COST.formatUsd(check.warnUsd)}을 넘습니다(로컬 추정치). 계속 실행하시겠습니까?`,
+      confirmLabel: '확인 — 이번 실행 계속',
+      action: 'do-api-budget-run',
+      dataset: { task: task.id, step: step.index },
+    });
+    return;
+  }
+  await runApiStep(task, step, member);
+}
+
+/**
  * Run one pipeline step against the real API of its assigned connector.
  * Success → the response text is stored as the step result (COMPLETED, next READY).
  * Failure → the provider's real error message is kept on the step, no result is
@@ -7287,6 +8212,20 @@ async function runApiStep(task, step, member, opts = {}) {
       status: 200,
       model: out.model,
       providerLabel: out.providerLabel,
+    });
+    // v1.11.0 (Phase 10) — 실제 usage 토큰으로 누적 예상 비용을 기록한다(로컬 추정치).
+    COST.recordUsage(state, {
+      taskId: task.id,
+      stepIndex: step.index,
+      memberId: out.memberId,
+      memberName: out.memberName,
+      providerId: out.provider,
+      providerLabel: out.providerLabel,
+      model: out.model,
+      provider: LLM.providerOf(current),
+      inputTokens: (out.usage && out.usage.inputTokens) || 0,
+      outputTokens: (out.usage && out.usage.outputTokens) || 0,
+      source: 'step',
     });
     const next = W.applyResult(task, step, out.text, state);
     W.activityPush(state, {
@@ -7889,6 +8828,14 @@ document.addEventListener('change', (ev) => {
     toast(`${step.index}단계 담당 AI → ${m.name}`);
     return;
   }
+  if (t.dataset.change === 'review-ai-member') {
+    const task = taskById(state, t.dataset.task);
+    if (task) {
+      ui.reviewSel[task.id] = t.value;
+      render();
+    }
+    return;
+  }
   if (t.dataset.change === 'qa-task') {
     ui.qaTaskId = t.value;
     state.ui.qaTaskId = t.value;
@@ -8094,6 +9041,24 @@ if (!window.__AIOFFICE_BOOTED__) {
     lastAgenda: () => ui.lastAgenda,
     meeting: () => (ui.meeting ? { ...ui.meeting } : null),
     cleanupStaleApprovals: () => W.cleanupStaleApprovals(state),
-    version: '1.10.0',
+    // v1.11.0 (Phase 9·10·11) — 검수·예상 비용·오케스트레이션 검증용 표면
+    review: REVIEW,
+    cost: COST,
+    orchestrator: ORCH,
+    reviewOf: (taskId) => {
+      const t = taskById(state, taskId);
+      return t ? JSON.parse(JSON.stringify(REVIEW.reviewEnsure(t))) : null;
+    },
+    orchOf: (taskId) => {
+      const t = taskById(state, taskId);
+      return t ? orchStateFor(t) : null;
+    },
+    costOf: (taskId) => ({
+      task: COST.costTotals(state, taskId ? { taskId } : {}),
+      session: COST.costTotals(state, { since: ui.sessionStartedAt }),
+      all: COST.costTotals(state),
+      warnUsd: COST.budgetWarnUsd(state),
+    }),
+    version: '1.11.0',
   };
 }

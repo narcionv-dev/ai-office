@@ -11,6 +11,10 @@
 - GitHub는 실제 `https://api.github.com`만 사용. 가짜 엔드포인트 없음
 - API 멤버는 **실제 LLM API를 브라우저에서 직접 호출**합니다(Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI · Z.ai · Cohere). 실패하면 그 프로바이더의 실제 오류를 보여주고, 가짜 응답은 만들지 않습니다. 브라우저 CORS로 막히는 무료 API(NVIDIA NIM · HASA · Cloudflare Workers AI · SambaNova)는 직접 호출 대신 이유·키 링크를 안내하고, **직접 배포한 Cloudflare Workers 릴레이**를 설정하면 그 Worker를 거쳐 실행됩니다.
 - 팀끼리 API 키를 나눌 때는 **PIN으로 암호화한 1줄 키 번들**(`AIOFFICE-KEY:1:…`, WebCrypto AES-GCM + PBKDF2)을 쓰고, 불러온 키도 `sessionStorage`에만 둡니다.
+- **v1.11.0** — **Phase 9 검수·테스트 실행기**(`js/review.js`): 코드 수정안·PR에 대한 **검수 체크리스트**(기능·보안·테스트·회귀·scopeFiles 준수)와 **`review_passed` / `review_failed` 판정**, **테스트 실행 명령·결과 스냅샷**을 `task.review`에 기록하고, `review_failed`는 `NEEDS_FIX` → **재수정 루프(`IN_PROGRESS`, 개발 단계 READY 재오픈)** 로 잇습니다. `canReview`·담당 프로젝트 가드를 통과한 API 멤버에게 **AI 자동 검수**(`[검수 결과]` 템플릿)를 요청할 수 있고, 키 없음·실패는 실제 오류만 표시하며 가짜 판정을 만들지 않습니다.
+  **Phase 10 예상 비용·요금제 관리**(`js/cost.js`): 모델별 예상 토큰·단가 기반 **실행 전 예상 비용 미리보기**와 **Task/세션 누적 예상 비용** 추적(무료 티어·구독/수동·API 키(유료)·로컬 브리지·단가 미등록 구분, **로컬 추정치** 명시), **예산 상한(경고 임계값)** 설정과 초과 시 확인 모달(승인 종류 `COST_INCREASE`).
+  **Phase 11 통합 오케스트레이션 파이프라인**(`js/orchestrator.js`): 기획 → 분배 → 파일 락 → 코드 수정 요청 → Diff → 검수 → 승인 대기 → 커밋·PR → 완료의 **9단계 진행 상태바·다음 권장 액션·원클릭 실행**(API 멤버만 자동 호출, 커밋·PR·Merge는 언제나 `approvalConfirm()` 확인 모달)을 작업 상세와 GitHub 워크플로에 통합했습니다.
+  **PR #9 비차단 메모 2건** 보완 — `hasSpeakerHead()`가 `[까바]`↔`까바 (@kkaba1)`, `[단계 · 까바]`, `[까바 · 모델]` 형태에서도 머리말 중복을 막고, `parseCodeWorkResult().structured`는 일반 번호 목록만으로 `true`가 되지 않고 `[코드 작업 결과]` 헤더·핵심 섹션 라벨(`수정 파일`·`전체 수정 코드` 등)을 함께 확인합니다.
 - **v1.10.0** — GitHub 워크플로에 **「이 파일 AI에게 수정 요청」**을 더했습니다. 현재 파일 원문 + 프로젝트 기억(`AI/MASTER.md` 캐시 등) + 연결된 Task 요구사항 + `LOCKED FILES` 컨텍스트를 자동으로 넘겨 **`[코드 작업 결과]` 표준 템플릿**(요약·수정 파일·변경 이유·전체 수정 코드 또는 패치·테스트/검증 포인트)으로 받고, 반환된 전체 코드는 편집기·LCS Diff에 바로 채워 비교합니다(통합 diff 패치는 자동 적용하지 않음).
   연결된 Task의 `scopeFiles` 밖 파일은 **`scopeFiles 외 파일` 경고 배지**로 표시하고(차단하지 않고 커밋·PR 확인 모달에서 한 번 더 확인), 멤버 **`canRead/canWrite/canReview/canCommit`·담당 프로젝트(`assignedProjectIds`) 가드**를 코드 수정 요청·커밋 흐름에 연결했습니다(`canMerge`는 항상 false, 커밋·PR은 언제나 `approvalConfirm()` 확인 모달, 자동 커밋·자동 merge 없음).
   PR #8 비차단 메모 4건도 함께 반영했습니다 — `memberStatus()` FAILED/apiError 우선, 삭제한 기본 시드 멤버 재추가 방지(`meta.teamSeedMerged`), 병렬·비교 결과 `.speaker-prefix` 중복 제거와 `kkabi` 별칭 마스킹 분리, 권한/담당 프로젝트 가드.
@@ -41,14 +45,14 @@ GitHub Pages에 올릴 때는 저장소 루트에 이 폴더 내용을 그대로
 | `#/dashboard` | 대시보드 | KPI 5종, **AI 상태 6종(저장 필드 아닌 렌더 시 파생·현재 Task)**, **오늘의 무료 API 상태판(연결됨·429 제한·폴백 가능) + 팀 키 번들 불러오기**, 지금 할 일(대기 핸드오프), 진행 중 파이프라인, AI 팀 커넥터, 최근 활동 |
 | `#/command` | 커맨드 센터 | 자연어 요청 → 9단계 작업 계획 → START TASK |
 | `#/projects` | 프로젝트 | 6개 시드 프로젝트, 프로젝트 메모리(목적·규칙·금지·경로), 새 프로젝트 |
-| `#/tasks` | 작업·파이프라인 | 작업 목록·필터(**12상태 phase 배지**), 작업 상세(9단계 스텝퍼, AI Task Card, **병렬·토론 모드**, **한 줄 수정 지시로 재실행**, **노션 [이름] 양식 복사**, **프로젝트 메모리 승격**, **12상태 스테퍼·승인 이력·파일 락·작업 로그 MD 내보내기**, GitHub 트래커, QA 요약) |
+| `#/tasks` | 작업·파이프라인 | 작업 목록·필터(**12상태 phase 배지**), 작업 상세(9단계 스텝퍼, AI Task Card, **병렬·토론 모드**, **한 줄 수정 지시로 재실행**, **노션 [이름] 양식 복사**, **프로젝트 메모리 승격**, **v1.11.0 통합 오케스트레이션(9단계 상태바·다음 권장 액션·원클릭)**, **검수·테스트 실행기(review_passed/review_failed·재수정 루프·테스트 스냅샷·AI 검수)**, **예상 비용·예산(로컬 추정치)**, **12상태 스테퍼·승인 이력·파일 락·작업 로그 MD 내보내기**, GitHub 트래커, QA 요약) |
 | `#/team` | AI 팀·커넥터 | + AI 멤버 추가(프리셋·이름만 입력), **담당 프로젝트(`assignedProjectIds`)·권한(`permissions`) 설정·카드 표시**, **6종 AI 상태(파생)·상태 요약**, 9명 기본 커넥터 구성 편집(기존 6명 + 까비·까바·키링, MANUAL/API/MCP/WEBHOOK, 상태, endpoint, model, 지시문, 바로가기 링크), **0원 무료 AI 팀 세팅**, **무료 API CORS/인증 제약 안내**, **무료 릴레이(Cloudflare Workers) 설정·worker.js 템플릿**, 연결 확인 배지 |
 | `#/qa` | QA 시스템 | 15항목 체크리스트 + **모바일 페르소나 4종**, PASS/FAIL/WARNING 판정, **재현 경로(Steps to Reproduce)** 이슈 로거, Create Fix Task, 프로젝트 메모리 승격 |
-| `#/github` | GitHub·문서 | 실제 저장소 개요·브랜치·커밋·PR·이슈·릴리스·Actions, `AI/*.md` 뷰어/에디터, **파일 확인 → 수정안 → diff → 커밋·PR 워크플로**, **이 파일 AI에게 수정 요청·`[코드 작업 결과]`·`scopeFiles 외 파일` 경고** |
+| `#/github` | GitHub·문서 | 실제 저장소 개요·브랜치·커밋·PR·이슈·릴리스·Actions, `AI/*.md` 뷰어/에디터, **파일 확인 → 수정안 → diff → 커밋·PR 워크플로**, **이 파일 AI에게 수정 요청·`[코드 작업 결과]`·`scopeFiles 외 파일` 경고**, **v1.11.0 통합 오케스트레이션·검수 카드(`#wf-orch-card`·`#wf-review-card`)** |
 | `#/meeting` | AI 회의실 | 프로젝트/Task를 골라 **Notion AI 공용 회의실 안건 초안**(11개 항목·단계(phase)·승인 이력·`[이름]` 발언 머리말)을 미리 보고 **클립보드 복사 / `.md` 저장** — **수동 복사 / 2단계 API 연동 예정**(토큰 입력 없음) |
 | `#/activity` | 활동 로그 | 유형별 필터 타임라인 |
 | `#/notifications` | 알림 | 다음 단계 준비·QA 실패 알림 |
-| `#/settings` | 설정 | 테마, 기본 프로젝트, 노션 작성자명, **PIN 팀 키 번들(내보내기/불러오기/전체 초기화)**, GitHub PAT, 멤버 키, **무료 릴레이(Worker URL·팀 패스코드·worker.js 템플릿)**, JSON 백업/복원/초기화 |
+| `#/settings` | 설정 | 테마, 기본 프로젝트, 노션 작성자명, **PIN 팀 키 번들(내보내기/불러오기/전체 초기화)**, **v1.11.0 예산 상한(경고 USD)·세션/전체 누적 예상 비용(로컬 추정치)**, GitHub PAT, 멤버 키, **무료 릴레이(Worker URL·팀 패스코드·worker.js 템플릿)**, JSON 백업/복원/초기화 |
 
 상단 내비게이션은 기존 10개 라우트를 유지하고 `💬 AI 회의실`(`#/meeting`)을 더한 **11개 라우트**입니다(PC에서 한 줄, 820px 이하에서 햄버거 드로어로 전환).
 라이트/다크 테마는 CSS 커스텀 프로퍼티로 전환합니다(상단 ◐ 버튼 또는 설정).
@@ -62,10 +66,10 @@ work/ai-office/
 ├── js/
 │   ├── data.js         스키마, 시드 데이터(팀·프로젝트·작업), localStorage 저장/복원/백업
 │   ├── planner.js      자연어 → 작업 계획(프로젝트·의도·우선순위·요구사항·9단계)
-│   ├── workflow.js     상태 머신, AI Task Card 생성, 이전 AI 결과 주입, QA, 수정 작업 루프 · 코드 수정 요청 프롬프트·[코드 작업 결과] 파서·scopeFiles/권한 가드
+│   ├── workflow.js     상태 머신, AI Task Card 생성, 이전 AI 결과 주입, QA, 수정 작업 루프 · 코드 수정 요청 프롬프트·[코드 작업 결과] 파서·scopeFiles/권한 가드(PR #9 메모 ② structured 판정 보강)
 │   ├── github.js       GitHub REST API v3 읽기/쓰기(브랜치·커밋·PR), PAT·시크릿 검사(sessionStorage) · fileUrl
 │   ├── claude.js       Anthropic Messages API 어댑터(헤더·오류 분류) + 키 슬롯
-│   ├── llm.js          LLM 프로바이더 레지스트리·호출·연결 테스트·429 폴백·무료 API 상태판·로컬 브리지 · callCodeEditRequest(코드 수정 요청)
+│   ├── llm.js          LLM 프로바이더 레지스트리·호출·연결 테스트·429 폴백·무료 API 상태판·로컬 브리지 · callCodeEditRequest(코드 수정 요청)·callReviewRequest(AI 검수)
 │   │                   (Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI · Z.ai · Cohere,
 │   │                    + 직접 호출 제약 목록 NVIDIA · HASA · Cloudflare · SambaNova — 릴레이 시 API,
 │   │                    + 로컬 브리지 127.0.0.1:8085 / :8790 / 커스텀)
@@ -74,6 +78,9 @@ work/ai-office/
 │   ├── relay.js        Cloudflare Workers 릴레이 설정(sessionStorage)·호출·worker.js 템플릿
 │   ├── locks.js        localStorage 단일 브라우저 파일 락(획득·해제·TTL·강제 해제·충돌)
 │   ├── notion.js       Notion 회의실 1단계(정적) — 안건 항목 11개·agendaMarkdown·[이름] 머리말·파일명(API·토큰 없음)
+│   ├── review.js       v1.11.0 Phase 9 검수·테스트 실행기 — 체크리스트 5종·review_passed/review_failed·테스트 스냅샷·재수정 루프·reviewGuard·[검수 결과] 파서
+│   ├── cost.js         v1.11.0 Phase 10 예상 비용 — 모델 단가표(근사)·무료/구독/API/로컬/미등록 구분·예상 토큰·누적 기록·예산 상한 검사
+│   ├── orchestrator.js v1.11.0 Phase 11 통합 오케스트레이션 — 9단계 진행 상태·다음 권장 액션·원클릭 실행 판단
 │   ├── diff.js         순수 LCS 라인 diff(추가/삭제/유지, +N/-M, unified 텍스트)
 │   └── app.js          라우팅, 화면 렌더링, 이벤트 위임, 테마, 토스트/모달
 ├── README.md
@@ -225,8 +232,12 @@ work/ai-office/
   steps: [ { index, key, name, role, optional, status, prompt, result, startedAt, completedAt } ],
   github: { stage, branch, commit, pr, history[] },
   qa: { verdict, checklist[15], issues[] }
+  // v1.8.0+: phase(12상태)·phaseHistory[]·approvals[]
+  // v1.11.0: review { verdict: ''|'review_passed'|'review_failed', note, checklist[5], tests[], history[], ai }
 }
 ```
+
+**상태 확장 (v1.11.0, 기존 `ai_office_state_v1` 호환)** — `settings.budgetWarnUsd`(기본 1 USD, 0이면 경고 끔), `state.cost.records[]`(API 실행·AI 검수·코드 수정 요청의 실제 usage 토큰 기반 누적 **예상** 비용, 키 없음). 기존 저장 상태에는 `migrate()`가 빈 `review`·`cost.records`와 기본 예산 값을 채우며 기존 작업·메모는 보존합니다.
 
 ## 5. 워크플로
 
@@ -403,6 +414,29 @@ CORS로 막혀 있던 무료 API도 이때는 AI 팀에 멤버로 추가해 실�
 연결 상태(`apiStatus`·`apiCheck` 401/402/429), 진행 중인 Task/Step(WORKING·READY·입력 대기·검수 단계), API 오류/실패에서 계산하며 팀 카드와 대시보드에 표시합니다.
 **v1.10.0** — 여러 Task에 단계가 걸려 있을 때 `FAILED`/`apiError` 단계를 `WORKING`보다 먼저 보아 오류 상태를 놓치지 않습니다.
 
+### 검수·테스트 실행기 (v1.11.0 · Phase 9 · `js/review.js`)
+
+- **검수 체크리스트 5종** — 기능 · 보안 · 테스트 · 회귀 · scopeFiles 준수. 각 항목을 PASS / FAIL / 미확인(PENDING)으로 기록하고, **검수 메모**와 함께 **`review_passed` / `review_failed`** 판정을 `task.review`에 남깁니다(이력·활동 로그 `REVIEW_PASSED`/`REVIEW_FAILED`).
+- **테스트 실행 명령·결과 스냅샷** — 명령(`예: python3 tests/verify.py`)·결과 텍스트·PASS/FAIL/미확인을 `task.review.tests[]`에 첨부합니다(최대 30개, 삭제 가능, 활동 `REVIEW_TEST_ADDED`).
+- **`review_failed` → 재수정 루프** — 판정이 실패하면 phase를 **`NEEDS_FIX`(수정 필요)** 로 되돌리고 알림을 남깁니다. **[↺ 재수정 루프 시작]** (`review-rework`)은 phase를 **`IN_PROGRESS`** 로 복귀시키고 개발(`build`) 단계를 다시 `READY`로 열어(이전 결과 보존) 같은 흐름에서 재작업합니다.
+- **AI 자동 검수** — `canReview` 권한과 담당 프로젝트(`assignedProjectIds`) 가드를 통과한 API 멤버만 호출합니다(`llm.js` `callReviewRequest`, `Idempotency-Key aioffice-review-…`). 프롬프트에는 Task 요구사항·수용 기준·scopeFiles 판정·현재 체크리스트·테스트 스냅샷·개발/QA 단계 결과와(워크플로에서 요청하면) 현재 파일 Diff가 들어가고, **`[검수 결과]` 템플릿**으로 `[판정] review_passed|review_failed` · 1)~5) PASS/FAIL · `[요약]`을 받아 `parseReviewResult()`로 5항목과 판정에 자동 적용합니다.
+- **정직한 실패** — 키가 없으면 `NO_KEY`, 권한이 없으면 `NO_REVIEW_PERMISSION`/`PROJECT_NOT_ASSIGNED`, 401 등은 실제 오류를 카드에 표시하고 **가짜 판정을 만들지 않습니다**(활동 `REVIEW_BLOCKED`/`REVIEW_ERROR`). 템플릿이 아닌 응답은 판정을 적용하지 않고 원문만 보여 줍니다.
+- **화면** — 작업 상세 `#review-card`, GitHub 워크플로 `#wf-review-card`(현재 파일·Diff 문맥 포함). 두 곳 모두 같은 `task.review`를 기록합니다.
+
+### 예상 비용 · 예산 상한 (v1.11.0 · Phase 10 · `js/cost.js`)
+
+- **실행 전 예상 비용 미리보기** — API 단계 카드의 `[data-cost-preview]`, 검수 카드의 `예상 비용` 줄이 프롬프트 글자수÷4로 입력 토큰을, 입력의 약 40%(최소 256, 최대 `max_tokens`)로 출력 토큰을 어림해 예상 비용을 보여 줍니다. **모든 숫자는 로컬 추정치**이며 실제 청구·한도는 각 프로바이더 콘솔이 기준입니다.
+- **요금제 구분** — `무료 티어`(Gemini Flash·Groq·OpenRouter `:free`·Z.ai Flash·Cohere Trial) · `구독/수동`(MANUAL AI) · `API 키(유료)`(단가표에 있는 모델: Claude Sonnet 4, GPT-4o mini/4o/4.1 mini, Grok 3 mini/3, Gemini 2.5 Pro 근사 단가) · `로컬 브리지`(비용 $0) · `단가 미등록`(확인 필요).
+- **Task/세션 누적 예상 비용** — API 실행(실제 `usage` 토큰)·AI 검수·코드 수정 요청이 성공할 때마다 `state.cost.records[]`에 기록하고, 작업 상세 `#cost-card`가 **이 작업 누적 · 세션(이 탭을 연 뒤) 누적 · 전체 기록**과 종류별 내역을 보여 줍니다. `#/settings`의 **예상 비용 · 예산 상한** 카드에도 세션/전체 누적이 보입니다.
+- **예산 상한(경고 임계값)** — `settings.budgetWarnUsd`(기본 1 USD, `#/settings` `#budget-warn-usd`에서 변경, 0이면 경고 끔). 세션 누적 + 이번 실행 예상 비용이 임계값 이상이면 API 실행 전에 **확인 모달**(승인 종류 `COST_INCREASE`, `approvalConfirm()` — 취소하면 거절 기록, 확인 후에만 호출)이 열립니다. 무료 티어·로컬 브리지는 $0이라 바로 실행됩니다.
+
+### 통합 오케스트레이션 파이프라인 (v1.11.0 · Phase 11 · `js/orchestrator.js`)
+
+- **9단계 진행 상태** — `기획 → 분배 → 파일 락 → 코드 수정 요청 → Diff → 검수 → 승인 대기 → 커밋·PR → 완료`. `orchestrationState({task, state, wf, opts})`가 각 단계를 `done / current / pending / blocked / skipped`로 계산해 **진행률·상태바**(`#orch-card [data-orch-progress]`, 워크플로 `#wf-orch-card`)로 보여 줍니다.
+- **다음 권장 액션** — 상황에 따라 ① 작업 시작 ② API 단계 원클릭 실행(`api-run`, 키 있는 API 멤버만) ③ MANUAL 단계 카드 복사/결과 붙여넣기 ④ 검수 실행(`orch-review`) ⑤ `review_failed`면 재수정 루프 ⑥ 검수 통과 후 워크플로 열기/커밋 확인 모달 ⑦ PR 생성 후 "GitHub에서 수동 병합(자동 merge 없음)".
+- **원클릭 실행 (`orch-run`)** — API 멤버 단계만 실제 호출하고(예산 상한 확인 모달 유지), **커밋·PR·Merge는 언제나 `approvalConfirm()` 확인 모달을 거칩니다**. 자동 merge는 없습니다(`canMerge` 항상 false).
+- **통합 위치** — 작업 상세 `#orch-card`(9단계 칩 + 단계별 상세), GitHub 워크플로 `#wf-orch-card`(연결 Task의 같은 상태바·다음 권장 액션).
+
 ### GitHub 워크플로 트래커
 
 `TASK 생성 → GitHub Issue → Feature Branch → AI 작업 → Commit → Pull Request →
@@ -451,6 +485,12 @@ AI OFFICE가 대신 만들어 주지 않습니다.
 5. **권한·담당 프로젝트 가드** — 수정 요청은 `canRead`·`canWrite`와 `memberAssignedToProject()`, 커밋 요청은 `canCommit`, 검수 안내는 `canReview`를 확인합니다. `canMerge`는 항상 false이며 **수정안 적용·커밋·PR은 기존 `approvalConfirm()` 확인 모달을 반드시 거칩니다(자동 커밋·자동 merge 없음)**.
 6. **PR #8 메모 반영** — 병렬·비교 결과 패널은 응답 첫 줄에 이미 `[이름]` 머리말이 있으면 `.speaker-prefix`를 중복 표시하지 않고, `detectAiMentions()`는 `kkabi`(까비 영문 별칭)와 프로젝트 이름 마스킹(`kkabi-office`·`까비오피스`)을 구분합니다.
 
+### 워크플로 통합 오케스트레이션·검수 카드 (v1.11.0)
+
+- 연결된 Task가 있으면 워크플로 상단 `#wf-orch-card`에 그 작업의 **9단계 진행 상태바와 다음 권장 액션(원클릭)** 이 보입니다. 연결 Task가 없으면 안내만 표시합니다.
+- 수정안 아래 `#wf-review-card`는 같은 `task.review`의 **검수 체크리스트·판정·테스트 스냅샷·AI 검수**를 워크플로에서 바로 기록하게 합니다. AI 검수 프롬프트에는 **현재 파일의 원문·수정안 Diff**가 함께 들어갑니다.
+- 커밋·PR 버튼과 확인 모달의 경계는 v1.10.0과 같습니다 — 자동 커밋·자동 merge 없음.
+
 ## 7. 보안 원칙
 
 1. 코드·로그·백업 JSON에 API 키/토큰을 넣지 않습니다. 백업에는 상태만 들어갑니다.
@@ -488,7 +528,8 @@ AI OFFICE가 대신 만들어 주지 않습니다.
 python3 tests/verify.py      # 로컬 서버 기동 → 1440×900 / 390×844 헤드리스 검증 → 서버 종료
 ```
 
-검증 항목(291개, GitHub 실데이터 경로 포함 — 비인증 한도 시 AI/ 문서 검사 SKIP): JS 모듈 로드(13개), 콘솔/페이지 오류 0건, 두 뷰포트(1440×900·390×844, 신규 UI는 360×640 추가) 가로 넘침 0px,
+검증 항목(323개, GitHub 실데이터 경로 포함 — 비인증 한도 시 AI/ 문서 검사 SKIP): JS 모듈 로드(16개), 콘솔/페이지 오류 0건, 두 뷰포트(1440×900·390×844, 신규 UI는 360×640 추가) 가로 넘침 0px,
+**v1.11.0(Phase 9·10·11 + PR #9 메모 2건): PR #9 메모 ① hasSpeakerHead(`[까바]`↔`까바 (@kkaba1)`, `[단계 · 까바]`, `[까바 · 모델]`) · 메모 ② parseCodeWorkResult().structured(일반 번호 목록 false, `[코드 작업 결과]`/핵심 섹션 라벨 true), Phase 9 review 체크리스트 5종·테스트 스냅샷·`review_passed`/`review_failed`·`NEEDS_FIX` 전이·재수정 루프(`IN_PROGRESS`·개발 단계 READY)·[검수 결과] 파서·reviewGuard(canReview·담당 프로젝트·canMerge false) · 모킹된 AI 검수(프롬프트 체크리스트·Task·scopeFiles·스냅샷·템플릿, 5항목 PASS 적용, review_failed 전이, 가드·키 없음·401 실제 오류·호출 0건) · Phase 10 비용(유료/무료/구독/로컬/미등록 구분·예상 토큰·단가 근사·누적 집계·예산 상한 검사) · 실행 전 예상 비용 미리보기 · 예산 초과 확인 모달(`COST_INCREASE` PENDING→취소 REJECTED→확인 APPROVED 후에만 호출) · 설정 예산 저장 · Phase 11 orchestrationState 9단계·다음 권장 액션(시작/API/검수/재수정/워크플로/커밋/수동 merge) · 작업 상세 `#orch-card`·`#review-card`·`#cost-card`·원클릭 API 실행(누적 비용 기록) · 워크플로 `#wf-orch-card`·`#wf-review-card`·Diff 문맥 AI 검수 · 1440·390 넘침 0px · 검수 보강(까비): Phase 9 XSS 이스케이프(테스트 스냅샷·템플릿 외 응답)·AI 검수 진행 중 중복 요청 차단(호출 1건)·파일 락 경합(충돌 1 표시·내 락 1/1)**,
 **v1.10.0(Phase 6 + PR #8 메모 4건): [코드 작업 결과] 템플릿·파서(전체 코드/패치), scopeFiles 판정(포함·밖), codeEditGuard(canWrite/canReview/canCommit/담당 프로젝트/canMerge false), memberStatus 오류 우선, kkabi 별칭 감지,
 워크플로 AI 수정 요청 카드·맥락 칩·`scopeFiles 외 파일` 경고 배지, 화면 권한 가드와 커밋 가드, 모킹된 수정 요청 1건(원문·AI/MASTER.md 캐시·Task 요구사항·LOCKED FILES·추가 지시·템플릿·Idempotency-Key), 결과 5항목 구조화와 편집기·Diff 자동 채움(+1/-1), 패치 미자동 적용,
 승인 모달 경고·취소 거절·확인 후에만 브랜치·커밋·PR(merge 없음), 삭제한 시드 멤버 재추가 방지·legacy 1회 merge, 병렬/비교 speaker-prefix 중복 제거, 1440·390 AI 카드/결과 넘침 0px,

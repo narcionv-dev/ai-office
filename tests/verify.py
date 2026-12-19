@@ -287,7 +287,7 @@ def run(headed=False):
             page.goto(f"{base}/#/dashboard", wait_until="load")
             page.wait_for_selector(".hero h1", timeout=15000)
             version = page.evaluate("() => window.AIOffice && window.AIOffice.version")
-            check("app boots and modules load", version == "1.10.0", f"window.AIOffice.version={version}")
+            check("app boots and modules load", version == "1.11.0", f"window.AIOffice.version={version}")
             asset_v = page.evaluate(
                 "() => { const s = document.querySelector('script[type=module]'); return s ? (s.getAttribute('src') || '').split('v=')[1] || '1' : '1'; }"
             )
@@ -295,7 +295,7 @@ def run(headed=False):
             modules = page.evaluate(
                 """async () => {
                     const out = [];
-                    for (const m of ['data','planner','workflow','github','claude','llm','idem','diff','keyshare','relay','locks','notion','app']) {
+                    for (const m of ['data','planner','workflow','github','claude','llm','idem','diff','keyshare','relay','locks','notion','review','cost','orchestrator','app']) {
                       try { await import(`./js/${m}.js?v=__V__`); out.push([m,'ok']); }
                       catch (e) { out.push([m, String(e && e.message || e)]); }
                     }
@@ -303,7 +303,7 @@ def run(headed=False):
                 }""".replace("__V__", str(asset_v))
             )
             bad = [m for m, s in modules if s != "ok"]
-            check("all 13 ES modules import cleanly", not bad, json.dumps(modules, ensure_ascii=False) if bad else "data/planner/workflow/github/claude/llm/idem/diff/keyshare/relay/locks/notion/app")
+            check("all 16 ES modules import cleanly", not bad, json.dumps(modules, ensure_ascii=False) if bad else "data/planner/workflow/github/claude/llm/idem/diff/keyshare/relay/locks/notion/review/cost/orchestrator/app")
 
             state0 = page.evaluate("() => JSON.parse(JSON.stringify(window.AIOffice.getState()))")
             seed_names = [m["name"] for m in state0["team"]]
@@ -4459,7 +4459,7 @@ def run(headed=False):
             # 렌더 시 파생 규칙(저장 필드 없음) — 합성 상태로 6종을 모두 확인한다
             v19_derive = v19page.evaluate(
                 """async () => {
-                    const D = await import('./js/data.js?v=1.10.0');
+                    const D = await import('./js/data.js?v=1.11.0');
                     const base = {id: 'm1', name: '테스터', enabled: true, connectionType: 'MANUAL'};
                     const task = (step, phase) => ({id: 'T1', title: 't', status: 'RUNNING', phase: phase || 'IN_PROGRESS', steps: [step]});
                     const api = {id: 'a1', name: 'API', enabled: true, connectionType: 'API', provider: 'OpenAI'};
@@ -4661,11 +4661,11 @@ def run(headed=False):
             )
             nav_routes = [n["route"] for n in v19_nav["nav"]]
             check(
-                "v190 · Phase 2 1단계 상단 내비에 기존 10개 라우트 유지 + 💬 AI 회의실(#/meeting) 추가(드로어 포함) · footer v1.10",
+                "v190 · Phase 2 1단계 상단 내비에 기존 10개 라우트 유지 + 💬 AI 회의실(#/meeting) 추가(드로어 포함) · footer v1.11",
                 nav_routes == ["dashboard", "command", "projects", "tasks", "team", "qa", "github", "meeting", "activity", "notifications", "settings"]
                 and any(n["href"] == "#/meeting" and "AI 회의실" in n["text"] for n in v19_nav["nav"])
                 and v19_nav["drawer"] == nav_routes
-                and "v1.10" in v19_nav["footer"],
+                and "v1.11" in v19_nav["footer"],
                 json.dumps(v19_nav["nav"], ensure_ascii=False)[:260],
             )
 
@@ -5113,7 +5113,7 @@ def run(headed=False):
                 """async () => {
                     const W = window.AIOffice.workflow;
                     const P = window.AIOffice.plan;
-                    const D = await import('./js/data.js?v=1.10.0');
+                    const D = await import('./js/data.js?v=1.11.0');
                     const NL = String.fromCharCode(10);
                     const sample = [
                       '[코드 작업 결과]', '[담당 AI] 테스트AI', '[Task] TASK-20261210-001', '[수정 파일] js/app.js',
@@ -5853,6 +5853,947 @@ def run(headed=False):
             v110mpage.screenshot(path=str(v110dir / "ai-office-v1100-code-result-390.png"))
             v110mctx.close()
 
+            # ── 9k. v1.11.0 (Phase 9 검수·테스트 실행기 · Phase 10 예상 비용·예산 · Phase 11 통합 오케스트레이션 + PR #9 메모 2건) ──
+            v111dir = WORK / "ai-office-v1110-shots"
+            v111dir.mkdir(parents=True, exist_ok=True)
+
+            def v111_shot(pg, name):
+                try:
+                    pg.wait_for_function("() => document.querySelectorAll('.toast').length === 0", timeout=5000)
+                except Exception:
+                    pass
+                pg.evaluate("() => window.scrollTo(0, 0)")
+                pg.wait_for_timeout(280)
+                pg.screenshot(path=str(v111dir / name))
+
+            V111_REVIEW_PASS = "\n".join([
+                "[검수 결과]",
+                "[판정] review_passed",
+                "1) 기능 — PASS — 요구사항과 수용 기준을 충족합니다",
+                "2) 보안 — PASS — 키·토큰 노출이나 위험한 변경이 없습니다",
+                "3) 테스트 — PASS — 테스트 스냅샷이 기록되어 있습니다",
+                "4) 회귀 — PASS — 기존 라우트와 저장 데이터를 건드리지 않습니다",
+                "5) scopeFiles 준수 — PASS — 수정 범위 안입니다",
+                "[요약] — 통과. 남은 위험 없음.",
+            ])
+            V111_REVIEW_FAIL = "\n".join([
+                "[검수 결과]",
+                "[판정] review_failed",
+                "1) 기능 — PASS — 기능은 동작합니다",
+                "2) 보안 — FAIL — 권한 경계를 확인하지 못했습니다",
+                "3) 테스트 — FAIL — 테스트 스냅샷이 부족합니다",
+                "4) 회귀 — PASS — 회귀 없음",
+                "5) scopeFiles 준수 — PASS — 범위 안입니다",
+                "[요약] — 보안·테스트 항목 실패. 재수정이 필요합니다.",
+            ])
+            v111_box = {"resp": V111_REVIEW_PASS, "calls": [], "status": 200}
+
+            def v111_openai(route, request):
+                try:
+                    body = json.loads(request.post_data or "{}")
+                except Exception:
+                    body = {}
+                v111_box["calls"].append({"url": request.url, "headers": dict(request.headers), "body": body})
+                if v111_box.get("hold"):
+                    # 검수 중복 요청 경합 검증용 — 응답을 붙잡아 두고 나중에 직접 fulfill 한다
+                    v111_box.setdefault("held", []).append(route)
+                    return
+                if v111_box.get("status", 200) != 200:
+                    route.fulfill(
+                        status=v111_box["status"],
+                        content_type="application/json",
+                        body=json.dumps({"error": {"message": "Incorrect API key provided: sk-test-key-222222222222", "type": "invalid_request_error", "code": "invalid_api_key"}}),
+                    )
+                    return
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({
+                        "model": body.get("model", "gpt-4o-mini"),
+                        "choices": [{"message": {"role": "assistant", "content": v111_box["resp"]}, "finish_reason": "stop"}],
+                        "usage": {"prompt_tokens": 120, "completion_tokens": 60},
+                    }),
+                )
+
+            v111ctx = browser.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR")
+            v111ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=base)
+            v111page = v111ctx.new_page()
+            v111page.on("pageerror", lambda e: page_errors.append("[v1110] " + str(e)))
+            v111page.on("console", lambda m: on_console(m, "[v1110] "))
+            v111page.route("https://api.github.com/**", gh_mock)
+            v111page.route("https://api.openai.com/**", v111_openai)
+            v111page.goto(f"{base}/#/dashboard", wait_until="load")
+            v111page.wait_for_selector(".hero h1", timeout=15000)
+            v111page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    const mk = (id, name, over) => Object.assign({
+                      id, name, provider: 'OpenAI', roles: ['QA', 'BUILDER'], connectionType: 'API', apiStatus: 'UNKNOWN',
+                      enabled: true, endpoint: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini',
+                      instructions: 'v111 테스트 지시문', accent: '#10a37f', initials: name.slice(0, 2), webUrl: '',
+                      assignedProjectIds: [], permissions: {canRead: true, canWrite: true, canReview: true, canCommit: true, canMerge: false},
+                    }, over || {});
+                    s.team.push(mk('gpt-api', 'GPT API'));
+                    s.team.push(mk('gpt-review', 'GPT 검수'));
+                    s.team.push(mk('gpt-noreview', '권한없는 검수', {permissions: {canRead: true, canWrite: true, canReview: false, canCommit: true, canMerge: false}}));
+                    s.team.push(mk('gpt-nokey', '키없는 검수'));
+                    s.settings.budgetWarnUsd = 1;
+                    s.cost = {records: []};
+                    const t = s.tasks.find((x) => x.id === 'TASK-20261210-001');
+                    t.review = undefined;
+                    localStorage.setItem('ai_office_state_v1', JSON.stringify(s));
+                    sessionStorage.setItem('ai_office_key_gpt-api', 'sk-test-key-111111111111');
+                    sessionStorage.setItem('ai_office_key_gpt-review', 'sk-test-key-222222222222');
+                    sessionStorage.setItem('ai_office_key_gpt-noreview', 'sk-test-key-333333333333');
+                    sessionStorage.setItem('ai_office_gh_pat', 'ghp_verifytoken1234567890');
+                }"""
+            )
+
+            # ① 순수 함수 — PR #9 메모 ②, Phase 9 review, Phase 10 cost, Phase 11 orchestrator
+            v111_pure = v111page.evaluate(
+                """async () => {
+                    const W = window.AIOffice.workflow;
+                    const R = window.AIOffice.review;
+                    const C = window.AIOffice.cost;
+                    const O = window.AIOffice.orchestrator;
+                    const NL = String.fromCharCode(10);
+                    const listParen = W.parseCodeWorkResult(['1) 첫째 항목', '2) 둘째 항목', '3) 셋째 항목'].join(NL));
+                    const listDot = W.parseCodeWorkResult(['1. 첫째 항목', '2. 둘째 항목'].join(NL));
+                    const labeled = W.parseCodeWorkResult([
+                      '1) 요약 — 값 변경', '2) 수정 파일 — js/app.js', '3) 변경 이유 — 요구사항',
+                      '4) 전체 수정 코드 또는 패치 — 아래 코드 블록', '```js', 'const a = 1;', '```', '5) 테스트/검증 포인트 — 확인',
+                    ].join(NL));
+                    const dotLabeled = W.parseCodeWorkResult(['1. 요약 — 값 변경', '2. 수정 파일 — js/app.js'].join(NL));
+                    const headerOnly = W.parseCodeWorkResult(['[담당 AI] X', '[수정 파일] js/app.js', '1) 요약 — 값 변경'].join(NL));
+                    const tagged2 = W.parseCodeWorkResult(['[코드 작업 결과]', '1) 첫째', '2) 둘째'].join(NL));
+
+                    // Phase 9 — review 순수 함수
+                    const rt = { id: 'T-REV', title: 't', steps: [], projectId: 'kkabi-office', phase: 'REVIEWING', phaseHistory: [], approvals: [], status: 'RUNNING' };
+                    const initReview = JSON.parse(JSON.stringify(R.reviewEnsure(rt)));
+                    R.reviewSetItem(rt, 'feature', 'PASS', '충족');
+                    const testAdd = R.reviewAddTest(rt, { command: 'python3 tests/verify.py', result: 'ALL PASS (1/1)', status: 'PASS', by: 'user' });
+                    const totals1 = R.reviewTotals(rt);
+                    const removed = R.reviewRemoveTest(rt, testAdd.entry.id);
+                    const parsedPass = R.parseReviewResult([
+                      '[검수 결과]', '[판정] review_passed',
+                      '1) 기능 — PASS — 충족', '2) 보안 — PASS — 깨끗', '3) 테스트 — PASS — 있음', '4) 회귀 — PASS — 없음', '5) scopeFiles 준수 — PASS — 범위 안',
+                      '[요약] — 통과. 남은 위험 없음.',
+                    ].join(NL));
+                    const parsedFail = R.parseReviewResult([
+                      '[검수 결과]', '[판정] review_failed',
+                      '1) 기능 — PASS — 동작', '2) 보안 — FAIL — 경계 확인 실패',
+                      '[요약] — 보안 실패.',
+                    ].join(NL));
+                    const parsedPlain = R.parseReviewResult('그냥 텍스트 응답이고 판정이 없습니다');
+                    const st = window.AIOffice.getState();
+                    const gNo = R.reviewGuard(st, st.team.find((x) => x.id === 'gpt-noreview'), 'kkabi-office');
+                    const gAssign = R.reviewGuard(st, {id: 'x', name: 'xAI', enabled: true, assignedProjectIds: ['k-meme'], permissions: {canReview: true}}, 'kkabi-office');
+                    const gOk = R.reviewGuard(st, st.team.find((x) => x.id === 'gpt-review'), 'kkabi-office');
+
+                    // Phase 10 — cost 순수 함수
+                    const estPaid = C.estimateCallCost({providerId: 'openai', model: 'gpt-4o-mini', provider: {id: 'openai', freeTier: false}, promptText: 'x'.repeat(4000), maxTokens: 4096});
+                    const estFree = C.estimateCallCost({providerId: 'gemini', model: 'gemini-2.5-flash', provider: {id: 'gemini', freeTier: true}, promptText: 'x'.repeat(400)});
+                    const estSub = C.estimateCallCost({providerId: '', model: '', provider: null, promptText: 'hello'});
+                    const estLocal = C.estimateCallCost({providerId: 'local', model: 'llama', provider: {id: 'local', localBridge: true}, promptText: 'hello'});
+                    const estUnknown = C.estimateCallCost({providerId: 'mistral', model: 'mistral-large', provider: {id: 'mistral', freeTier: false}, promptText: 'hello'});
+                    const fmt = [C.formatUsd(null), C.formatUsd(0), C.formatUsd(0.00123)];
+                    const tmp = { settings: { budgetWarnUsd: 0.01 }, cost: { records: [] } };
+                    C.recordUsage(tmp, { taskId: 'T1', stepIndex: 1, memberId: 'm1', memberName: 'GPT', providerId: 'openai', providerLabel: 'OpenAI', model: 'gpt-4o-mini', inputTokens: 1000, outputTokens: 500, source: 'step' });
+                    C.recordUsage(tmp, { taskId: 'T2', providerId: 'gemini', model: 'gemini-2.5-flash', provider: {id: 'gemini', freeTier: true}, inputTokens: 10, outputTokens: 10, source: 'review' });
+                    const totT1 = C.costTotals(tmp, { taskId: 'T1' });
+                    const totAll = C.costTotals(tmp);
+                    const chkSmall = C.budgetCheck(tmp, { costUsd: 0.02 }, {});
+                    const chkZero = C.budgetCheck(tmp, { costUsd: 0.0001 }, {});
+                    const chkOff = C.budgetCheck({ settings: { budgetWarnUsd: 0 } }, { costUsd: 5 }, {});
+
+                    // Phase 11 — orchestrator 순수 함수
+                    const mkSteps = () => ['requirements', 'ux', 'design', 'build', 'qa'].map((k, i) => ({ key: k, index: i + 1, name: k, role: i === 0 ? 'gpt-api' : 'pickle1', status: 'WAITING' }));
+                    const mkTask = (over) => Object.assign({
+                      id: 'T-ORCH', title: 'orch', status: 'RUNNING', projectId: 'kkabi-office', startedAt: '2026-12-19T00:00:00Z',
+                      scopeFiles: [], approvals: [], phaseHistory: [], steps: mkSteps(),
+                      github: { stage: 'task', history: [] },
+                      review: { verdict: '', note: '', checklist: [], tests: [], history: [], ai: null },
+                    }, over || {});
+                    const doneSteps = () => mkSteps().map((s) => Object.assign(s, { status: 'COMPLETED', result: 'result ' + s.key }));
+                    const oState = { tasks: [], team: st.team, locks: {}, projects: st.projects };
+                    const oOpts = { isApiMember: (m) => Boolean(m && m.id === 'gpt-api'), hasKey: () => true };
+                    const plannedSteps = mkSteps();
+                    const oPlanned = O.orchestrationState({ task: mkTask({ status: 'PLANNED', startedAt: null, steps: plannedSteps }), state: oState, opts: oOpts });
+                    const apiSteps = mkSteps(); apiSteps[0].status = 'READY';
+                    const oApi = O.orchestrationState({ task: mkTask({ steps: apiSteps }), state: oState, opts: oOpts });
+                    const oReview = O.orchestrationState({ task: mkTask({ steps: doneSteps() }), state: oState, opts: oOpts });
+                    const oFailed = O.orchestrationState({ task: mkTask({ steps: doneSteps(), review: { verdict: 'review_failed', note: '실패', checklist: [], tests: [], history: [] } }), state: oState, opts: oOpts });
+                    const oPassed = O.orchestrationState({ task: mkTask({ steps: doneSteps(), review: { verdict: 'review_passed', note: '통과', checklist: [], tests: [], history: [] } }), state: oState, opts: oOpts });
+                    const oWf = O.orchestrationState({ task: mkTask({ steps: doneSteps(), review: { verdict: 'review_passed', note: '통과', checklist: [], tests: [], history: [] } }), state: oState, wf: { fromTask: 'T-ORCH', file: 'js/app.js', original: 'a', draft: 'b' }, opts: oOpts });
+                    const oPr = O.orchestrationState({ task: mkTask({ steps: doneSteps(), github: { stage: 'pr', pr: 42, commit: 'abc1234', history: [] }, review: { verdict: 'review_passed', note: '통과', checklist: [], tests: [], history: [] } }), state: oState, opts: oOpts });
+
+                    return {
+                      listParen, listDot, labeled, dotLabeled, headerOnly, tagged2,
+                      checklist: R.REVIEW_CHECKLIST.map((i) => i.label),
+                      initReview, totals1, removed, parsedPass, parsedFail, parsedPlain,
+                      gNo, gAssign, gOk,
+                      estPaid, estFree, estSub, estLocal, estUnknown, fmt,
+                      totT1, totAll, chkSmall, chkZero, chkOff,
+                      stageKeys: O.ORCH_STAGES.map((s) => s.key),
+                      oPlanned, oApi, oReview, oFailed, oPassed, oWf, oPr,
+                    };
+                }"""
+            )
+            check(
+                "v1110 · PR #9 메모 ② parseCodeWorkResult().structured — 일반 번호 목록(1) / 1.)은 false, [코드 작업 결과] 또는 핵심 섹션 라벨(수정 파일·전체 수정 코드)이 있을 때만 true",
+                v111_pure["listParen"]["structured"] is False and v111_pure["listDot"]["structured"] is False
+                and v111_pure["labeled"]["structured"] is True and "const a = 1;" in v111_pure["labeled"]["code"]
+                and v111_pure["dotLabeled"]["structured"] is True and v111_pure["headerOnly"]["structured"] is True
+                and v111_pure["tagged2"]["structured"] is True,
+                json.dumps({"listParen": v111_pure["listParen"]["structured"], "listDot": v111_pure["listDot"]["structured"], "labeled": v111_pure["labeled"]["structured"], "header": v111_pure["headerOnly"]["structured"]}, ensure_ascii=False),
+            )
+            check(
+                "v1110 · Phase 9 review 체크리스트 5종(기능·보안·테스트·회귀·scopeFiles 준수) · reviewEnsure 기본 구조 · 테스트 스냅샷 추가/삭제 · reviewGuard(canReview·담당 프로젝트·canMerge false)",
+                v111_pure["checklist"] == ["기능", "보안", "테스트", "회귀", "scopeFiles 준수"]
+                and len(v111_pure["initReview"]["checklist"]) == 5 and all(c["status"] == "PENDING" for c in v111_pure["initReview"]["checklist"])
+                and v111_pure["totals1"]["PASS"] == 1 and v111_pure["totals1"]["tests"] == 1 and v111_pure["removed"]["ok"] is True
+                and v111_pure["gNo"]["ok"] is False and v111_pure["gNo"]["code"] == "NO_REVIEW_PERMISSION"
+                and v111_pure["gAssign"]["ok"] is False and v111_pure["gAssign"]["code"] == "PROJECT_NOT_ASSIGNED"
+                and v111_pure["gOk"]["ok"] is True and v111_pure["gOk"]["canMerge"] is False,
+                json.dumps({"checklist": v111_pure["checklist"], "gNo": v111_pure["gNo"]["code"], "gAssign": v111_pure["gAssign"]["code"], "gOk": v111_pure["gOk"]["ok"]}, ensure_ascii=False)[:320],
+            )
+            check(
+                "v1110 · Phase 9 parseReviewResult — [검수 결과] 템플릿에서 판정(review_passed/review_failed)·5항목 PASS/FAIL·요약을 파싱, 평문은 structured false",
+                v111_pure["parsedPass"]["structured"] is True and v111_pure["parsedPass"]["verdict"] == "review_passed"
+                and all(k in v111_pure["parsedPass"]["checks"] for k in ("feature", "security", "test", "regression", "scope"))
+                and v111_pure["parsedPass"]["checks"]["feature"]["status"] == "PASS"
+                and v111_pure["parsedFail"]["structured"] is True and v111_pure["parsedFail"]["verdict"] == "review_failed"
+                and v111_pure["parsedFail"]["checks"]["security"]["status"] == "FAIL"
+                and "보안 실패" in v111_pure["parsedFail"]["summary"]
+                and v111_pure["parsedPlain"]["structured"] is False and v111_pure["parsedPlain"]["verdict"] == "",
+                json.dumps({"pass": v111_pure["parsedPass"]["verdict"], "fail": v111_pure["parsedFail"]["verdict"], "plain": v111_pure["parsedPlain"]["structured"]}, ensure_ascii=False),
+            )
+            check(
+                "v1110 · Phase 10 cost — 유료 API(단가표)·무료 티어·구독/수동·로컬 브리지·단가 미등록 구분과 예상 토큰·비용, 누적 집계, 예산 상한 검사",
+                v111_pure["estPaid"]["kind"] == "api" and v111_pure["estPaid"]["kindLabel"] == "API 키(유료)"
+                and v111_pure["estPaid"]["inputTokens"] == 1000 and v111_pure["estPaid"]["outputTokens"] == 400
+                and abs(v111_pure["estPaid"]["costUsd"] - 0.00039) < 1e-9
+                and v111_pure["estFree"]["kind"] == "free" and v111_pure["estFree"]["costUsd"] == 0
+                and v111_pure["estSub"]["kind"] == "subscription" and v111_pure["estSub"]["costUsd"] == 0
+                and v111_pure["estLocal"]["kind"] == "local" and v111_pure["estLocal"]["costUsd"] == 0
+                and v111_pure["estUnknown"]["kind"] == "unknown" and v111_pure["estUnknown"]["costUsd"] is None
+                and v111_pure["fmt"][0] == "확인 필요" and v111_pure["fmt"][1] == "$0.00"
+                and v111_pure["totT1"]["count"] == 1 and abs(v111_pure["totT1"]["usd"] - 0.00045) < 1e-9
+                and v111_pure["totAll"]["count"] == 2 and v111_pure["totAll"]["byKind"]["free"]["count"] == 1
+                and v111_pure["chkSmall"]["exceeded"] is True and v111_pure["chkZero"]["exceeded"] is False
+                and v111_pure["chkOff"]["enabled"] is False and v111_pure["chkOff"]["exceeded"] is False,
+                json.dumps({"paid": v111_pure["estPaid"]["costUsd"], "kinds": [v111_pure["estPaid"]["kind"], v111_pure["estFree"]["kind"], v111_pure["estSub"]["kind"], v111_pure["estLocal"]["kind"], v111_pure["estUnknown"]["kind"]], "t1": v111_pure["totT1"]}, ensure_ascii=False)[:340],
+            )
+            check(
+                "v1110 · Phase 11 orchestrationState — 9단계(기획·분배·파일 락·코드 수정·Diff·검수·승인·커밋·PR·완료) 상태와 다음 권장 액션(시작→API 실행→검수→재수정→워크플로→커밋→수동 merge)",
+                v111_pure["stageKeys"] == ["plan", "assign", "lock", "code", "diff", "review", "approval", "commit", "done"]
+                and len(v111_pure["oPlanned"]["stages"]) == 9 and v111_pure["oPlanned"]["next"]["action"] == "orch-start"
+                and v111_pure["oApi"]["next"]["action"] == "api-run" and v111_pure["oApi"]["next"]["stepIndex"] == 1
+                and v111_pure["oReview"]["next"]["action"] == "orch-review"
+                and v111_pure["oFailed"]["next"]["action"] == "review-rework"
+                and any(s["key"] == "review" and s["status"] == "blocked" for s in v111_pure["oFailed"]["stages"])
+                and v111_pure["oPassed"]["next"]["action"] == "orch-workflow"
+                and v111_pure["oWf"]["next"]["action"] == "orch-commit"
+                and v111_pure["oPr"]["next"]["action"] == "none" and "자동 merge 없음" in v111_pure["oPr"]["next"]["label"],
+                json.dumps({"planned": v111_pure["oPlanned"]["next"]["action"], "api": v111_pure["oApi"]["next"]["action"], "review": v111_pure["oReview"]["next"]["action"], "failed": v111_pure["oFailed"]["next"]["action"], "passed": v111_pure["oPassed"]["next"]["action"], "wf": v111_pure["oWf"]["next"]["action"]}, ensure_ascii=False)[:360],
+            )
+
+            # ①-b PR #9 메모 ① — hasSpeakerHead: [까바] vs 까바 (@kkaba1), [단계 · 이름] / [이름 · 모델] 형태
+            v111page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    const t = s.tasks.find((x) => x.id === 'TASK-20261210-001');
+                    t.steps[0].parallel = {
+                      mode: 'PARALLEL', memberIds: ['p1', 'p2'], demo: false, at: new Date().toISOString(),
+                      results: [
+                        {memberId: 'p1', name: '까바 (@kkaba1)', providerLabel: 'API', model: 'x', status: 'OK', text: '[까바] 괄호 부가정보가 있는 이름', message: ''},
+                        {memberId: 'p2', name: '까바', providerLabel: 'API', model: 'x', status: 'OK', text: '[요구사항 분석 · 까바] 단계와 이름', message: ''},
+                        {memberId: 'p3', name: '까바', providerLabel: 'API', model: 'x', status: 'OK', text: '[까바 · gpt-4o-mini] 이름과 모델', message: ''},
+                        {memberId: 'p4', name: '까바', providerLabel: 'API', model: 'x', status: 'OK', text: '머리말 없는 응답입니다', message: ''},
+                        {memberId: 'p5', name: 'Pickle 1', providerLabel: 'API', model: 'x', status: 'OK', text: '[Pickle 2] 다른 이름 머리말', message: ''},
+                      ],
+                      rounds: [], consensus: null, consensusFailed: '',
+                    };
+                    localStorage.setItem('ai_office_state_v1', JSON.stringify(s));
+                }"""
+            )
+            v111page.goto(f"{base}/index.html#/tasks/TASK-20261210-001", wait_until="load")
+            v111page.wait_for_selector(".pipeline .step", timeout=15000)
+            v111page.locator('[data-action="select-step"][data-step="1"]').first.click()
+            v111page.wait_for_timeout(450)
+            v111_prefix = v111page.evaluate(
+                """() => {
+                    const col = (id) => document.querySelector('[data-par-col="' + id + '"]');
+                    const row = (id) => {
+                      const el = col(id);
+                      const p = el ? el.querySelector('.par-text') : null;
+                      return {prefixes: el ? el.querySelectorAll('.speaker-prefix').length : -1, inline: p ? (p.dataset.speakerInline || '') : ''};
+                    };
+                    return {p1: row('p1'), p2: row('p2'), p3: row('p3'), p4: row('p4'), p5: row('p5')};
+                }"""
+            )
+            check(
+                "v1110 · PR #9 메모 ① hasSpeakerHead — [까바]↔까바 (@kkaba1), [단계 · 까바], [까바 · 모델]은 머리말 중복 없음 · 다른 이름([Pickle 2]↔Pickle 1)은 머리말 표시",
+                v111_prefix["p1"]["prefixes"] == 0 and v111_prefix["p1"]["inline"] == "1"
+                and v111_prefix["p2"]["prefixes"] == 0 and v111_prefix["p2"]["inline"] == "1"
+                and v111_prefix["p3"]["prefixes"] == 0 and v111_prefix["p3"]["inline"] == "1"
+                and v111_prefix["p4"]["prefixes"] == 1 and v111_prefix["p4"]["inline"] == ""
+                and v111_prefix["p5"]["prefixes"] == 1 and v111_prefix["p5"]["inline"] == "",
+                json.dumps(v111_prefix, ensure_ascii=False)[:320],
+            )
+
+            # ② Phase 9·10·11 화면 — 작업 상세의 오케스트레이션·검수·비용 카드
+            v111page.locator('[data-action="select-step"][data-step="5"]').first.click()
+            v111page.wait_for_timeout(400)
+            v111_cards = v111page.evaluate(
+                """() => ({
+                    orch: !!document.querySelector('#orch-card'),
+                    stages: Array.from(document.querySelectorAll('#orch-card [data-orch-stage]')).map((e) => e.dataset.orchStage + ':' + e.dataset.status),
+                    next: (document.querySelector('#orch-card [data-orch-next]') || {}).dataset ? document.querySelector('#orch-card [data-orch-next]').dataset.orchNext : '',
+                    orchBtn: !!document.querySelector('#orch-card [data-action="orch-run"]'),
+                    review: !!document.querySelector('#review-card'),
+                    reviewItems: Array.from(document.querySelectorAll('#review-card [data-review-item]')).map((e) => e.dataset.reviewItem),
+                    cost: !!document.querySelector('#cost-card'),
+                    costText: (document.querySelector('#cost-card') || {}).innerText || '',
+                    costPreview: !!document.querySelector('[data-cost-preview]'),
+                })"""
+            )
+            check(
+                "v1110 · Phase 11 작업 상세 통합 오케스트레이션 카드 — 9단계 상태바·다음 권장 액션·원클릭 버튼, Phase 9 검수 카드(체크리스트 5항목), Phase 10 비용 카드(로컬 추정치)",
+                v111_cards["orch"] and len(v111_cards["stages"]) == 9 and v111_cards["stages"][0].startswith("plan:")
+                and v111_cards["orchBtn"] and v111_cards["review"] and v111_cards["reviewItems"] == ["feature", "security", "test", "regression", "scope"]
+                and v111_cards["cost"] and "로컬 추정치" in v111_cards["costText"] and "이 작업 누적" in v111_cards["costText"] and "세션 누적" in v111_cards["costText"],
+                json.dumps({"stages": v111_cards["stages"], "next": v111_cards["next"], "items": v111_cards["reviewItems"]}, ensure_ascii=False)[:320],
+            )
+            v111_overflow_task_1440 = v111page.evaluate(OVERFLOW_JS)
+            check(
+                "v1110 · overflow @1440 · 작업 상세(오케스트레이션·검수·비용 카드)",
+                v111_overflow_task_1440["overflow"] <= 0,
+                f"overflow={v111_overflow_task_1440['overflow']}px" + (f" offenders={v111_overflow_task_1440['offenders']}" if v111_overflow_task_1440["overflow"] > 0 else ""),
+            )
+            v111_shot(v111page, "ai-office-v1110-task-cards-1440.png")
+
+            # ③ 검수 체크리스트·테스트 스냅샷·review_failed → NEEDS_FIX → 재수정 루프
+            v111page.click('#review-card [data-review-item="feature"] [data-action="review-item"][data-status="PASS"]')
+            v111page.wait_for_timeout(250)
+            v111page.fill('#review-card [data-input="review-test-command"]', 'python3 tests/verify.py')
+            v111page.select_option('#review-card [data-input="review-test-status"]', 'PASS')
+            v111page.fill('#review-card [data-input="review-test-result"]', 'ALL PASS (1/1) · 가로 넘침 0px')
+            v111page.click('#review-card [data-action="review-test-add"]')
+            v111page.wait_for_timeout(350)
+            v111_snap = v111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const el = document.querySelector('#review-card [data-review-test]');
+                    return {feature: t.review.checklist.find((c) => c.key === 'feature').status, tests: t.review.tests.length, text: el ? el.innerText : ''};
+                }"""
+            )
+            check(
+                "v1110 · Phase 9 검수 체크리스트 클릭 기록(PASS) · 테스트 실행 명령·결과 스냅샷 첨부(task.review.tests) 및 카드 표시",
+                v111_snap["feature"] == "PASS" and v111_snap["tests"] == 1
+                and "python3 tests/verify.py" in v111_snap["text"] and "ALL PASS (1/1)" in v111_snap["text"] and "PASS" in v111_snap["text"],
+                json.dumps(v111_snap, ensure_ascii=False)[:280],
+            )
+            v111page.fill('#review-card [data-input="review-note"]', '테스트·보안 확인 필요')
+            v111page.click('#review-card [data-action="review-verdict"][data-verdict="review_failed"]')
+            v111page.wait_for_timeout(400)
+            v111_fail = v111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    return {
+                      verdict: t.review.verdict, note: t.review.note, phase: t.phase,
+                      history: t.review.history.length, last: t.review.history[t.review.history.length - 1],
+                      badge: (document.querySelector('#review-card [data-review-verdict]') || {}).dataset.reviewVerdict,
+                      rework: !!document.querySelector('#review-card [data-action="review-rework"]'),
+                      orchReview: (document.querySelector('#orch-card [data-orch-stage="review"]') || {}).dataset.status,
+                      orchNext: (document.querySelector('#orch-card [data-orch-next]') || {}).dataset.orchNext,
+                      acts: window.AIOffice.getState().activity.slice(0, 8).map((a) => a.type),
+                    };
+                }"""
+            )
+            check(
+                "v1110 · Phase 9 review_failed — 판정·메모·이력 기록, phase NEEDS_FIX 전이, 오케스트레이션 검수 'blocked'·다음 액션 '재수정 루프', 활동 REVIEW_FAILED",
+                v111_fail["verdict"] == "review_failed" and v111_fail["note"] == "테스트·보안 확인 필요"
+                and v111_fail["phase"] == "NEEDS_FIX" and v111_fail["history"] == 1 and v111_fail["last"]["verdict"] == "review_failed"
+                and v111_fail["badge"] == "review_failed" and v111_fail["rework"] is True
+                and v111_fail["orchReview"] == "blocked" and v111_fail["orchNext"] == "rework"
+                and "REVIEW_FAILED" in v111_fail["acts"],
+                json.dumps({k: v111_fail[k] for k in ("verdict", "phase", "orchReview", "orchNext", "acts")}, ensure_ascii=False)[:320],
+            )
+            v111page.click('#review-card [data-action="review-rework"]')
+            v111page.wait_for_timeout(400)
+            v111_rework = v111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const build = t.steps.find((s) => s.key === 'build');
+                    return {phase: t.phase, verdict: t.review.verdict, buildStatus: build.status, buildNote: build.note, acts: window.AIOffice.getState().activity.slice(0, 6).map((a) => a.type)};
+                }"""
+            )
+            check(
+                "v1110 · Phase 9 재수정 루프 — review_failed 뒤 review-rework로 phase IN_PROGRESS 복귀·개발(build) 단계 READY 재오픈·활동 REVIEW_REWORK",
+                v111_rework["phase"] == "IN_PROGRESS" and v111_rework["verdict"] == ""
+                and v111_rework["buildStatus"] == "READY" and "재수정" in v111_rework["buildNote"]
+                and "REVIEW_REWORK" in v111_rework["acts"],
+                json.dumps(v111_rework, ensure_ascii=False)[:300],
+            )
+
+            # ④ AI 자동 검수 — 모킹된 OpenAI 호출, [검수 결과] 파싱·적용, 가드/키 없음/401 실제 오류
+            v111page.select_option('#review-card [data-change="review-ai-member"]', "gpt-review")
+            v111page.wait_for_timeout(350)
+            v111_box["resp"] = V111_REVIEW_PASS
+            v111_box["status"] = 200
+            v111_calls_before = len(v111_box["calls"])
+            v111page.click('#review-card [data-action="review-ai-run"]')
+            v111page.wait_for_selector('#review-card [data-review-ai-result="1"]', timeout=15000)
+            v111page.wait_for_timeout(400)
+            v111_ai_call = v111_box["calls"][-1] if v111_box["calls"] else {}
+            v111_msgs = v111_ai_call.get("body", {}).get("messages", [])
+            v111_system = " ".join(str(m.get("content", "")) for m in v111_msgs if m.get("role") == "system")
+            v111_user = " ".join(str(m.get("content", "")) for m in v111_msgs if m.get("role") == "user")
+            v111_ai = v111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const r = t.review;
+                    return {
+                      verdict: r.verdict, aiStatus: r.ai && r.ai.status, aiVerdict: r.ai && r.ai.parsed && r.ai.parsed.verdict,
+                      aiSource: r.history[r.history.length - 1].source, aiBy: r.history[r.history.length - 1].by,
+                      checks: r.checklist.map((c) => c.key + ':' + c.status),
+                      domVerdict: (document.querySelector('#review-card [data-review-ai-verdict]') || {}).innerText || '',
+                      domChecks: document.querySelectorAll('#review-card [data-review-ai-check]').length,
+                      acts: window.AIOffice.getState().activity.slice(0, 10).map((a) => a.type),
+                      cost: window.AIOffice.costOf('TASK-20261210-001'),
+                      idem: r.ai && r.ai.idemKey,
+                    };
+                }"""
+            )
+            check(
+                "v1110 · Phase 9 AI 자동 검수 — 실제 OpenAI 호출(키 헤더·canReview 멤버), 프롬프트에 체크리스트·Task·scopeFiles·테스트 스냅샷·[검수 결과] 템플릿 포함",
+                len(v111_box["calls"]) == v111_calls_before + 1
+                and v111_ai_call.get("url") == "https://api.openai.com/v1/chat/completions"
+                and str(v111_ai_call.get("headers", {}).get("authorization", "")).lower() == "bearer sk-test-key-222222222222"
+                and "v111 테스트 지시문" in v111_system and "[검수 결과]" in v111_system
+                and "CHECKLIST" in v111_user and all(x in v111_user for x in ("기능", "보안", "테스트", "회귀", "scopeFiles 준수"))
+                and "TASK-20261210-001" in v111_user and "fx/index.html" in v111_user
+                and "python3 tests/verify.py" in v111_user and "OUTPUT FORMAT" in v111_user,
+                json.dumps({"calls": len(v111_box["calls"]), "sys": v111_system[:100], "userLen": len(v111_user)}, ensure_ascii=False)[:340],
+            )
+            check(
+                "v1110 · Phase 9 AI 검수 결과 적용 — [검수 결과] 파싱으로 5항목 PASS·review_passed 기록(AI_REVIEW)·활동 REVIEW_AI_DONE·예상 비용 기록(source review)",
+                v111_ai["verdict"] == "review_passed" and v111_ai["aiStatus"] == "done" and v111_ai["aiVerdict"] == "review_passed"
+                and v111_ai["aiSource"] == "AI_REVIEW" and v111_ai["aiBy"] == "GPT 검수"
+                and all(c.endswith(":PASS") for c in v111_ai["checks"]) and len(v111_ai["checks"]) == 5
+                and v111_ai["domVerdict"] == "review_passed" and v111_ai["domChecks"] == 5
+                and "REVIEW_REQUESTED" in v111_ai["acts"] and "REVIEW_AI_DONE" in v111_ai["acts"]
+                and (v111_ai["idem"] or "").startswith("aioffice-review-")
+                and v111_ai["cost"]["task"]["count"] == 1 and v111_ai["cost"]["task"]["usd"] > 0,
+                json.dumps({"verdict": v111_ai["verdict"], "checks": v111_ai["checks"], "acts": v111_ai["acts"][:8], "cost": v111_ai["cost"]["task"]}, ensure_ascii=False)[:360],
+            )
+
+            # review_failed AI 응답 → NEEDS_FIX
+            v111_box["resp"] = V111_REVIEW_FAIL
+            v111page.click('#review-card [data-action="review-ai-run"]')
+            v111page.wait_for_function(
+                "() => { const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001'); return t.review.verdict === 'review_failed' && t.review.ai && t.review.ai.status === 'done'; }",
+                timeout=15000,
+            )
+            v111page.wait_for_timeout(400)
+            v111_ai_fail = v111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    return {verdict: t.review.verdict, phase: t.phase, security: t.review.checklist.find((c) => c.key === 'security').status, test: t.review.checklist.find((c) => c.key === 'test').status, acts: window.AIOffice.getState().activity.slice(0, 8).map((a) => a.type), costCount: window.AIOffice.costOf('TASK-20261210-001').task.count};
+                }"""
+            )
+            check(
+                "v1110 · Phase 9 AI 검수 review_failed — FAIL 항목(보안·테스트) 적용, phase NEEDS_FIX 전이, 활동 REVIEW_FAILED, 누적 비용 증가",
+                v111_ai_fail["verdict"] == "review_failed" and v111_ai_fail["phase"] == "NEEDS_FIX"
+                and v111_ai_fail["security"] == "FAIL" and v111_ai_fail["test"] == "FAIL"
+                and "REVIEW_FAILED" in v111_ai_fail["acts"] and v111_ai_fail["costCount"] == 2,
+                json.dumps(v111_ai_fail, ensure_ascii=False)[:300],
+            )
+
+            # 가드(canReview false) · 키 없음 · 401 실제 오류 — 가짜 판정 금지, 호출 0건
+            v111page.select_option('#review-card [data-change="review-ai-member"]', "gpt-noreview")
+            v111page.wait_for_timeout(350)
+            v111_calls_guard = len(v111_box["calls"])
+            v111page.click('#review-card [data-action="review-ai-run"]')
+            v111page.wait_for_selector('#review-card [data-review-ai-status="error"]', timeout=8000)
+            v111page.wait_for_timeout(300)
+            v111_guard = v111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    return {code: t.review.ai && t.review.ai.code, status: t.review.ai && t.review.ai.status, error: (t.review.ai && t.review.ai.error) || '', text: (document.querySelector('#review-card [data-review-ai-status="error"]') || {}).innerText || '', verdict: t.review.verdict, acts: window.AIOffice.getState().activity.slice(0, 6).map((a) => a.type)};
+                }"""
+            )
+            check(
+                "v1110 · Phase 9 AI 검수 가드 — canReview 없는 멤버는 호출 0건·NO_REVIEW_PERMISSION 실제 오류 표시·판정 유지·활동 REVIEW_BLOCKED",
+                len(v111_box["calls"]) == v111_calls_guard and v111_guard["status"] == "error"
+                and v111_guard["code"] == "NO_REVIEW_PERMISSION" and "canReview" in v111_guard["error"]
+                and "가짜 판정은 만들지 않았습니다" in v111_guard["text"] and v111_guard["verdict"] == "review_failed"
+                and "REVIEW_BLOCKED" in v111_guard["acts"],
+                json.dumps({k: v111_guard[k] for k in ("code", "status", "verdict", "acts")}, ensure_ascii=False)[:300],
+            )
+            v111page.select_option('#review-card [data-change="review-ai-member"]', "gpt-nokey")
+            v111page.wait_for_timeout(350)
+            v111_calls_nokey = len(v111_box["calls"])
+            v111page.click('#review-card [data-action="review-ai-run"]')
+            v111page.wait_for_timeout(500)
+            v111_nokey = v111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    return {code: t.review.ai && t.review.ai.code, status: t.review.ai && t.review.ai.status, error: (t.review.ai && t.review.ai.error) || '', verdict: t.review.verdict, hasResult: !!document.querySelector('#review-card [data-review-ai-result]')};
+                }"""
+            )
+            check(
+                "v1110 · Phase 9 AI 검수 키 없음 — 실제 오류(NO_KEY)만 표시, 호출 0건·가짜 결과 없음·판정 유지",
+                len(v111_box["calls"]) == v111_calls_nokey and v111_nokey["status"] == "error" and v111_nokey["code"] == "NO_KEY"
+                and "API 키" in v111_nokey["error"] and v111_nokey["hasResult"] is False and v111_nokey["verdict"] == "review_failed",
+                json.dumps(v111_nokey, ensure_ascii=False)[:300],
+            )
+            v111page.select_option('#review-card [data-change="review-ai-member"]', "gpt-review")
+            v111page.wait_for_timeout(350)
+            v111_box["status"] = 401
+            v111_calls_401 = len(v111_box["calls"])
+            v111page.click('#review-card [data-action="review-ai-run"]')
+            v111page.wait_for_function(
+                "() => { const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001'); return t.review.ai && t.review.ai.status === 'error' && t.review.ai.code === 'AUTH'; }",
+                timeout=10000,
+            )
+            v111page.wait_for_timeout(300)
+            v111_401 = v111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const el = document.querySelector('#review-card [data-review-ai-status="error"]');
+                    return {code: t.review.ai.code, error: t.review.ai.error, text: el ? el.innerText : '', verdict: t.review.verdict, hasKey: (el ? el.innerText : '').includes('sk-test-key-222222222222'), acts: window.AIOffice.getState().activity.slice(0, 6).map((a) => a.type)};
+                }"""
+            )
+            check(
+                "v1110 · Phase 9 AI 검수 401 실패 — 실제 인증 오류만 표시·키 마스킹·가짜 판정 없음·활동 REVIEW_ERROR",
+                len(v111_box["calls"]) == v111_calls_401 + 1 and v111_401["code"] == "AUTH" and "401" in v111_401["error"]
+                and not v111_401["hasKey"] and v111_401["verdict"] == "review_failed"
+                and "REVIEW_ERROR" in v111_401["acts"],
+                json.dumps({k: v111_401[k] for k in ("code", "verdict", "acts")}, ensure_ascii=False)[:280],
+            )
+            v111_box["status"] = 200
+
+            # 통과로 복구 후 Phase 11 원클릭(API 실행) 및 Phase 10 비용 미리보기·예산 상한
+            v111page.fill('#review-card [data-input="review-note"]', '수정 후 통과')
+            v111page.click('#review-card [data-action="review-verdict"][data-verdict="review_passed"]')
+            v111page.wait_for_timeout(400)
+            v111page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    const t = s.tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const ux = t.steps.find((x) => x.key === 'ux');
+                    ux.role = 'gpt-api'; ux.status = 'READY';
+                    s.settings.budgetWarnUsd = 1;
+                    localStorage.setItem('ai_office_state_v1', JSON.stringify(s));
+                }"""
+            )
+            v111page.goto(f"{base}/index.html#/tasks/TASK-20261210-001", wait_until="load")
+            v111page.wait_for_selector(".pipeline .step", timeout=15000)
+            v111page.locator('[data-action="select-step"][data-step="2"]').first.click()
+            v111page.wait_for_timeout(450)
+            v111_orch_api = v111page.evaluate(
+                """() => ({
+                    next: (document.querySelector('#orch-card [data-orch-next]') || {}).dataset ? document.querySelector('#orch-card [data-orch-next]').dataset.orchNext : '',
+                    btn: (document.querySelector('#orch-card [data-action="orch-run"]') || {}).innerText || '',
+                    preview: (document.querySelector('[data-cost-preview]') || {}).innerText || '',
+                    previewVal: (document.querySelector('[data-cost-preview]') || {}).dataset ? document.querySelector('[data-cost-preview]').dataset.costPreview : '',
+                })"""
+            )
+            check(
+                "v1110 · Phase 10·11 화면 — API 단계 실행 전 예상 비용 미리보기(로컬 추정치·상한) + 오케스트레이션 다음 권장 액션 'API 실행' 원클릭 버튼",
+                v111_orch_api["next"] == "step" and "API 실행" in v111_orch_api["btn"]
+                and "예상 비용" in v111_orch_api["preview"] and "로컬 추정치" in v111_orch_api["preview"]
+                and "세션 누적" in v111_orch_api["preview"] and v111_orch_api["previewVal"].startswith("$"),
+                json.dumps(v111_orch_api, ensure_ascii=False)[:320],
+            )
+            v111_box["resp"] = "단계 2 API 응답 결과입니다"
+            v111_calls_orch = len(v111_box["calls"])
+            v111page.click('#orch-card [data-action="orch-run"]')
+            v111page.wait_for_function(
+                "() => { const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001'); const s = t.steps.find((x) => x.key === 'ux'); return s.status === 'COMPLETED' && String(s.result || '').includes('단계 2 API 응답 결과'); }",
+                timeout=15000,
+            )
+            v111page.wait_for_timeout(400)
+            v111_orch_run = v111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const s = t.steps.find((x) => x.key === 'ux');
+                    const c = window.AIOffice.costOf('TASK-20261210-001');
+                    const recs = window.AIOffice.getState().cost.records;
+                    return {status: s.status, result: s.result, source: recs[recs.length - 1].source, stepIndex: recs[recs.length - 1].stepIndex, count: c.task.count, usd: c.task.usd, acts: window.AIOffice.getState().activity.slice(0, 6).map((a) => a.type)};
+                }"""
+            )
+            check(
+                "v1110 · Phase 11 원클릭 단계 실행 — API 멤버 단계는 클릭 한 번으로 실제 호출·결과 저장, Phase 10 누적 비용에 실제 토큰 기록(source step · 120/60)",
+                len(v111_box["calls"]) == v111_calls_orch + 1 and v111_orch_run["status"] == "COMPLETED"
+                and "단계 2 API 응답 결과" in v111_orch_run["result"] and v111_orch_run["source"] == "step"
+                and v111_orch_run["count"] == 3 and "API_DONE" in v111_orch_run["acts"],
+                json.dumps({k: v111_orch_run[k] for k in ("status", "source", "count", "acts")}, ensure_ascii=False)[:300],
+            )
+
+            # 예산 상한 설정(설정 화면) → 초과 시 확인 모달(승인 종류 COST_INCREASE) → 취소는 거절·호출 0건, 확인 후에만 호출
+            v111page.goto(f"{base}/#/settings", wait_until="load")
+            v111page.wait_for_selector("#budget-card", timeout=10000)
+            v111page.fill('[data-input="budget-warn-usd"]', "0.000001")
+            v111page.click('[data-action="save-budget"]')
+            v111page.wait_for_timeout(350)
+            v111_budget_saved = v111page.evaluate(
+                "() => ({warn: window.AIOffice.getState().settings.budgetWarnUsd, card: (document.querySelector('#budget-card') || {}).innerText || ''})"
+            )
+            check(
+                "v1110 · Phase 10 예산 상한 설정(#/settings) — 경고 상한(USD) 저장·비용 카드에 로컬 추정치/세션 누적 표시",
+                abs(v111_budget_saved["warn"] - 0.000001) < 1e-12 and "로컬 추정치" in v111_budget_saved["card"]
+                and "세션 누적" in v111_budget_saved["card"] and "경고 상한" in v111_budget_saved["card"],
+                json.dumps({"warn": v111_budget_saved["warn"]}, ensure_ascii=False),
+            )
+            v111page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    const t = s.tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const d = t.steps.find((x) => x.key === 'design');
+                    d.role = 'gpt-api'; d.status = 'READY';
+                    localStorage.setItem('ai_office_state_v1', JSON.stringify(s));
+                }"""
+            )
+            v111page.goto(f"{base}/index.html#/tasks/TASK-20261210-001", wait_until="load")
+            v111page.wait_for_selector(".pipeline .step", timeout=15000)
+            v111page.locator('[data-action="select-step"][data-step="3"]').first.click()
+            v111page.wait_for_timeout(400)
+            v111_box["resp"] = "단계 3 설계 응답"
+            v111_calls_budget = len(v111_box["calls"])
+            v111page.click('[data-action="api-run"]')
+            v111page.wait_for_selector('.modal [data-action="do-api-budget-run"]', timeout=8000)
+            v111_modal = v111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const a = t.approvals[t.approvals.length - 1];
+                    return {text: document.querySelector('.modal').innerText, kind: a.kind, status: a.status, summary: a.summary};
+                }"""
+            )
+            check(
+                "v1110 · Phase 10 예산 상한 초과 확인 모달 — COST_INCREASE 승인 PENDING, 예상·누적·상한 금액과 로컬 추정치 안내, 확인 전 호출 0건",
+                len(v111_box["calls"]) == v111_calls_budget and v111_modal["kind"] == "COST_INCREASE" and v111_modal["status"] == "PENDING"
+                and "예산 상한 초과" in v111_modal["text"] and "경고 상한" in v111_modal["text"] and "로컬 추정치" in v111_modal["text"]
+                and "비용 증가" in v111_modal["text"] and "$" in v111_modal["text"],
+                json.dumps({"kind": v111_modal["kind"], "status": v111_modal["status"], "summary": v111_modal["summary"]}, ensure_ascii=False)[:300],
+            )
+            v111page.click('.modal-foot [data-action="close-modal"]')
+            v111page.wait_for_timeout(400)
+            v111_budget_cancel = v111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const a = t.approvals[t.approvals.length - 1];
+                    return {status: a.status, phase: t.phase};
+                }"""
+            )
+            check(
+                "v1110 · Phase 10 예산 모달 취소 → 승인 거절 기록·호출 0건 유지",
+                v111_budget_cancel["status"] == "REJECTED" and len(v111_box["calls"]) == v111_calls_budget,
+                json.dumps(v111_budget_cancel, ensure_ascii=False),
+            )
+            v111page.click('[data-action="api-run"]')
+            v111page.wait_for_selector('.modal [data-action="do-api-budget-run"]', timeout=8000)
+            v111page.click('.modal-foot [data-action="do-api-budget-run"]')
+            v111page.wait_for_function(
+                "() => { const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001'); const s = t.steps.find((x) => x.key === 'design'); return s.status === 'COMPLETED' && String(s.result || '').includes('단계 3 설계 응답'); }",
+                timeout=15000,
+            )
+            v111page.wait_for_timeout(400)
+            v111_budget_ok = v111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const a = t.approvals[t.approvals.length - 1];
+                    const c = window.AIOffice.costOf('TASK-20261210-001');
+                    return {approval: a.status, kind: a.kind, costCount: c.task.count, usd: c.task.usd, sessionUsd: c.session.usd, warn: c.warnUsd};
+                }"""
+            )
+            check(
+                "v1110 · Phase 10 예산 모달 확인 후에만 API 호출·결과 저장, 승인 APPROVED, 누적 비용·세션 합계 갱신",
+                len(v111_box["calls"]) == v111_calls_budget + 1 and v111_budget_ok["approval"] == "APPROVED"
+                and v111_budget_ok["kind"] == "COST_INCREASE" and v111_budget_ok["costCount"] == 4
+                and v111_budget_ok["usd"] > 0 and v111_budget_ok["sessionUsd"] > 0 and v111_budget_ok["sessionUsd"] <= v111_budget_ok["usd"] + 1e-12
+                and abs(v111_budget_ok["warn"] - 0.000001) < 1e-12,
+                json.dumps(v111_budget_ok, ensure_ascii=False)[:300],
+            )
+            v111page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    s.settings.budgetWarnUsd = 1;
+                    localStorage.setItem('ai_office_state_v1', JSON.stringify(s));
+                }"""
+            )
+
+            # ④-b 경계·예외 — Phase 9~11 카드 XSS 이스케이프, AI 검수 진행 중 중복 요청 차단(상태 경합), 파일 락 경합
+            v111page.fill('#review-card [data-input="review-test-command"]', '<img src=x onerror="window.__xss1=1">')
+            v111page.select_option('#review-card [data-input="review-test-status"]', 'UNKNOWN')
+            v111page.fill('#review-card [data-input="review-test-result"]', '<script>window.__xss2=1</script> 결과 <b onmouseover="window.__xss1=1">굵게</b>')
+            v111page.click('#review-card [data-action="review-test-add"]')
+            v111page.wait_for_timeout(400)
+            v111page.select_option('#review-card [data-change="review-ai-member"]', "gpt-review")
+            v111page.wait_for_timeout(350)
+            V111_REVIEW_XSS = "\n".join([
+                '<img src=x onerror="window.__xss3=1"> 템플릿이 아닌 응답',
+                '<script>window.__xss4=1</script> 판정 없음',
+            ])
+            v111_box["resp"] = V111_REVIEW_XSS
+            v111_box["status"] = 200
+            v111page.click('#review-card [data-action="review-ai-run"]')
+            v111page.wait_for_selector('#review-card [data-review-ai-result="0"]', timeout=15000)
+            v111page.wait_for_timeout(400)
+            v111_xss = v111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const card = document.querySelector('#review-card');
+                    const injected = card ? card.querySelectorAll('img, script, b[onmouseover], [onerror], [onmouseover]').length : -1;
+                    const text = card ? card.textContent : '';
+                    return {
+                      xss1: window.__xss1 === undefined ? null : window.__xss1,
+                      xss2: window.__xss2 === undefined ? null : window.__xss2,
+                      xss3: window.__xss3 === undefined ? null : window.__xss3,
+                      xss4: window.__xss4 === undefined ? null : window.__xss4,
+                      injected, text, tests: t.review.tests.length, verdict: t.review.verdict,
+                      aiStatus: t.review.ai && t.review.ai.status, aiStructured: t.review.ai && t.review.ai.parsed && t.review.ai.parsed.structured,
+                      acts: window.AIOffice.getState().activity.slice(0, 6).map((a) => a.type),
+                    };
+                }"""
+            )
+            check(
+                "v1110 · Phase 9 XSS — 테스트 스냅샷(명령·결과)과 템플릿 외 AI 검수 응답의 HTML·스크립트는 이스케이프되어 실행되지 않고 원문 텍스트로만 보이며 판정을 바꾸지 않는다",
+                v111_xss["xss1"] is None and v111_xss["xss2"] is None and v111_xss["xss3"] is None and v111_xss["xss4"] is None
+                and v111_xss["injected"] == 0 and v111_xss["tests"] == 2
+                and '<img src=x onerror="window.__xss1=1">' in v111_xss["text"]
+                and '<script>window.__xss2=1</script>' in v111_xss["text"]
+                and '<img src=x onerror="window.__xss3=1">' in v111_xss["text"]
+                and v111_xss["aiStatus"] == "done" and v111_xss["aiStructured"] is False
+                and v111_xss["verdict"] == "review_passed" and "REVIEW_AI_UNSTRUCTURED" in v111_xss["acts"],
+                json.dumps({"injected": v111_xss["injected"], "xss": v111_xss["xss1"], "verdict": v111_xss["verdict"], "structured": v111_xss["aiStructured"], "tests": v111_xss["tests"], "acts": v111_xss["acts"], "has1": '<img src=x onerror="window.__xss1=1">' in v111_xss["text"], "has2": '<script>window.__xss2=1</script>' in v111_xss["text"], "has3": '<img src=x onerror="window.__xss3=1">' in v111_xss["text"]}, ensure_ascii=False)[:360],
+            )
+
+            # AI 검수 진행 중 — 버튼 잠김·두 번째 클릭 무시(호출 1건), 응답을 풀어 주면 완료
+            v111_box["resp"] = V111_REVIEW_PASS
+            v111_box["status"] = 200
+            v111_box["hold"] = True
+            v111_box["held"] = []
+            v111_calls_hold = len(v111_box["calls"])
+            v111page.click('#review-card [data-action="review-ai-run"]')
+            v111page.wait_for_timeout(700)
+            v111_hold_btn = v111page.evaluate(
+                """() => {
+                    const b = document.querySelector('#review-card [data-action="review-ai-run"]');
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    return {disabled: b ? b.disabled : null, label: b ? b.innerText : '', running: !!document.querySelector('#review-card [data-review-ai-status=\"running\"]'), aiStatus: t.review.ai && t.review.ai.status};
+                }"""
+            )
+            v111_forced = v111page.evaluate(
+                """() => {
+                    const b = document.querySelector('#review-card [data-action=\"review-ai-run\"]');
+                    if (!b) return false;
+                    const was = b.disabled; b.disabled = false; b.click(); b.disabled = was; return was;
+                }"""
+            )
+            v111page.wait_for_timeout(500)
+            v111_hold_toast = v111page.evaluate("() => Array.from(document.querySelectorAll('.toast')).map((x) => x.innerText).join(' | ')")
+            check(
+                "v1110 · Phase 9 AI 검수 상태 경합 — 요청 진행 중에는 버튼이 잠기고, 한 번 더 눌러도 같은 검수를 두 번 보내지 않는다(호출 1건)",
+                v111_hold_btn["disabled"] is True and "검수 중" in v111_hold_btn["label"] and v111_hold_btn["running"] is True
+                and v111_hold_btn["aiStatus"] == "running" and v111_forced is True
+                and len(v111_box["held"]) == 1 and len(v111_box["calls"]) == v111_calls_hold + 1
+                and ("진행 중" in v111_hold_toast or "이미" in v111_hold_toast),
+                json.dumps({"btn": v111_hold_btn, "held": len(v111_box["held"]), "calls": len(v111_box["calls"]) - v111_calls_hold, "toast": v111_hold_toast[:80]}, ensure_ascii=False)[:320],
+            )
+            try:
+                v111_box["held"][0].fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({
+                        "model": "gpt-4o-mini",
+                        "choices": [{"message": {"role": "assistant", "content": V111_REVIEW_PASS}, "finish_reason": "stop"}],
+                        "usage": {"prompt_tokens": 120, "completion_tokens": 60},
+                    }),
+                )
+                v111page.wait_for_function(
+                    "() => { const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001'); return t.review.ai && t.review.ai.status === 'done'; }",
+                    timeout=15000,
+                )
+            except Exception:
+                pass
+            v111_box["hold"] = False
+            v111page.wait_for_timeout(400)
+            v111_hold_done = v111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    return {verdict: t.review.verdict, ai: t.review.ai && t.review.ai.status, applied: t.review.ai && t.review.ai.appliedVerdict, calls: 0};
+                }"""
+            )
+            check(
+                "v1110 · Phase 9 AI 검수 상태 경합 — 붙잡아 둔 첫 요청만 실제로 나갔고, 풀어 주면 그 응답으로 review_passed가 적용된다",
+                v111_hold_done["ai"] == "done" and v111_hold_done["applied"] is True and v111_hold_done["verdict"] == "review_passed"
+                and len(v111_box["held"]) == 1 and len(v111_box["calls"]) == v111_calls_hold + 1,
+                json.dumps({"done": v111_hold_done, "calls": len(v111_box["calls"]) - v111_calls_hold}, ensure_ascii=False)[:260],
+            )
+
+            v111_lock = v111page.evaluate(
+                """() => {
+                    const O = window.AIOffice.orchestrator;
+                    const st = window.AIOffice.getState();
+                    const mk = (k, i) => ({key: k, index: i, name: k, role: 'pickle1', status: 'WAITING'});
+                    const base = { id: 'T-LOCK', title: 'lock', projectId: 'kkabi-office', status: 'RUNNING', startedAt: '2026-12-19T00:00:00Z', scopeFiles: ['js/app.js'], approvals: [], phaseHistory: [], steps: [mk('requirements', 1), mk('ux', 2), mk('design', 3), mk('build', 4)], github: {stage: 'task', history: []}, review: {verdict: '', note: '', checklist: [], tests: [], history: [], ai: null} };
+                    const future = new Date(Date.now() + 3600000).toISOString();
+                    const other = { tasks: [], team: st.team, projects: st.projects, locks: { 'kkabi-office': { 'js/app.js': { taskId: 'T-OTHER', expiresAt: future } } } };
+                    const progressed = JSON.parse(JSON.stringify(base));
+                    progressed.steps.forEach((s) => { if (s.key !== 'build') { s.status = 'COMPLETED'; s.result = 'r'; } });
+                    const oConflict = O.orchestrationState({ task: JSON.parse(JSON.stringify(progressed)), state: other, opts: {} });
+                    const notStarted = JSON.parse(JSON.stringify(base)); notStarted.status = 'PLANNED'; notStarted.startedAt = null;
+                    const oWait = O.orchestrationState({ task: notStarted, state: other, opts: {} });
+                    const mine = { tasks: [], team: st.team, projects: st.projects, locks: { 'kkabi-office': { 'js/app.js': { taskId: 'T-LOCK', expiresAt: future } } } };
+                    const oMine = O.orchestrationState({ task: JSON.parse(JSON.stringify(base)), state: mine, opts: {} });
+                    const pick = (o) => { const s = o.stages.find((x) => x.key === 'lock'); return {status: s.status, detail: s.detail, current: o.currentKey}; };
+                    return {conflict: pick(oConflict), wait: pick(oWait), mine: pick(oMine)};
+                }"""
+            )
+            check(
+                "v1110 · Phase 11 파일 락 경합 — 다른 작업이 scopeFiles를 락 중이면 '충돌 1' 표시, 시작 전엔 파일 락 단계 미완료, 내 작업이 쥐면 1/1 완료",
+                "충돌 1" in v111_lock["conflict"]["detail"] and v111_lock["conflict"]["status"] == "done"
+                and "락 단계 지남" in v111_lock["conflict"]["detail"]
+                and v111_lock["wait"]["status"] == "pending" and "0/1" in v111_lock["wait"]["detail"] and "충돌 1" in v111_lock["wait"]["detail"]
+                and v111_lock["mine"]["status"] == "done" and "1/1" in v111_lock["mine"]["detail"] and "충돌" not in v111_lock["mine"]["detail"],
+                json.dumps(v111_lock, ensure_ascii=False)[:360],
+            )
+
+            # ⑤ 워크플로 통합 — wf-orch-card·wf-review-card, 현재 파일 Diff 문맥을 포함한 AI 검수
+            v111page.goto(f"{base}/index.html#/tasks/TASK-20261210-001", wait_until="load")
+            v111page.wait_for_selector(".pipeline .step", timeout=15000)
+            v111page.locator('[data-action="select-step"][data-step="2"]').first.click()
+            v111page.wait_for_timeout(400)
+            v111page.click('[data-action="send-to-workflow"]')
+            v111page.wait_for_function("() => location.hash.startsWith('#/github')", timeout=10000)
+            v111page.wait_for_selector('[data-action="wf-dir"][data-path="js"]', timeout=15000)
+            v111page.click('[data-action="wf-dir"][data-path="js"]')
+            v111page.wait_for_selector('[data-action="wf-open"][data-path="js/app.js"]', timeout=15000)
+            v111page.click('[data-action="wf-open"][data-path="js/app.js"]')
+            v111page.wait_for_function(
+                "() => { const t = document.querySelector('textarea[data-input=\"wf-draft\"]'); return t && t.value.length > 0; }",
+                timeout=15000,
+            )
+            v111page.wait_for_timeout(400)
+            v111_wf_cards = v111page.evaluate(
+                """() => ({
+                    orchCard: !!document.querySelector('#wf-orch-card'),
+                    orchStages: document.querySelectorAll('#wf-orch-card [data-orch-stage]').length,
+                    orchTask: (document.querySelector('#wf-orch-card') || {}).innerText || '',
+                    orchNext: !!(document.querySelector('#wf-orch-card [data-orch-next]')),
+                    reviewCard: !!document.querySelector('#wf-review-card'),
+                    reviewScope: (document.querySelector('#wf-review-card') || {}).dataset ? document.querySelector('#wf-review-card').dataset.reviewScope : '',
+                    reviewItems: document.querySelectorAll('#wf-review-card [data-review-item]').length,
+                })"""
+            )
+            check(
+                "v1110 · Phase 11 워크플로 통합 — #wf-orch-card(연결 Task 9단계 상태·다음 권장 액션) + #wf-review-card(검수 체크리스트·판정·테스트 스냅샷·AI 검수)",
+                v111_wf_cards["orchCard"] and v111_wf_cards["orchStages"] == 9 and "TASK-20261210-001" in v111_wf_cards["orchTask"]
+                and v111_wf_cards["orchNext"] and v111_wf_cards["reviewCard"] and v111_wf_cards["reviewScope"] == "wf"
+                and v111_wf_cards["reviewItems"] == 5,
+                json.dumps(v111_wf_cards, ensure_ascii=False)[:300],
+            )
+            # 수정안을 넣어 실제 Diff 문맥이 검수 프롬프트에 포함되는지 확인
+            V111_NEW_APP = MOCK_APP_JS.replace("line4 = 4;", "line4 = 44;")
+            v111page.fill('textarea[data-input="wf-draft"]', V111_NEW_APP)
+            v111page.wait_for_timeout(300)
+            v111page.select_option('#wf-review-card [data-change="review-ai-member"]', "gpt-review")
+            v111page.wait_for_timeout(350)
+            v111_box["resp"] = V111_REVIEW_PASS
+            v111_calls_wf_review = len(v111_box["calls"])
+            v111page.click('#wf-review-card [data-action="review-ai-run"]')
+            v111page.wait_for_selector('#wf-review-card [data-review-ai-result="1"]', timeout=15000)
+            v111page.wait_for_timeout(400)
+            v111_wf_call = v111_box["calls"][-1] if v111_box["calls"] else {}
+            v111_wf_user = " ".join(str(m.get("content", "")) for m in v111_wf_call.get("body", {}).get("messages", []) if m.get("role") == "user")
+            v111_wf_review = v111page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    return {verdict: t.review.verdict, domVerdict: (document.querySelector('#wf-review-card [data-review-ai-verdict]') || {}).innerText || '', ai: t.review.ai && t.review.ai.status, acts: window.AIOffice.getState().activity.slice(0, 6).map((a) => a.type)};
+                }"""
+            )
+            check(
+                "v1110 · Phase 9·11 워크플로 AI 검수 — 현재 파일 js/app.js Diff(+line4=44) 문맥이 프롬프트에 들어가고 [검수 결과]로 review_passed 기록",
+                len(v111_box["calls"]) == v111_calls_wf_review + 1
+                and "CHANGE UNDER REVIEW" in v111_wf_user and "js/app.js" in v111_wf_user
+                and "Diff:" in v111_wf_user and "+export const line4 = 44;" in v111_wf_user
+                and "TASK-20261210-001" in v111_wf_user
+                and v111_wf_review["verdict"] == "review_passed" and v111_wf_review["domVerdict"] == "review_passed"
+                and v111_wf_review["ai"] == "done" and "REVIEW_AI_DONE" in v111_wf_review["acts"],
+                json.dumps({"len": len(v111_wf_user), "verdict": v111_wf_review["verdict"], "diff": "Diff:" in v111_wf_user}, ensure_ascii=False)[:300],
+            )
+            v111_overflow_wf_1440 = v111page.evaluate(OVERFLOW_JS)
+            check(
+                "v1110 · overflow @1440 · 워크플로 통합 오케스트레이션·검수 카드",
+                v111_overflow_wf_1440["overflow"] <= 0,
+                f"overflow={v111_overflow_wf_1440['overflow']}px" + (f" offenders={v111_overflow_wf_1440['offenders']}" if v111_overflow_wf_1440["overflow"] > 0 else ""),
+            )
+            v111_shot(v111page, "ai-office-v1110-workflow-review-1440.png")
+            v111_state_for_mobile = v111page.evaluate("() => localStorage.getItem('ai_office_state_v1') || ''")
+            v111ctx.close()
+
+            # ⑥ v1.11.0 화면 390×844 넘침 0 — 작업 상세(오케스트레이션·검수·비용) + 워크플로(통합·검수 카드)
+            v111mctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True, locale="ko-KR")
+            v111mpage = v111mctx.new_page()
+            v111mpage.on("pageerror", lambda e: page_errors.append("[v1110-mobile] " + str(e)))
+            v111mpage.on("console", lambda m: on_console(m, "[v1110-mobile] "))
+            v111mpage.route("https://api.github.com/**", gh_mock)
+            v111mpage.goto(f"{base}/#/dashboard", wait_until="load")
+            v111mpage.evaluate("s => { try { localStorage.setItem('ai_office_state_v1', s); } catch (e) {} }", v111_state_for_mobile)
+            v111mpage.evaluate(
+                """() => {
+                    sessionStorage.setItem('ai_office_gh_pat', 'ghp_verifytoken1234567890');
+                    sessionStorage.setItem('ai_office_key_gpt-review', 'sk-test-key-222222222222');
+                }"""
+            )
+            v111mpage.goto(f"{base}/index.html#/tasks/TASK-20261210-001", wait_until="load")
+            v111mpage.wait_for_selector(".pipeline .step", timeout=15000)
+            v111mpage.wait_for_timeout(500)
+            v111m_task = v111mpage.evaluate(OVERFLOW_JS)
+            check(
+                "v1110 · overflow @390 · 작업 상세(통합 오케스트레이션·검수·비용 카드)",
+                v111m_task["overflow"] <= 0,
+                f"overflow={v111m_task['overflow']}px" + (f" offenders={v111m_task['offenders']}" if v111m_task["overflow"] > 0 else ""),
+            )
+            try:
+                v111mpage.wait_for_function("() => document.querySelectorAll('.toast').length === 0", timeout=5000)
+            except Exception:
+                pass
+            v111mpage.evaluate("() => window.scrollTo(0, 0)")
+            v111mpage.wait_for_timeout(250)
+            v111mpage.screenshot(path=str(v111dir / "ai-office-v1110-task-cards-390.png"))
+            v111mpage.locator('[data-action="select-step"][data-step="2"]').first.click()
+            v111mpage.wait_for_timeout(400)
+            v111mpage.click('[data-action="send-to-workflow"]')
+            v111mpage.wait_for_function("() => location.hash.startsWith('#/github')", timeout=10000)
+            v111mpage.wait_for_selector('[data-action="wf-dir"][data-path="js"]', timeout=15000)
+            v111mpage.click('[data-action="wf-dir"][data-path="js"]')
+            v111mpage.wait_for_selector('[data-action="wf-open"][data-path="js/app.js"]', timeout=15000)
+            v111mpage.click('[data-action="wf-open"][data-path="js/app.js"]')
+            v111mpage.wait_for_function(
+                "() => { const t = document.querySelector('textarea[data-input=\"wf-draft\"]'); return t && t.value.length > 0; }",
+                timeout=15000,
+            )
+            v111mpage.wait_for_timeout(500)
+            v111m_wf = v111mpage.evaluate(OVERFLOW_JS)
+            check(
+                "v1110 · overflow @390 · 워크플로(통합 오케스트레이션·검수 카드)",
+                v111m_wf["overflow"] <= 0,
+                f"overflow={v111m_wf['overflow']}px" + (f" offenders={v111m_wf['offenders']}" if v111m_wf["overflow"] > 0 else ""),
+            )
+            try:
+                v111mpage.wait_for_function("() => document.querySelectorAll('.toast').length === 0", timeout=5000)
+            except Exception:
+                pass
+            v111mpage.evaluate("() => window.scrollTo(0, 0)")
+            v111mpage.wait_for_timeout(250)
+            v111mpage.screenshot(path=str(v111dir / "ai-office-v1110-workflow-review-390.png"))
+            v111mctx.close()
+
+
             # ── 10. desktop screenshot + console error gate ────────────────
             page.goto(f"{base}/#/dashboard")
             page.wait_for_selector(".hero h1")
@@ -6007,7 +6948,7 @@ def run(headed=False):
                 """async () => {
                     const html = await (await fetch('index.html', { cache: 'no-store' })).text();
                     const mods = {};
-                    for (const m of ['data','planner','workflow','github','claude','llm','idem','diff','keyshare','relay','locks','notion','app']) {
+                    for (const m of ['data','planner','workflow','github','claude','llm','idem','diff','keyshare','relay','locks','notion','review','cost','orchestrator','app']) {
                       const text = await (await fetch(`js/${m}.js`, { cache: 'no-store' })).text();
                       mods[m] = Array.from(text.matchAll(/\\?v=([0-9.]+)/g)).map((x) => x[1]);
                     }
@@ -6018,9 +6959,10 @@ def run(headed=False):
             for vs in version_report["mods"].values():
                 versions |= set(vs)
             check(
-                "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.10.0이다",
-                versions == {"1.10.0"} and len(version_report["html"]) >= 2 and set(version_report["mods"]["app"]) == {"1.10.0"}
-                and set(version_report["mods"]["notion"]) == {"1.10.0"},
+                "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.11.0이다",
+                versions == {"1.11.0"} and len(version_report["html"]) >= 2 and set(version_report["mods"]["app"]) == {"1.11.0"}
+                and set(version_report["mods"]["review"]) == {"1.11.0"} and set(version_report["mods"]["cost"]) == {"1.11.0"}
+                and set(version_report["mods"]["orchestrator"]) == {"1.11.0"},
                 json.dumps({"html": version_report["html"], "versions": sorted(versions)}, ensure_ascii=False),
             )
 

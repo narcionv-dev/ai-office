@@ -20,14 +20,14 @@
 | `#/dashboard` | 대시보드 | KPI, **AI 상태 6종(파생·현재 Task)**, 지금 할 일(대기 핸드오프), 진행 파이프라인, AI 팀, 최근 활동 |
 | `#/command` | 커맨드 센터 | 자연어 요청 → 9단계 계획 → START TASK |
 | `#/projects` | 프로젝트 | 시드 프로젝트 6개(까비오피스·만화뷰어·밈 키보드·갤럭시 워치페이스·AI OFFICE·단초점 렌즈 가이드)의 메모리·`AI/*.md` 연결 |
-| `#/tasks` | 작업·파이프라인 | 작업 목록·필터, 9단계 스테퍼, AI Task Card(`[이름]` 머리말 OUTPUT FORMAT), **병렬·토론 모드**, **비교(Compare) 모드(2~4명·채택)**, **Idempotency-Key·전송 확인 필요**, **한 줄 수정 지시 재실행**, **프로젝트 메모리 승격**, **Task 12상태(phase)·승인 이력·로컬 파일 락·작업 로그 MD 내보내기**, GitHub 트래커, QA 요약 |
+| `#/tasks` | 작업·파이프라인 | 작업 목록·필터, 9단계 스테퍼, AI Task Card(`[이름]` 머리말 OUTPUT FORMAT), **병렬·토론 모드**, **비교(Compare) 모드(2~4명·채택)**, **Idempotency-Key·전송 확인 필요**, **한 줄 수정 지시 재실행**, **프로젝트 메모리 승격**, **Task 12상태(phase)·승인 이력·로컬 파일 락·작업 로그 MD 내보내기**, **v1.11.0 통합 오케스트레이션(9단계 상태바·다음 권장 액션·원클릭)**, **검수·테스트 실행기(review_passed/review_failed·체크리스트 5종·테스트 스냅샷·재수정 루프·AI 검수)**, **예상 비용·예산 상한(로컬 추정치)**, GitHub 트래커, QA 요약 |
 | `#/team` | AI 팀·커넥터 | AI 멤버 추가(프리셋·이름 감지), **담당 프로젝트·권한**, **6종 AI 상태(파생)**, 연결 방식(MANUAL/API/MCP/WEBHOOK)·endpoint·model·지시문·바로가기, **0원 무료 팀 세팅**, **로컬 AI 브리지 프리셋(Picklimation·Modutomation·커스텀, HTTPS 제약 안내)**, **무료 API CORS/인증 제약 안내**, 연결 확인 배지 |
 | `#/qa` | QA 시스템 | 15항목 체크리스트 + **모바일 페르소나 4종**·판정·**재현 경로 이슈 로거**·수정 작업 생성·프로젝트 메모리 승격 |
-| `#/github` | GitHub·문서 | 저장소·브랜치·커밋·PR·이슈·릴리스·Actions, `AI/*.md` 뷰어/에디터, **워크플로(PR)** 탭 — **이 파일 AI에게 수정 요청·`[코드 작업 결과]`·`scopeFiles 외 파일` 경고·권한/담당 프로젝트 가드(v1.10.0)** |
+| `#/github` | GitHub·문서 | 저장소·브랜치·커밋·PR·이슈·릴리스·Actions, `AI/*.md` 뷰어/에디터, **워크플로(PR)** 탭 — **이 파일 AI에게 수정 요청·`[코드 작업 결과]`·`scopeFiles 외 파일` 경고·권한/담당 프로젝트 가드(v1.10.0)**, **통합 오케스트레이션·검수 카드(`#wf-orch-card`·`#wf-review-card`, v1.11.0)** |
 | `#/meeting` | AI 회의실 | 프로젝트/Task 선택 → **Notion 안건 초안**(11개 항목·`task.phase`·`approvalHistory()`·`[이름]` 머리말) → 클립보드 복사 / `.md` 저장 (**수동 복사 / 2단계 API 연동 예정**) |
 | `#/activity` | 활동 로그 | 유형별 필터 타임라인 |
 | `#/notifications` | 알림 | 다음 단계 준비·QA 실패 알림 |
-| `#/settings` | 설정 | 테마, 기본 프로젝트, 노션 작성자명, 429 폴백, **Idempotency-Key 동작**, GitHub PAT, 멤버 키, JSON 백업/복원/초기화 |
+| `#/settings` | 설정 | 테마, 기본 프로젝트, 노션 작성자명, 429 폴백, **Idempotency-Key 동작**, **예상 비용·예산 상한(경고 USD, v1.11.0)**, GitHub PAT, 멤버 키, JSON 백업/복원/초기화 |
 
 ---
 
@@ -54,11 +54,12 @@
 2. **캐시 버전 정합성**: `index.html`(app.js·styles.css)과 `js/*.js`의 `?v=`를 같은 값으로 올린다. **HTML/CSS/JS를 고치면 버전을 올리고**, 문서(`AI/*.md`)만 고칠 때는 올리지 않는다.
 3. **`index.html` · `js/app.js` · `styles.css` 정합성**: 화면에 새 요소를 넣으면 스타일·이벤트 위임·라우팅이 함께 맞는지 확인한다.
 4. **데이터 마이그레이션**: `localStorage` 상태는 `loadState()` → `migrate()`가 기본값과 병합한다. 시드 프로젝트·`docPaths`를 추가하면 **기존 사용자 상태에도 자동으로 채워지게** 하고, 사용자가 고친 메모·작업은 덮어쓰지 않는다.
-5. **검증 필수**: `python3 tests/verify.py`(2026-12-19 v1.10.0 기준 291항목) — 1440×900·390×844 가로 넘침 0px, 콘솔/페이지 오류 0건, 핵심 흐름(계획→시작→카드 복사→결과 붙여넣기→다음 카드 주입), QA·GitHub 워크플로·LLM 요청 형식 검사, 코드 수정 요청·`[코드 작업 결과]`·scopeFiles 밖 경고·권한 가드 검사. 실패 항목이 있으면 병합하지 않는다.
+5. **검증 필수**: `python3 tests/verify.py`(2026-12-19 v1.11.0 기준 323항목) — 1440×900·390×844 가로 넘침 0px, 콘솔/페이지 오류 0건, 핵심 흐름(계획→시작→카드 복사→결과 붙여넣기→다음 카드 주입), QA·GitHub 워크플로·LLM 요청 형식 검사, 코드 수정 요청·`[코드 작업 결과]`·scopeFiles 밖 경고·권한 가드 검사, **검수(review_passed/review_failed·재수정 루프)·AI 검수·예상 비용/예산 상한·통합 오케스트레이션 검사**. 실패 항목이 있으면 병합하지 않는다.
 6. **의미 있는 변경 뒤 `AI/CHANGELOG.md`·`AI/CURRENT_TASK.md`(Test Result / Final Result) 갱신.**
 7. `README.md`의 화면·시드 프로젝트·검증 항목 수를 실제 코드와 맞춘다.
 8. 작업 전 `git pull`, 같은 파일 동시 수정 금지. `main` 병합은 검증 후.
 9. **코드 수정 요청 경계 (v1.10.0)**: 「이 파일 AI에게 수정 요청」은 현재 파일 원문·프로젝트 기억·연결 Task·`LOCKED FILES`만 넘기고, 반환 코드는 편집기·Diff에 채워 검토한 뒤 기존 `approvalConfirm()` 확인 모달로만 커밋·PR한다(자동 커밋·자동 merge 금지). `scopeFiles` 밖 파일은 차단하지 않고 `scopeFiles 외 파일` 경고 배지·확인 문구로 알린다. 멤버 `canWrite`/`canReview`/`canCommit`·담당 프로젝트를 확인하고 `canMerge`는 항상 false다.
+10. **검수·비용·오케스트레이션 경계 (v1.11.0)**: ① 검수 판정은 `review_passed` / `review_failed`로 `task.review`에 남기고, `review_failed`는 phase `NEEDS_FIX`를 거쳐 재수정 루프(`review-rework` → `IN_PROGRESS`, 개발 단계 READY)로만 되돌린다. ② AI 자동 검수는 `canReview`·담당 프로젝트 가드를 통과한 API 멤버만 호출하고, 키 없음·권한 없음·실패는 실제 오류로 표시하며 **가짜 판정을 만들지 않는다**. ③ 예상 비용은 **로컬 추정치**이며 실제 청구로 표시하지 않는다(무료 티어·구독/수동·API 키·로컬 브리지·단가 미등록 구분, `state.cost.records[]`에는 키가 없다). 예산 상한 초과 시 `approvalConfirm()`(종류 `COST_INCREASE`) 확인 모달을 거친다. ④ 통합 오케스트레이션의 원클릭 실행(`orch-run`)은 **API 멤버 단계만 자동 호출**하고, 커밋·PR·Merge는 언제나 확인 모달을 거치며 자동 merge는 없다.
 
 ---
 

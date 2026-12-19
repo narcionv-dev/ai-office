@@ -14,6 +14,32 @@
 
 ---
 
+## 2026-12-19 (v1.11.0 — Phase 9 검수·테스트 실행기 · Phase 10 예상 비용·예산 · Phase 11 통합 오케스트레이션 + PR #9 비차단 메모 2건, 까바)
+- **날짜**: 2026-12-19
+- **작업 내용**:
+  - **PR #9 비차단 메모 2건**:
+    1. `hasSpeakerHead(text, name)` — 괄호 부가정보(`[까바]` ↔ `까바 (@kkaba1)`)와 `·` 조각 형태(`[요구사항 분석 · 까바]`, `[까바 · gpt-4o-mini]`)를 정규화해 비교하도록 보완. 다른 이름(`[Pickle 2]` vs `Pickle 1`)은 여전히 불일치로 머리말을 표시한다.
+    2. `parseCodeWorkResult().structured` — 일반 번호 목록(`1) … 2) …`, `1. … 2. …`)만으로 `true`가 되지 않고, **`[코드 작업 결과]` 헤더 또는 핵심 섹션 라벨(`수정 파일`·`전체 수정 코드`/`패치` 등)** 신호를 함께 확인한다. `1.` 형식은 해당 자리 라벨이 있을 때만 섹션으로 보고 `sectionLabels`에 감지 라벨을 남긴다.
+  - **① Phase 9 — 검수·테스트 실행기 (`js/review.js` 신규 + `js/app.js`·`js/llm.js`·`styles.css`)**:
+    - `REVIEW_CHECKLIST` 5종(기능·보안·테스트·회귀·scopeFiles 준수), `REVIEW_VERDICT`(`review_passed` / `review_failed`), `reviewEnsure`·`reviewSetItem`·`reviewAddTest`/`reviewRemoveTest`·`reviewTotals`로 `task.review`에 기록한다.
+    - `reviewSetVerdict()` — 판정·이력·활동 로그(`REVIEW_PASSED`/`REVIEW_FAILED`). **`review_failed`는 phase `NEEDS_FIX`로 되돌리고** 알림을 남긴다. `reviewStartRework()` — **재수정 루프**: phase `IN_PROGRESS`로 복귀, 실패 항목 초기화, 개발(`build`) 단계를 다시 `READY`로 연다(이전 결과 보존, 활동 `REVIEW_REWORK`).
+    - 테스트 실행 명령/결과 스냅샷 첨부 UI(작업 상세 `#review-card`·워크플로 `#wf-review-card`), 삭제 버튼, 명령·결과·PASS/FAIL/미확인·시각·작성자 저장.
+    - AI 자동 검수 — `reviewGuard()`(`enabled`·`canReview`·담당 프로젝트, `canMerge:false`), `llm.js` `callReviewRequest()`/`REVIEW_SYSTEM_RULE`, `buildReviewPrompt()`(체크리스트 기준·Task 요구사항/수용 기준/scopeFiles 판정·현재 체크리스트·테스트 스냅샷·단계 결과·워크플로 현재 파일 Diff·`REVIEW_RESULT_FORMAT`), `parseReviewResult()`(`[검수 결과]` → 판정·5항목·요약, 템플릿 외는 판정 미적용). 키 없음·권한 없음·401 실패는 실제 오류만 표시하고 **가짜 판정을 만들지 않는다**(활동 `REVIEW_REQUESTED`·`REVIEW_AI_DONE`·`REVIEW_AI_UNSTRUCTURED`·`REVIEW_BLOCKED`·`REVIEW_ERROR`, `Idempotency-Key aioffice-review-…`).
+  - **② Phase 10 — 예상 비용·요금제 관리 (`js/cost.js` 신규 + `js/app.js`·`js/data.js`)**:
+    - 모델별 예상 토큰·단가 기반 **실행 전 예상 비용 미리보기**(단계 카드 `[data-cost-preview]`, 검수 카드 `[data-review-cost]`), 요금제 구분 **무료 티어 / 구독·수동 / API 키(유료) / 로컬 브리지 / 단가 미등록**.
+    - **Task/세션 누적 예상 비용** — `state.cost.records[]`에 API 실행(`usage` 실제 토큰)·AI 검수·코드 수정 요청 성공 시 기록, 작업 상세 `#cost-card`·설정 `#budget-card`에 표시. 모든 숫자는 **로컬 추정치**로 명시(문자수÷4 입력, 출력 약 40%, 모델 단가는 공개 목록가 근사, 표에 없으면 “확인 필요”).
+    - **예산 상한(경고 임계값)** `settings.budgetWarnUsd`(기본 1 USD, 설정에서 변경, 0이면 끔). `budgetCheck()`가 세션 누적 + 이번 예상 비용 ≥ 상한이면 `requestApiRun()`이 `approvalConfirm()` 확인 모달(승인 종류 `COST_INCREASE`)을 먼저 연다 — 취소는 거절·호출 0건, [확인] 후에만 실제 호출.
+  - **③ Phase 11 — 통합 오케스트레이션 파이프라인 (`js/orchestrator.js` 신규 + `js/app.js`)**:
+    - `orchestrationState({task, state, wf, opts})`가 **기획 → 분배 → 파일 락 → 코드 수정 요청 → Diff → 검수 → 승인 대기 → 커밋·PR → 완료** 9단계의 `done/current/pending/blocked/skipped` 상태·진행률과 **다음 권장 액션**을 계산한다.
+    - 작업 상세 `#orch-card`·워크플로 `#wf-orch-card`에 진행 상태바·단계별 상세·다음 권장 액션·**원클릭 실행(`orch-run`)** 을 통합. 원클릭은 **키 있는 API 멤버 단계만 실제 호출**하고, 커밋·PR·Merge는 언제나 기존 `approvalConfirm()` 확인 모달을 거친다(자동 merge 없음, `canMerge` 항상 false). `review_failed`면 다음 액션이 재수정 루프가 된다.
+  - **④ 상태·마이그레이션**: `ai_office_state_v1` 스키마 유지. `migrate()`·`normalizeTask()`가 기존 저장 작업에 `review` 기본 구조를, state에 `cost.records[]`·`settings.budgetWarnUsd` 기본값을 채우며 기존 작업·메모·팀·문서는 보존한다. 키는 여전히 sessionStorage에만 있고 `cost.records`·`task.review`·백업에 들어가지 않는다.
+  - 캐시 버전을 `1.11.0`으로 일괄 갱신(`index.html`·`styles.css`·`js/*.js` import, 화면 표기 `v1.11`, `AIOffice.version = '1.11.0'`, ES 모듈 16개 — `review.js`·`cost.js`·`orchestrator.js` 추가).
+- **변경 파일**: `js/review.js`(신규) · `js/cost.js`(신규) · `js/orchestrator.js`(신규) · `js/workflow.js` · `js/llm.js` · `js/data.js` · `js/app.js` · `styles.css` · `index.html` · `js/{claude,locks,notion,planner,github,idem,diff,keyshare,relay}.js`(import 캐시 버전) · `tests/verify.py` · `tests/last-run.json` · `README.md` · `AI/MASTER.md` · `AI/TECHNICAL.md` · `AI/UX.md` · `AI/CHANGELOG.md` · `AI/CURRENT_TASK.md`
+- **변경 이유**: 까바·까비 합의 `ai-office` 1단계 정적 구조 네 번째 작업 — 갭 분석 Phase 9(검수·테스트)·Phase 10(예상 비용·요금제)·Phase 11(통합 오케스트레이션) + PR #9 비차단 메모 2건
+- **테스트 결과**: `python3 -u tests/verify.py` **ALL PASS (323/323)** — v1.11.0 검사 28개 + 검수 보강 4개(까비) 추가(PR #9 메모 ①②, review 순수 함수·파서·가드, 비용 모듈·요금제 5구분·단가·누적·예산 검사, orchestrationState 9단계·다음 액션, 작업 상세 `#orch-card`/`#review-card`/`#cost-card`, 체크리스트·테스트 스냅샷, review_failed→NEEDS_FIX→재수정 루프, 모킹된 AI 검수 4경로(성공 2·가드·키 없음·401), 원클릭 API 실행, 예상 비용 미리보기, 예산 초과 확인 모달(취소 거절·확인 후 호출), 워크플로 `#wf-orch-card`/`#wf-review-card`·Diff 문맥 AI 검수, 1440·390 넘침 0px) · 1440×900·390×844 가로 넘침 0px · 콘솔/페이지 오류 0건 · 스크린샷 `work/ai-office-v1110-shots/ai-office-v1110-*.png`
+- **검수 보강 (2026-12-19, 까비)**: `tests/verify.py`에 Phase 9~11 경계·예외 검사 4개 추가 → **ALL PASS (323/323)**. ① 검수 카드 XSS — 테스트 스냅샷(명령·결과)과 템플릿 외 AI 검수 응답의 `<img onerror>`·`<script>`가 이스케이프되어 실행되지 않고 원문 텍스트로만 보이며 판정을 바꾸지 않음(`REVIEW_AI_UNSTRUCTURED`). ② AI 검수 상태 경합 — 요청 진행 중 버튼 잠김·강제 재클릭 무시(실제 호출 1건, `ui.reviewRun` 가드), 붙잡아 둔 응답을 풀면 `review_passed` 적용. ③ 파일 락 경합 — 다른 작업이 scopeFiles를 락 중이면 오케스트레이션 파일 락 단계에 `충돌 1` 표시, 시작 전엔 미완료, 내 작업이 쥐면 `1/1` 완료.
+- **주의사항**: 예상 비용은 **로컬 추정치**이며 실제 청구·한도는 프로바이더 콘솔이 기준이다(단가표는 공개 목록가 근사, 변경될 수 있음). 예산 확인 모달은 실제 유료 호출에서만 열리고 무료 티어·로컬·구독은 $0이다. AI 검수·코드 수정 요청·단계 API 실행은 실제 키(sessionStorage)가 있는 API 멤버만 호출하며 결과는 사용자가 검토 후 확인 모달로만 커밋·PR한다. 파일 락은 여전히 단일 브라우저 락이다.
+
 ## 2026-12-19 (v1.10.0 — Phase 6: 코드 분석·수정 요청·Diff 연결 + PR #8 비차단 메모 4건, 까바)
 - **날짜**: 2026-12-19
 - **작업 내용**:

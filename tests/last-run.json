@@ -1,16 +1,16 @@
 {
-  "at": "2026-12-19T12:35:37",
+  "at": "2026-12-19T15:15:06",
   "ok": true,
   "results": [
     {
       "name": "app boots and modules load",
       "ok": true,
-      "detail": "window.AIOffice.version=1.10.0"
+      "detail": "window.AIOffice.version=1.11.0"
     },
     {
-      "name": "all 13 ES modules import cleanly",
+      "name": "all 16 ES modules import cleanly",
       "ok": true,
-      "detail": "data/planner/workflow/github/claude/llm/idem/diff/keyshare/relay/locks/notion/app"
+      "detail": "data/planner/workflow/github/claude/llm/idem/diff/keyshare/relay/locks/notion/review/cost/orchestrator/app"
     },
     {
       "name": "seed: 9 AI members — 기존 6명(Pickle 1/2 포함) + 4인 프리셋 중 없는 까비·까바·키링(Muse 중복 없음)",
@@ -455,7 +455,7 @@
     {
       "name": "API 응답에 프로바이더·모델·토큰 메타가 기록된다",
       "ok": true,
-      "detail": "[{\"provider\": \"anthropic\", \"providerLabel\": \"Anthropic (Claude)\", \"memberId\": \"ai-claude-api\", \"memberName\": \"Claude (API)\", \"model\": \"claude-sonnet-4-20250514\", \"requestedModel\": \"claude-sonnet-4-20250514\", \"latencyMs\": 18, \"at\": \"2026-12-19T03:32:21.684Z\", \"stopReason\": \"end_turn\", \"inputTokens\": "
+      "detail": "[{\"provider\": \"anthropic\", \"providerLabel\": \"Anthropic (Claude)\", \"memberId\": \"ai-claude-api\", \"memberName\": \"Claude (API)\", \"model\": \"claude-sonnet-4-20250514\", \"requestedModel\": \"claude-sonnet-4-20250514\", \"latencyMs\": 20, \"at\": \"2026-12-19T06:11:23.146Z\", \"stopReason\": \"end_turn\", \"inputTokens\": "
     },
     {
       "name": "작업 화면에 API 응답 결과와 프로바이더/모델 메타가 보인다",
@@ -465,7 +465,7 @@
     {
       "name": "6개 키를 넣어도 localStorage에는 키 값이 없다",
       "ok": true,
-      "detail": "142390 chars"
+      "detail": "146657 chars"
     },
     {
       "name": "Cohere v2 실제 요청 형식(모델·messages·max_tokens·Bearer)으로 연결 테스트",
@@ -505,7 +505,7 @@
     {
       "name": "429 자동 폴백: Gemini 한도 → Groq로 이어서 성공, 결과 저장",
       "ok": true,
-      "detail": "{\"calls\": [\"gemini\", \"groq\"], \"run\": {\"provider\": \"groq\", \"providerLabel\": \"Groq\", \"memberId\": \"ai-groq-gpt-oss\", \"memberName\": \"Groq GPT-OSS (무료 개발)\", \"model\": \"openai/gpt-oss-120b\", \"requestedModel\": \"openai/gpt-oss-120b\", \"latencyMs\": 20, \"at\": \"2026-12-19T03:32:27.324Z\", \"stopReason\": \"stop\", \"inputTokens\": 9, \"out"
+      "detail": "{\"calls\": [\"gemini\", \"groq\"], \"run\": {\"provider\": \"groq\", \"providerLabel\": \"Groq\", \"memberId\": \"ai-groq-gpt-oss\", \"memberName\": \"Groq GPT-OSS (무료 개발)\", \"model\": \"openai/gpt-oss-120b\", \"requestedModel\": \"openai/gpt-oss-120b\", \"latencyMs\": 19, \"at\": \"2026-12-19T06:11:28.882Z\", \"stopReason\": \"stop\", \"inputTokens\": 9, \"out"
     },
     {
       "name": "폴백 이력이 응답 메타·활동 로그·화면에 남는다",
@@ -585,12 +585,12 @@
     {
       "name": "수정안 입력 → diff +2 / -1 즉시 갱신(색상 라인·단계 표시)",
       "ok": true,
-      "detail": "{\"stats\": [\"+2\", \"-1\"], \"add\": 2, \"del\": 1, \"stages\": [true, true, true, false], \"commitDisabled\": false, \"branch\": \"feature/update-app-20261219-1232\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
+      "detail": "{\"stats\": [\"+2\", \"-1\"], \"add\": 2, \"del\": 1, \"stages\": [true, true, true, false], \"commitDisabled\": false, \"branch\": \"feature/update-app-20261219-1511\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
     },
     {
       "name": "새 브랜치·커밋 메시지·PR 제목 자동 제안",
       "ok": true,
-      "detail": "{\"branch\": \"feature/update-app-20261219-1232\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
+      "detail": "{\"branch\": \"feature/update-app-20261219-1511\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
     },
     {
       "name": "원본 복원 → '변경 없음' + 커밋 비활성",
@@ -665,7 +665,7 @@
     {
       "name": "파일을 고르면 작업 결과가 수정안(diff)으로 들어가고 브랜치·PR 제목이 작업 기준으로 채워진다",
       "ok": true,
-      "detail": "{\"branch\": \"feature/app-task-20261210-001-20261219-1232\", \"title\": \"[TASK-20261210-001] 렌즈 설계 탭 DBL 슬라이더 마감 — 요구사항 분석\", \"diffRows\": 22}"
+      "detail": "{\"branch\": \"feature/app-task-20261210-001-20261219-1511\", \"title\": \"[TASK-20261210-001] 렌즈 설계 탭 DBL 슬라이더 마감 — 요구사항 분석\", \"diffRows\": 22}"
     },
     {
       "name": "overflow @390 · GitHub 워크플로(파일·에디터·diff)",
@@ -710,7 +710,7 @@
     {
       "name": "v150 · 단계별 피드백 재실행(API): 지시 + 직전 결과를 프롬프트에 넣고 실제 호출로 결과 갱신",
       "ok": true,
-      "detail": "{\"rev\": {\"attempt\": 3, \"at\": \"2026-12-19T03:33:12.320Z\", \"comment\": \"REVISION-COMMENT: 390px에서 카드 간격을 12px로 줄여줘\", \"source\": \"API_REVISION\", \"providerLabel\": \"Google Gemini\", \"model\": \"gemini-2.5-flash\", \"previousLength\": 15, \"length\": 14}, \"after\": \"WAITING\"}"
+      "detail": "{\"rev\": {\"attempt\": 3, \"at\": \"2026-12-19T06:12:13.632Z\", \"comment\": \"REVISION-COMMENT: 390px에서 카드 간격을 12px로 줄여줘\", \"source\": \"API_REVISION\", \"providerLabel\": \"Google Gemini\", \"model\": \"gemini-2.5-flash\", \"previousLength\": 15, \"length\": 14}, \"after\": \"WAITING\"}"
     },
     {
       "name": "v150 · 단계별 피드백 재실행(MANUAL): 수정 카드 복사·붙여넣기로 결과 갱신",
@@ -780,7 +780,7 @@
     {
       "name": "v160 · PIN으로 API 키를 AIOFFICE-KEY:1: 1줄로 내보낸다(형식·길이)",
       "ok": true,
-      "detail": "434자 · AIOFFICE-KEY:1:Q-nARsI_BMsuL0U2ivW…"
+      "detail": "434자 · AIOFFICE-KEY:1:I0cbamR6D-vLqTA3HF4…"
     },
     {
       "name": "v160 · 번들에는 평문 키가 없고, localStorage·백업 JSON에도 키가 들어가지 않는다",
@@ -795,7 +795,7 @@
     {
       "name": "v160 · 올바른 PIN으로 불러오면 키가 sessionStorage에만 복원된다",
       "ok": true,
-      "detail": "{\"tone\": \"ok\", \"text\": \"✓\\n키 2개를 sessionStorage에 불러왔습니다 (번들 2026.12.19 12:33).\\n키 저장\\nGemini (무료 API)\\nGemini\\n키 저장\\nGroq (무료 API)\\nGroq\"}"
+      "detail": "{\"tone\": \"ok\", \"text\": \"✓\\n키 2개를 sessionStorage에 불러왔습니다 (번들 2026.12.19 15:12).\\n키 저장\\nGemini (무료 API)\\nGemini\\n키 저장\\nGroq (무료 API)\\nGroq\"}"
     },
     {
       "name": "v160 · #/dashboard 오늘의 무료 API 상태판: 무료 프로바이더별 연결됨/키 있음/폴백 가능",
@@ -823,7 +823,7 @@
       "detail": [
         "[까바]",
         "## TASK-20261219-006 · 1단계 요구사항 분석 — 단계 결과",
-        "> AI OFFICE · 까비오피스 · 작성 까바 · 2026.12.19 12:33"
+        "> AI OFFICE · 까비오피스 · 작성 까바 · 2026.12.19 15:12"
       ]
     },
     {
@@ -952,12 +952,12 @@
     {
       "name": "v170 · ① 로컬 브리지 호출 — Bearer owner.key · 모델 ID · 작업 카드 본문 · Idempotency-Key 헤더",
       "ok": true,
-      "detail": "{\"state\": \"DONE\", \"hdr\": \"aioffice-step-9615d2cc-a17b-4ac3-af70-07\", \"model\": \"probe-model\"}"
+      "detail": "{\"state\": \"DONE\", \"hdr\": \"aioffice-step-0560d3f8-246c-4ae3-ae8e-c9\", \"model\": \"probe-model\"}"
     },
     {
       "name": "v170 · ③ 결과 화면에 Idempotency-Key와 '헤더로 보냄' 표시가 남는다",
       "ok": true,
-      "detail": "aioffice-step-9615d2cc-a17b-4ac3-af70-07832ece"
+      "detail": "aioffice-step-0560d3f8-246c-4ae3-ae8e-c9487529"
     },
     {
       "name": "v170 · ③ 전송 중에는 버튼이 잠기고, 한 번 더 눌러도 같은 카드를 두 번 보내지 않는다",
@@ -987,17 +987,17 @@
     {
       "name": "v170 · ② 비교 표에 지연·길이 지표와 '가장 빠름/가장 긴 답변' 요약이 실제 응답 값으로 붙는다",
       "ok": true,
-      "detail": "[\"0.0s · 120자 · HTTP 200\", \"— · — · HTTP 500\", \"0.0s · 14자 · HTTP 200\"] | 응답 2/3 · 오류 1\n가장 빠름 Gemini (무료 API) 0.0s\n가장 긴 답변 Gemini (무료 API) 120자\n아직 채택한 답변이 없습니다"
+      "detail": "[\"0.0s · 120자 · HTTP 200\", \"— · — · HTTP 500\", \"0.0s · 14자 · HTTP 200\"] | 응답 2/3 · 오류 1\n가장 빠름 Picklimation (로컬) 0.0s\n가장 긴 답변 Gemini (무료 API) 120자\n아직 채택한 답변이 없습니다"
     },
     {
       "name": "v170 · ③ 비교 실행도 멤버별 Idempotency-Key를 쓰고, 로컬 브리지에만 헤더로 보낸다",
       "ok": true,
-      "detail": "{\"local\": \"aioffice-compare-d4345963-\", \"gem\": \"-\"}"
+      "detail": "{\"local\": \"aioffice-compare-25395e06-\", \"gem\": \"-\"}"
     },
     {
       "name": "v170 · ② [이 답변 채택] — 고른 답변이 단계 결과가 되고 어느 멤버를 채택했는지 남는다",
       "ok": true,
-      "detail": "{\"applied\": {\"memberId\": \"ai-gemini-api\", \"name\": \"Gemini (무료 API)\", \"at\": \"2026-12-19T03:34:20.890Z\", \"applied\": \"RESULT\", \"key\": \"aioffice-compare-d4345963-3ce2-451c-ad94-da1a89a92d0b:1\"}, \"result\":"
+      "detail": "{\"applied\": {\"memberId\": \"ai-gemini-api\", \"name\": \"Gemini (무료 API)\", \"at\": \"2026-12-19T06:13:25.211Z\", \"applied\": \"RESULT\", \"key\": \"aioffice-compare-25395e06-3936-4761-af45-7b6f14ee7187:1\"}, \"result\":"
     },
     {
       "name": "v170 · ② 비교 모드는 2~4명만 — 5번째 선택은 막히고, 1명이면 실행 버튼이 잠긴다",
@@ -1077,7 +1077,7 @@
     {
       "name": "v180 · 커밋 확인 모달이 승인 레코드(PENDING·COMMIT·PR·대상)를 남기고 phase를 승인 대기로 옮긴다",
       "ok": true,
-      "detail": "{\"count\": 2, \"kinds\": [\"COMMIT\", \"PR\"], \"kind\": \"PR\", \"status\": \"PENDING\", \"target\": \"narcionv-dev/kkabi-office · js/app.js · 새 브랜치 feature/app-task-20261210-001-20261219-1234 → main\", \"phase\": \"WAITING_APPROVAL\", \"modal\": \"ℹ️\\nnarcionv-dev/kkabi-office · js/app.js · 새 브랜치 feature/app-task-20261210-"
+      "detail": "{\"count\": 2, \"kinds\": [\"COMMIT\", \"PR\"], \"kind\": \"PR\", \"status\": \"PENDING\", \"target\": \"narcionv-dev/kkabi-office · js/app.js · 새 브랜치 feature/app-task-20261210-001-20261219-1513 → main\", \"phase\": \"WAITING_APPROVAL\", \"modal\": \"ℹ️\\nnarcionv-dev/kkabi-office · js/app.js · 새 브랜치 feature/app-task-20261210-"
     },
     {
       "name": "v180 · 확인 모달을 취소하면 승인이 '거절'로 기록되고 phase가 실제 상태로 돌아온다",
@@ -1165,7 +1165,7 @@
       "detail": "{\"rows\": 9, \"statuses\": [\"WAITING\", \"ONLINE\", \"ONLINE\", \"REVIEWING\", \"ONLINE\", \"ONLINE\", \"ONLINE\", \"ONLINE\", \"ONLINE\"]}"
     },
     {
-      "name": "v190 · Phase 2 1단계 상단 내비에 기존 10개 라우트 유지 + 💬 AI 회의실(#/meeting) 추가(드로어 포함) · footer v1.10",
+      "name": "v190 · Phase 2 1단계 상단 내비에 기존 10개 라우트 유지 + 💬 AI 회의실(#/meeting) 추가(드로어 포함) · footer v1.11",
       "ok": true,
       "detail": "[{\"route\": \"dashboard\", \"href\": \"#/dashboard\", \"text\": \"대시보드\"}, {\"route\": \"command\", \"href\": \"#/command\", \"text\": \"커맨드 센터\"}, {\"route\": \"projects\", \"href\": \"#/projects\", \"text\": \"프로젝트\"}, {\"route\": \"tasks\", \"href\": \"#/tasks\", \"text\": \"작업·파이프라인\"}, {\"route\": \"team"
     },
@@ -1277,7 +1277,7 @@
     {
       "name": "v1100 · Phase 6 AI 수정 요청 — 요청 본문에 현재 파일 원문·프로젝트 기억(AI/MASTER.md 캐시)·Task 요구사항·LOCKED FILES·추가 지시·[코드 작업 결과] 템플릿이 들어간다",
       "ok": true,
-      "detail": "{\"system\": \"v110 테스트 빌더 지시문\\n\\n코드 수정 요청을 받는다. 현재 파일 원문과 프로젝트 기억·요구사항을 지키고, 기존 기능을 깨지 않는 최소 수정만 하세요. 응답은 반드시 [코드 작업\", \"userLen\": 3838, \"idem\": \"aioffice-codeedit-6bde31b1-68fc-454a-977e-94de5174a2d2\", \"error\": \"\", \"calls\": 1}"
+      "detail": "{\"system\": \"v110 테스트 빌더 지시문\\n\\n코드 수정 요청을 받는다. 현재 파일 원문과 프로젝트 기억·요구사항을 지키고, 기존 기능을 깨지 않는 최소 수정만 하세요. 응답은 반드시 [코드 작업\", \"userLen\": 3838, \"idem\": \"aioffice-codeedit-2edd8968-b039-40d5-b0a2-df432d6e592c\", \"error\": \"\", \"calls\": 1}"
     },
     {
       "name": "v1100 · Phase 6 [코드 작업 결과] 화면·자동 채움 — 템플릿 5항목 구조화 + 반환 코드가 편집기·LCS Diff에 채워지고(+1/-1) GitHub 파일 링크 표시",
@@ -1348,6 +1348,166 @@
       "name": "v1100 · overflow @390 · 워크플로 AI 코드 수정 요청 카드 + [코드 작업 결과] 결과",
       "ok": true,
       "detail": "overflow=0px calls=1"
+    },
+    {
+      "name": "v1110 · PR #9 메모 ② parseCodeWorkResult().structured — 일반 번호 목록(1) / 1.)은 false, [코드 작업 결과] 또는 핵심 섹션 라벨(수정 파일·전체 수정 코드)이 있을 때만 true",
+      "ok": true,
+      "detail": "{\"listParen\": false, \"listDot\": false, \"labeled\": true, \"header\": true}"
+    },
+    {
+      "name": "v1110 · Phase 9 review 체크리스트 5종(기능·보안·테스트·회귀·scopeFiles 준수) · reviewEnsure 기본 구조 · 테스트 스냅샷 추가/삭제 · reviewGuard(canReview·담당 프로젝트·canMerge false)",
+      "ok": true,
+      "detail": "{\"checklist\": [\"기능\", \"보안\", \"테스트\", \"회귀\", \"scopeFiles 준수\"], \"gNo\": \"NO_REVIEW_PERMISSION\", \"gAssign\": \"PROJECT_NOT_ASSIGNED\", \"gOk\": true}"
+    },
+    {
+      "name": "v1110 · Phase 9 parseReviewResult — [검수 결과] 템플릿에서 판정(review_passed/review_failed)·5항목 PASS/FAIL·요약을 파싱, 평문은 structured false",
+      "ok": true,
+      "detail": "{\"pass\": \"review_passed\", \"fail\": \"review_failed\", \"plain\": false}"
+    },
+    {
+      "name": "v1110 · Phase 10 cost — 유료 API(단가표)·무료 티어·구독/수동·로컬 브리지·단가 미등록 구분과 예상 토큰·비용, 누적 집계, 예산 상한 검사",
+      "ok": true,
+      "detail": "{\"paid\": 0.00039, \"kinds\": [\"api\", \"free\", \"subscription\", \"local\", \"unknown\"], \"t1\": {\"count\": 1, \"usd\": 0.00045, \"unknownCalls\": 0, \"byKind\": {\"free\": {\"count\": 0, \"usd\": 0}, \"subscription\": {\"count\": 0, \"usd\": 0}, \"api\": {\"count\": 1, \"usd\": 0.00045}, \"local\": {\"count\": 0, \"usd\": 0}, \"unknown\": {\"count\": 0, \"usd\": 0}}}}"
+    },
+    {
+      "name": "v1110 · Phase 11 orchestrationState — 9단계(기획·분배·파일 락·코드 수정·Diff·검수·승인·커밋·PR·완료) 상태와 다음 권장 액션(시작→API 실행→검수→재수정→워크플로→커밋→수동 merge)",
+      "ok": true,
+      "detail": "{\"planned\": \"orch-start\", \"api\": \"api-run\", \"review\": \"orch-review\", \"failed\": \"review-rework\", \"passed\": \"orch-workflow\", \"wf\": \"orch-commit\"}"
+    },
+    {
+      "name": "v1110 · PR #9 메모 ① hasSpeakerHead — [까바]↔까바 (@kkaba1), [단계 · 까바], [까바 · 모델]은 머리말 중복 없음 · 다른 이름([Pickle 2]↔Pickle 1)은 머리말 표시",
+      "ok": true,
+      "detail": "{\"p1\": {\"prefixes\": 0, \"inline\": \"1\"}, \"p2\": {\"prefixes\": 0, \"inline\": \"1\"}, \"p3\": {\"prefixes\": 0, \"inline\": \"1\"}, \"p4\": {\"prefixes\": 1, \"inline\": \"\"}, \"p5\": {\"prefixes\": 1, \"inline\": \"\"}}"
+    },
+    {
+      "name": "v1110 · Phase 11 작업 상세 통합 오케스트레이션 카드 — 9단계 상태바·다음 권장 액션·원클릭 버튼, Phase 9 검수 카드(체크리스트 5항목), Phase 10 비용 카드(로컬 추정치)",
+      "ok": true,
+      "detail": "{\"stages\": [\"plan:done\", \"assign:done\", \"lock:done\", \"code:done\", \"diff:current\", \"review:pending\", \"approval:pending\", \"commit:pending\", \"done:pending\"], \"next\": \"step\", \"items\": [\"feature\", \"security\", \"test\", \"regression\", \"scope\"]}"
+    },
+    {
+      "name": "v1110 · overflow @1440 · 작업 상세(오케스트레이션·검수·비용 카드)",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "v1110 · Phase 9 검수 체크리스트 클릭 기록(PASS) · 테스트 실행 명령·결과 스냅샷 첨부(task.review.tests) 및 카드 표시",
+      "ok": true,
+      "detail": "{\"feature\": \"PASS\", \"tests\": 1, \"text\": \"PASS python3 tests/verify.py\\nALL PASS (1/1) · 가로 넘침 0px\\n2026.12.19 15:14\\n·\\nuser\\n삭제\"}"
+    },
+    {
+      "name": "v1110 · Phase 9 review_failed — 판정·메모·이력 기록, phase NEEDS_FIX 전이, 오케스트레이션 검수 'blocked'·다음 액션 '재수정 루프', 활동 REVIEW_FAILED",
+      "ok": true,
+      "detail": "{\"verdict\": \"review_failed\", \"phase\": \"NEEDS_FIX\", \"orchReview\": \"blocked\", \"orchNext\": \"rework\", \"acts\": [\"TASK_PHASE\", \"REVIEW_FAILED\", \"REVIEW_TEST_ADDED\", \"TASK_PLANNED\", \"STEP_DONE\", \"PROMPT_COPIED\", \"TASK_DONE\", \"QA_PASS\"]}"
+    },
+    {
+      "name": "v1110 · Phase 9 재수정 루프 — review_failed 뒤 review-rework로 phase IN_PROGRESS 복귀·개발(build) 단계 READY 재오픈·활동 REVIEW_REWORK",
+      "ok": true,
+      "detail": "{\"phase\": \"IN_PROGRESS\", \"verdict\": \"\", \"buildStatus\": \"READY\", \"buildNote\": \"검수 실패(review_failed) — 재수정 루프: 다시 작업 카드를 복사/실행하세요. 이전 결과는 보존됩니다.\", \"acts\": [\"REVIEW_REWORK\", \"TASK_PHASE\", \"TASK_PHASE\", \"REVIEW_FAILED\", \"REVIEW_TEST_ADDED\", \"TASK_PLANNED\"]}"
+    },
+    {
+      "name": "v1110 · Phase 9 AI 자동 검수 — 실제 OpenAI 호출(키 헤더·canReview 멤버), 프롬프트에 체크리스트·Task·scopeFiles·테스트 스냅샷·[검수 결과] 템플릿 포함",
+      "ok": true,
+      "detail": "{\"calls\": 1, \"sys\": \"v111 테스트 지시문\\n\\n코드 검수 요청을 받는다. 요구사항·수용 기준·scopeFiles·보안 경계(키·토큰 노출 금지, 자동 merge 금지)를 기준으로 검수하고, 응답은 반드\", \"userLen\": 2978}"
+    },
+    {
+      "name": "v1110 · Phase 9 AI 검수 결과 적용 — [검수 결과] 파싱으로 5항목 PASS·review_passed 기록(AI_REVIEW)·활동 REVIEW_AI_DONE·예상 비용 기록(source review)",
+      "ok": true,
+      "detail": "{\"verdict\": \"review_passed\", \"checks\": [\"feature:PASS\", \"security:PASS\", \"test:PASS\", \"regression:PASS\", \"scope:PASS\"], \"acts\": [\"REVIEW_AI_DONE\", \"REVIEW_PASSED\", \"REVIEW_REQUESTED\", \"REVIEW_REWORK\", \"TASK_PHASE\", \"TASK_PHASE\", \"REVIEW_FAILED\", \"REVIEW_TEST_ADDED\"], \"cost\": {\"count\": 1, \"usd\": 5.4e-05, \"unknownCalls\": 0, \"byKind\": {\"free\": {\"count\": 0, \"usd"
+    },
+    {
+      "name": "v1110 · Phase 9 AI 검수 review_failed — FAIL 항목(보안·테스트) 적용, phase NEEDS_FIX 전이, 활동 REVIEW_FAILED, 누적 비용 증가",
+      "ok": true,
+      "detail": "{\"verdict\": \"review_failed\", \"phase\": \"NEEDS_FIX\", \"security\": \"FAIL\", \"test\": \"FAIL\", \"acts\": [\"REVIEW_AI_DONE\", \"TASK_PHASE\", \"REVIEW_FAILED\", \"REVIEW_REQUESTED\", \"REVIEW_AI_DONE\", \"REVIEW_PASSED\", \"REVIEW_REQUESTED\", \"REVIEW_REWORK\"], \"costCount\": 2}"
+    },
+    {
+      "name": "v1110 · Phase 9 AI 검수 가드 — canReview 없는 멤버는 호출 0건·NO_REVIEW_PERMISSION 실제 오류 표시·판정 유지·활동 REVIEW_BLOCKED",
+      "ok": true,
+      "detail": "{\"code\": \"NO_REVIEW_PERMISSION\", \"status\": \"error\", \"verdict\": \"review_failed\", \"acts\": [\"REVIEW_BLOCKED\", \"REVIEW_AI_DONE\", \"TASK_PHASE\", \"REVIEW_FAILED\", \"REVIEW_REQUESTED\", \"REVIEW_AI_DONE\"]}"
+    },
+    {
+      "name": "v1110 · Phase 9 AI 검수 키 없음 — 실제 오류(NO_KEY)만 표시, 호출 0건·가짜 결과 없음·판정 유지",
+      "ok": true,
+      "detail": "{\"code\": \"NO_KEY\", \"status\": \"error\", \"error\": \"키없는 검수 API 키가 없거나 API 호출 대상이 아닙니다. 설정에서 키를 넣어 주세요.\", \"verdict\": \"review_failed\", \"hasResult\": false}"
+    },
+    {
+      "name": "v1110 · Phase 9 AI 검수 401 실패 — 실제 인증 오류만 표시·키 마스킹·가짜 판정 없음·활동 REVIEW_ERROR",
+      "ok": true,
+      "detail": "{\"code\": \"AUTH\", \"verdict\": \"review_failed\", \"acts\": [\"REVIEW_ERROR\", \"REVIEW_REQUESTED\", \"REVIEW_ERROR\", \"REVIEW_BLOCKED\", \"REVIEW_AI_DONE\", \"TASK_PHASE\"]}"
+    },
+    {
+      "name": "v1110 · Phase 10·11 화면 — API 단계 실행 전 예상 비용 미리보기(로컬 추정치·상한) + 오케스트레이션 다음 권장 액션 'API 실행' 원클릭 버튼",
+      "ok": true,
+      "detail": "{\"next\": \"step\", \"btn\": \"▶ 다음 단계 API 실행\", \"preview\": \"실행 전 예상 — 토큰 in 805 / out 322 · 예상 비용 $0.00031 (API 키(유료)) · 로컬 추정치 · 세션 누적 $0.00011 / 상한 $1.0000\", \"previewVal\": \"$0.00031\"}"
+    },
+    {
+      "name": "v1110 · Phase 11 원클릭 단계 실행 — API 멤버 단계는 클릭 한 번으로 실제 호출·결과 저장, Phase 10 누적 비용에 실제 토큰 기록(source step · 120/60)",
+      "ok": true,
+      "detail": "{\"status\": \"COMPLETED\", \"source\": \"step\", \"count\": 3, \"acts\": [\"API_DONE\", \"TASK_PHASE\", \"LOCK_RELEASED\", \"STEP_DONE\", \"API_STARTED\", \"TASK_PHASE\"]}"
+    },
+    {
+      "name": "v1110 · Phase 10 예산 상한 설정(#/settings) — 경고 상한(USD) 저장·비용 카드에 로컬 추정치/세션 누적 표시",
+      "ok": true,
+      "detail": "{\"warn\": 1e-06}"
+    },
+    {
+      "name": "v1110 · Phase 10 예산 상한 초과 확인 모달 — COST_INCREASE 승인 PENDING, 예상·누적·상한 금액과 로컬 추정치 안내, 확인 전 호출 0건",
+      "ok": true,
+      "detail": "{\"kind\": \"COST_INCREASE\", \"status\": \"PENDING\", \"summary\": \"3단계 디자인 API 실행 — 예상 $0.00033 (세션 누적 $0.00 → 예상 $0.00033, 상한 $0.000001)\"}"
+    },
+    {
+      "name": "v1110 · Phase 10 예산 모달 취소 → 승인 거절 기록·호출 0건 유지",
+      "ok": true,
+      "detail": "{\"status\": \"REJECTED\", \"phase\": \"MEETING\"}"
+    },
+    {
+      "name": "v1110 · Phase 10 예산 모달 확인 후에만 API 호출·결과 저장, 승인 APPROVED, 누적 비용·세션 합계 갱신",
+      "ok": true,
+      "detail": "{\"approval\": \"APPROVED\", \"kind\": \"COST_INCREASE\", \"costCount\": 4, \"usd\": 0.000216, \"sessionUsd\": 5.4e-05, \"warn\": 1e-06}"
+    },
+    {
+      "name": "v1110 · Phase 9 XSS — 테스트 스냅샷(명령·결과)과 템플릿 외 AI 검수 응답의 HTML·스크립트는 이스케이프되어 실행되지 않고 원문 텍스트로만 보이며 판정을 바꾸지 않는다",
+      "ok": true,
+      "detail": "{\"injected\": 0, \"xss\": null, \"verdict\": \"review_passed\", \"structured\": false, \"tests\": 2, \"acts\": [\"REVIEW_AI_UNSTRUCTURED\", \"REVIEW_REQUESTED\", \"REVIEW_TEST_ADDED\", \"API_DONE\", \"TASK_PHASE\", \"LOCK_RELEASED\"], \"has1\": true, \"has2\": true, \"has3\": true}"
+    },
+    {
+      "name": "v1110 · Phase 9 AI 검수 상태 경합 — 요청 진행 중에는 버튼이 잠기고, 한 번 더 눌러도 같은 검수를 두 번 보내지 않는다(호출 1건)",
+      "ok": true,
+      "detail": "{\"btn\": {\"disabled\": true, \"label\": \"검수 중…\", \"running\": true, \"aiStatus\": \"running\"}, \"held\": 1, \"calls\": 1, \"toast\": \"✓\\nOpenAI 응답 저장 → 8단계 테스트 준비됨 (gpt-4o-mini, 0.0s) | ✓\\n테스트 실행 명령·결과 스냅샷을 기록했습니다. |\"}"
+    },
+    {
+      "name": "v1110 · Phase 9 AI 검수 상태 경합 — 붙잡아 둔 첫 요청만 실제로 나갔고, 풀어 주면 그 응답으로 review_passed가 적용된다",
+      "ok": true,
+      "detail": "{\"done\": {\"verdict\": \"review_passed\", \"ai\": \"done\", \"applied\": true, \"calls\": 0}, \"calls\": 1}"
+    },
+    {
+      "name": "v1110 · Phase 11 파일 락 경합 — 다른 작업이 scopeFiles를 락 중이면 '충돌 1' 표시, 시작 전엔 파일 락 단계 미완료, 내 작업이 쥐면 1/1 완료",
+      "ok": true,
+      "detail": "{\"conflict\": {\"status\": \"done\", \"detail\": \"0/1개 파일 락 · 충돌 1 · 락 단계 지남\", \"current\": \"code\"}, \"wait\": {\"status\": \"pending\", \"detail\": \"0/1개 파일 락 · 충돌 1\", \"current\": \"plan\"}, \"mine\": {\"status\": \"done\", \"detail\": \"1/1개 파일 락\", \"current\": \"plan\"}}"
+    },
+    {
+      "name": "v1110 · Phase 11 워크플로 통합 — #wf-orch-card(연결 Task 9단계 상태·다음 권장 액션) + #wf-review-card(검수 체크리스트·판정·테스트 스냅샷·AI 검수)",
+      "ok": true,
+      "detail": "{\"orchCard\": true, \"orchStages\": 9, \"orchTask\": \"통합 오케스트레이션\\nTASK-20261210-001 · 5/9 · 56%\\n작업 상세\\n✓\\n기획\\n✓\\n분배\\n✓\\n파일 락\\n4\\n코드 수정 요청\\n✓\\nDiff\\n✓\\n검수\\n7\\n승인 대기\\n8\\n커밋·PR\\n9\\n완료\\n▶\\n다음 권장 액션 — 4단계 개발 — Pickle 1 작업 카드 복사\\nMANUAL 멤버 단계라 작업 카드를 복사해 넘깁니다.\\n📋 작업 카드 복사\\n원클릭 실행은 API 멤버만 자동 호출하고, 커밋·PR·Merge"
+    },
+    {
+      "name": "v1110 · Phase 9·11 워크플로 AI 검수 — 현재 파일 js/app.js Diff(+line4=44) 문맥이 프롬프트에 들어가고 [검수 결과]로 review_passed 기록",
+      "ok": true,
+      "detail": "{\"len\": 3530, \"verdict\": \"review_passed\", \"diff\": true}"
+    },
+    {
+      "name": "v1110 · overflow @1440 · 워크플로 통합 오케스트레이션·검수 카드",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "v1110 · overflow @390 · 작업 상세(통합 오케스트레이션·검수·비용 카드)",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "v1110 · overflow @390 · 워크플로(통합 오케스트레이션·검수 카드)",
+      "ok": true,
+      "detail": "overflow=0px"
     },
     {
       "name": "overflow @390 · dashboard",
@@ -1450,14 +1610,14 @@
       "detail": "overflow=0px"
     },
     {
-      "name": "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.10.0이다",
+      "name": "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.11.0이다",
       "ok": true,
-      "detail": "{\"html\": [\"1.10.0\", \"1.10.0\"], \"versions\": [\"1.10.0\"]}"
+      "detail": "{\"html\": [\"1.11.0\", \"1.11.0\"], \"versions\": [\"1.11.0\"]}"
     },
     {
       "name": "localStorage holds no token-like secret",
       "ok": true,
-      "detail": "285406 chars"
+      "detail": "295380 chars"
     },
     {
       "name": "sessionStorage only holds optional key slots (empty here)",

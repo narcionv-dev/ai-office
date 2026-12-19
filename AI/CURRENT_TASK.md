@@ -4,7 +4,20 @@
 
 ---
 
-## 최신 작업 — 2026-12-19 · v1.10.0 Phase 6 + PR #8 비차단 메모 4건 (이 파일 AI에게 수정 요청 · `[코드 작업 결과]` · scopeFiles 밖 경고 · 권한/담당 프로젝트 가드)
+## 최신 작업 — 2026-12-19 · v1.11.0 Phase 9·10·11 + PR #9 비차단 메모 2건 (검수·테스트 실행기 · 예상 비용·예산 상한 · 통합 오케스트레이션)
+
+- **Task**: `ai-office` 1단계 정적 구조 네 번째 작업 — ① PR #9 메모 ① `hasSpeakerHead()` 괄호·`·` 조각 머리말 보완, 메모 ② `parseCodeWorkResult().structured` 핵심 섹션 라벨(`수정 파일`·`전체 수정 코드` 등) 확인,
+  ② **Phase 9** `js/review.js`(신규): 검수 체크리스트 5종(기능·보안·테스트·회귀·scopeFiles 준수)·`review_passed`/`review_failed` 판정·테스트 명령/결과 스냅샷·`review_failed`→`NEEDS_FIX`→재수정 루프(`IN_PROGRESS`, 개발 단계 READY)·`reviewGuard`(canReview·담당 프로젝트)·`[검수 결과]` 파서·`llm.callReviewRequest` AI 자동 검수(`#review-card`·`#wf-review-card`),
+  ③ **Phase 10** `js/cost.js`(신규): 실행 전 예상 토큰·비용 미리보기, 요금제 5구분(무료/구독/API/로컬/미등록), Task/세션 누적 예상 비용(`state.cost.records[]`), 예산 상한(`settings.budgetWarnUsd`)·초과 시 `COST_INCREASE` 확인 모달(`#cost-card`·`#budget-card`),
+  ④ **Phase 11** `js/orchestrator.js`(신규): 기획→분배→파일 락→코드 수정→Diff→검수→승인 대기→커밋·PR→완료 9단계 상태바·다음 권장 액션·원클릭 실행(`orch-run`, API 멤버만 자동·커밋/PR/Merge는 확인 모달 유지)을 작업 상세 `#orch-card`·워크플로 `#wf-orch-card`에 통합
+- **Status**: 구현·검증 완료 — 브랜치 `feat/phase9-12-orchestration`, PR 까비 검수·병합 대기(자동 merge 금지)
+- **핵심 구현**: `js/review.js` · `js/cost.js` · `js/orchestrator.js`(신규) · `js/workflow.js`(파서 structured 보강) · `js/llm.js`(`callReviewRequest`·`REVIEW_SYSTEM_RULE`) · `js/data.js`(`task.review`·`cost.records`·`budgetWarnUsd` 마이그레이션) · `js/app.js`(검수·비용·오케스트레이션 카드/액션·`hasSpeakerHead`·설정 예산) · `styles.css` · `index.html`
+- **검증**: `python3 -u tests/verify.py` **ALL PASS (319/319)** — v1.11.0 검사 28개 추가(PR #9 메모 2건 · review 5항목/판정/재수정 루프/AI 검수 5경로 · 비용 5구분/누적/예산 모달 · 오케스트레이션 9단계/원클릭 · 워크플로 통합 · 1440·390 넘침 0px) · 캐시 버전 `1.11.0` 일괄(ES 모듈 16개) · 콘솔/페이지 오류 0건 · 스크린샷 `work/ai-office-v1110-shots/ai-office-v1110-*.png`
+- **Next**: 까비 검수·병합 후 Pages 배포 확인. Notion API 실연동(2단계)·Worker KV 다중 기기 락은 이후 작업
+
+---
+
+## 2026-12-19 · v1.10.0 Phase 6 + PR #8 비차단 메모 4건 (이 파일 AI에게 수정 요청 · `[코드 작업 결과]` · scopeFiles 밖 경고 · 권한/담당 프로젝트 가드)
 
 - **Task**: `ai-office` 1단계 정적 구조 세 번째 작업 — ① Phase 6: GitHub 워크플로 「이 파일 AI에게 수정 요청」(현재 파일 원문 + 프로젝트 기억·`AI/MASTER.md` 캐시 + 연결 Task 요구사항 + `LOCKED FILES` 자동 첨부 → API 멤버 호출),
   `[코드 작업 결과]` 표준 템플릿(요약·수정 파일·변경 이유·전체 수정 코드 또는 패치·테스트/검증 포인트) 구조화와 반환 코드의 편집기·LCS Diff 자동 채움(패치는 미자동 적용), `scopeFiles 외 파일` 경고 배지(차단 대신 확인),

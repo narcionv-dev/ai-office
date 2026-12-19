@@ -797,12 +797,20 @@ export function deriveTaskPhase(task) {
   return TASK_PHASE.IN_PROGRESS;
 }
 
-/** 기존 시드·저장 Task에 빠진 Phase 3 필드(phase·approvals·phaseHistory)를 채운다. */
+/** 기존 시드·저장 Task에 빠진 Phase 3 필드(phase·approvals·phaseHistory)와 v1.11.0 review를 채운다. */
 export function normalizeTask(task) {
   if (!task || typeof task !== 'object') return task;
   if (!Array.isArray(task.approvals)) task.approvals = [];
   if (!Array.isArray(task.phaseHistory)) task.phaseHistory = [];
   if (!task.phase || !TASK_PHASE[task.phase]) task.phase = deriveTaskPhase(task);
+  // v1.11.0 (Phase 9) — 검수·테스트 실행기 기록(선택 필드, 기존 값 보존). 체크리스트 키 정규화는 reviewEnsure()가 한다.
+  if (!task.review || typeof task.review !== 'object' || Array.isArray(task.review)) task.review = {};
+  if (typeof task.review.verdict !== 'string') task.review.verdict = '';
+  if (typeof task.review.note !== 'string') task.review.note = '';
+  if (!Array.isArray(task.review.checklist)) task.review.checklist = [];
+  if (!Array.isArray(task.review.tests)) task.review.tests = [];
+  if (!Array.isArray(task.review.history)) task.review.history = [];
+  if (task.review.ai === undefined) task.review.ai = null;
   return task;
 }
 
@@ -1533,7 +1541,7 @@ export const SEED_PROJECTS = [
         '기존 10개 라우트·화면 구조 임의 변경 금지',
       ],
       design: ['라이트/다크 CSS 토큰, 인디고 #4f46e5 포인트, 카드·배지·9단계 스테퍼'],
-      current: 'v1.10.0 — Phase 6(이 파일 AI에게 수정 요청·[코드 작업 결과] 템플릿·scopeFiles 밖 파일 경고 배지·멤버 canWrite/canReview/canCommit·담당 프로젝트 가드) + PR #8 비차단 메모 4건(memberStatus 오류 우선·삭제한 시드 멤버 재추가 방지·speaker-prefix 중복 제거·kkabi 별칭 마스킹 분리). v1.9.0 Phase 1(AI 멤버 담당 프로젝트·권한, 렌더 시 파생 AI 상태 6종) + Phase 2 1단계(#/meeting AI 회의실, js/notion.js 안건 초안 11항목 — 수동 복사/2단계 API 예정), v1.8.0 Task 12상태 머신(task.phase)·localStorage 단일 브라우저 락(js/locks.js)·승인 레코드·작업 로그 MD, v1.7.0 로컬 AI 브리지·비교 모드·Idempotency-Key, v1.6.0 PIN 키 번들·무료 API 상태판·노션 양식·Worker 릴레이, v1.5.0 병렬·토론·재실행·페르소나 QA 포함. 11개 라우트·시드 프로젝트 6개·AI 문서 6종, GitHub 워크플로(PR), LLM 8종(무료 5·유료 3), 429 폴백·0원 무료 팀.',
+      current: 'v1.11.0 — Phase 9 검수·테스트 실행기(체크리스트 5종·review_passed/review_failed·테스트 스냅샷·review_failed→NEEDS_FIX→재수정 루프 IN_PROGRESS·canReview 가드 AI 자동 검수) + Phase 10 예상 비용·예산 상한(로컬 추정치·요금제 5구분·세션/작업 누적·COST_INCREASE 확인 모달) + Phase 11 통합 오케스트레이션(9단계 상태바·다음 권장 액션·원클릭 API 실행, 커밋/PR/Merge는 확인 모달) + PR #9 비차단 메모 2건(hasSpeakerHead 괄호·조각 형태, parseCodeWorkResult structured 핵심 라벨 확인). v1.10.0 Phase 6(이 파일 AI에게 수정 요청·[코드 작업 결과] 템플릿·scopeFiles 밖 파일 경고 배지·멤버 canWrite/canReview/canCommit·담당 프로젝트 가드) + PR #8 비차단 메모 4건(memberStatus 오류 우선·삭제한 시드 멤버 재추가 방지·speaker-prefix 중복 제거·kkabi 별칭 마스킹 분리). v1.9.0 Phase 1(AI 멤버 담당 프로젝트·권한, 렌더 시 파생 AI 상태 6종) + Phase 2 1단계(#/meeting AI 회의실, js/notion.js 안건 초안 11항목 — 수동 복사/2단계 API 예정), v1.8.0 Task 12상태 머신(task.phase)·localStorage 단일 브라우저 락(js/locks.js)·승인 레코드·작업 로그 MD, v1.7.0 로컬 AI 브리지·비교 모드·Idempotency-Key, v1.6.0 PIN 키 번들·무료 API 상태판·노션 양식·Worker 릴레이, v1.5.0 병렬·토론·재실행·페르소나 QA 포함. 11개 라우트·시드 프로젝트 6개·AI 문서 6종, GitHub 워크플로(PR), LLM 8종(무료 5·유료 3), 429 폴백·0원 무료 팀.',
     },
     docPaths: [
       'AI/MASTER.md',
@@ -1915,6 +1923,9 @@ export function defaultState() {
       // 직접 호출에도 보낼지. 공개 프로바이더의 CORS 허용 목록에 없으면 preflight가
       // 막히므로 기본은 끔(클라이언트 기록·중복 차단은 그대로 동작).
       idempotencyHeader: false,
+      // v1.11.0 (Phase 10) — 세션/작업 누적 예상 비용이 이 값(USD) 이상이면 실행 전 확인 모달.
+      // 0이면 경고 비활성. 로컬 추정치 기준이다.
+      budgetWarnUsd: 1,
     },
     // v1.9.0 (Phase 1) — 기존 SEED_TEAM 6명 + 없는 4인 프리셋 id만 merge(Muse 중복 없음)
     team: mergeSeedTeam(JSON.parse(JSON.stringify(SEED_TEAM)), TEAM_PRESETS),
@@ -1929,6 +1940,8 @@ export function defaultState() {
     locks: {},
     // v1.9.0 — 작업과 무관한(직접 워크플로) 승인 원장. 항상 배열로 보장한다.
     approvals: [],
+    // v1.11.0 (Phase 10) — API 실행 누적 예상 비용 기록(로컬 추정치). 키는 들어가지 않는다.
+    cost: { records: [] },
     // v1.10.0 — 시드 팀(SEED_TEAM 6 + TEAM_PRESETS 4)은 새 상태에만 넣고,
     // 사용자가 삭제한 멤버가 새로고침마다 되살아나지 않도록 1회 merge 완료 표시를 남긴다.
     meta: { createdAt: nowIso(), lastSavedAt: null, githubRateLimit: null, teamSeedMerged: true },
@@ -1991,9 +2004,12 @@ function migrate(state) {
   if (!merged.locks || typeof merged.locks !== 'object' || Array.isArray(merged.locks)) merged.locks = {};
   // v1.9.0 (Phase 3 비차단 정리) — state.approvals[]와 task.approvals[] 초기화를 빠짐없이 보장
   if (!Array.isArray(merged.approvals)) merged.approvals = [];
+  // v1.11.0 (Phase 10) — 누적 예상 비용 기록(기존 상태에는 없으므로 빈 배열로 보장)
+  if (!merged.cost || typeof merged.cost !== 'object' || Array.isArray(merged.cost)) merged.cost = { records: [] };
+  if (!Array.isArray(merged.cost.records)) merged.cost.records = [];
   merged.tasks = merged.tasks.map((t) => {
     if (t && typeof t === 'object' && !Array.isArray(t.approvals)) t.approvals = [];
-    return t;
+    return normalizeTask(t);
   });
   merged.version = SCHEMA_VERSION;
   return merged;

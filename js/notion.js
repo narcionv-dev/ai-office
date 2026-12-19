@@ -20,8 +20,8 @@ import {
   approvalKindLabel,
   approvalStatusLabel,
   nowIso,
-} from './data.js?v=1.10.0';
-import { approvalHistory, approvalTotals, qaTotals } from './workflow.js?v=1.10.0';
+} from './data.js?v=1.11.0';
+import { approvalHistory, approvalTotals, qaTotals } from './workflow.js?v=1.11.0';
 
 /** 1단계 고정 안내 — 화면과 내보내기 머리말에 그대로 표시한다. */
 export const NOTION_STAGE_NOTICE = '수동 복사 / 2단계 API 연동 예정';

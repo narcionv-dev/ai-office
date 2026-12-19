@@ -19,9 +19,9 @@
  * this module dispatches to it and implements the others.
  */
 
-import * as ANTHROPIC from './claude.js?v=1.10.0';
-import { relayConfigured, relayFetch, getRelayConfig } from './relay.js?v=1.10.0';
-import { LOCAL_BRIDGES, localBridgeOfEndpoint, isLoopbackEndpoint } from './data.js?v=1.10.0';
+import * as ANTHROPIC from './claude.js?v=1.11.0';
+import { relayConfigured, relayFetch, getRelayConfig } from './relay.js?v=1.11.0';
+import { LOCAL_BRIDGES, localBridgeOfEndpoint, isLoopbackEndpoint } from './data.js?v=1.11.0';
 
 export const MAX_TOKENS = 4096;
 
@@ -984,6 +984,57 @@ export async function callCodeEditRequest({
     model: resolveModel(member),
     prompt,
     system: [member.instructions || '', CODE_EDIT_SYSTEM_RULE].filter(Boolean).join('\n\n'),
+    maxTokens,
+    idempotencyKey,
+    forceIdempotencyHeader,
+  });
+  return {
+    text: out.text,
+    model: out.model || resolveModel(member),
+    providerId: provider.id,
+    providerLabel: provider.label,
+    latencyMs: out.latencyMs || 0,
+    usage: out.usage || { inputTokens: 0, outputTokens: 0 },
+    stopReason: out.stopReason || '',
+    idempotency: out.idempotency || { key: idempotencyKey, headerSent: false },
+  };
+}
+
+/**
+ * v1.11.0 (Phase 9) — AI 자동 검수 전용 호출.
+ * canReview 가드·키 확인은 호출한 쪽(app.js)이 먼저 하고, 여기서는 실제 요청만 보낸다.
+ * 키가 없으면 호출하지 않고 실제 오류를 던진다(가짜 판정 금지).
+ */
+export const REVIEW_SYSTEM_RULE =
+  '코드 검수 요청을 받는다. 요구사항·수용 기준·scopeFiles·보안 경계(키·토큰 노출 금지, 자동 merge 금지)를 기준으로 검수하고, 응답은 반드시 [검수 결과] 템플릿([판정] review_passed 또는 review_failed, 1)~5) 항목 PASS/FAIL, [요약])으로 작성하세요. 확인하지 못한 것은 지어내지 말고 FAIL 또는 확인 불가로 적으세요.';
+
+export async function callReviewRequest({
+  member,
+  prompt,
+  maxTokens = MAX_TOKENS,
+  idempotencyKey = '',
+  forceIdempotencyHeader = false,
+} = {}) {
+  const provider = providerOf(member);
+  if (!provider) {
+    throw new LLMError('지원하지 않는 엔드포인트입니다. 검수 요청을 보낼 수 있는 API 멤버가 아닙니다.', {
+      code: 'UNKNOWN_PROVIDER',
+    });
+  }
+  const key = getMemberKey(member && member.id);
+  if (!key) {
+    throw new LLMError(`${provider.label} API 키가 없습니다. 설정에서 키를 먼저 넣어 주세요.`, {
+      code: 'NO_KEY',
+      provider: provider.id,
+    });
+  }
+  const out = await callLLM({
+    provider,
+    endpoint: member.endpoint,
+    apiKey: key,
+    model: resolveModel(member),
+    prompt,
+    system: [member.instructions || '', REVIEW_SYSTEM_RULE].filter(Boolean).join('\n\n'),
     maxTokens,
     idempotencyKey,
     forceIdempotencyHeader,

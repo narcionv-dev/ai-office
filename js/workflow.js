@@ -34,8 +34,8 @@ import {
   projectById,
   memberAssignedToProject,
   normalizeMemberPermissions,
-} from './data.js?v=1.10.0';
-import * as LOCKS from './locks.js?v=1.10.0';
+} from './data.js?v=1.11.0';
+import * as LOCKS from './locks.js?v=1.11.0';
 
 export {
   STEP_STATUS,
@@ -1875,6 +1875,21 @@ export function buildCodeEditPrompt({ task = null, project = null, file = '', or
   return lines.join('\n');
 }
 
+// 한국어에는 JS의 ASCII 단어 경계가 없으므로 구분자·공백·끝을 lookahead로 직접 확인한다.
+const CODE_SECTION_LABEL_RES = {
+  1: /^\s*(?:\*\*)?\s*요약(?=\s|[—–:：-]|$)/,
+  2: /^\s*(?:\*\*)?\s*수정\s*파일(?=\s|[—–:：-]|$)/,
+  3: /^\s*(?:\*\*)?\s*변경\s*이유(?=\s|[—–:：-]|$)/,
+  4: /^\s*(?:\*\*)?\s*(?:전체\s*수정\s*코드|전체\s*코드|패치)(?=\s|[—–:：-]|$)/,
+  5: /^\s*(?:\*\*)?\s*(?:테스트\s*\/?\s*검증\s*포인트|테스트)(?=\s|[—–:：-]|$)/,
+};
+
+/** v1.11.0 (PR #9 메모 ②) — 이 섹션 머리말이 자기 자리의 핵심 라벨로 시작하는지. */
+function codeWorkSectionLabeled(n, rest) {
+  const re = CODE_SECTION_LABEL_RES[n];
+  return Boolean(re && re.test(String(rest || '')));
+}
+
 function codeWorkSections(lines) {
   const marks = [];
   // v1.10.0 검수 보강 — 코드 펜스(```·~~~) 안의 "1) …" 같은 번호 줄은 섹션 머리말이 아니다.
@@ -1886,7 +1901,13 @@ function codeWorkSections(lines) {
       return;
     }
     if (inFence) return;
-    const m = line.match(/^\s*(?:\*\*)?([1-5])\)\s*(?:\*\*)?\s*(.*)$/);
+    const mClose = line.match(/^\s*(?:\*\*)?([1-5])\)\s*(?:\*\*)?\s*(.*)$/);
+    const mDot = !mClose ? line.match(/^\s*(?:\*\*)?([1-5])\.\s*(?:\*\*)?\s*(.*)$/) : null;
+    // v1.11.0 — `1.` 형식은 해당 자리의 섹션 라벨(요약·수정 파일 등)이 있을 때만 섹션으로 본다.
+    // 일반 번호 목록 `1. / 2.`은 섹션 머리말로 오인하지 않는다.
+    const m =
+      mClose ||
+      (mDot && codeWorkSectionLabeled(Number(mDot[1]), mDot[2] || '') ? mDot : null);
     if (m) marks.push({ n: Number(m[1]), idx: i, rest: m[2] || '' });
   });
   const out = {};
@@ -1901,7 +1922,13 @@ function codeWorkSections(lines) {
       )
       .trim();
     const tail = lines.slice(mark.idx + 1, end).join('\n').trim();
-    out[mark.n] = { first, body: [first, tail].filter(Boolean).join('\n').trim(), tail };
+    out[mark.n] = {
+      first,
+      body: [first, tail].filter(Boolean).join('\n').trim(),
+      tail,
+      rawRest: mark.rest,
+      labeled: codeWorkSectionLabeled(mark.n, mark.rest),
+    };
   });
   return out;
 }
@@ -1949,7 +1976,20 @@ export function parseCodeWorkResult(text) {
 
   const sec = codeWorkSections(lines);
   result.found = Object.keys(sec).map(Number).sort();
-  result.structured = result.hasTemplate || result.found.length >= 2;
+  // v1.11.0 (PR #9 메모 ②) — 일반 번호 목록(1. / 2.)만으로 structured:true로 오인하지 않는다.
+  // `[코드 작업 결과]` 헤더 또는 핵심 섹션 라벨(수정 파일·전체 수정 코드/패치 등) 신호를 함께 확인한다.
+  const labelSignals = Object.keys(sec)
+    .map(Number)
+    .filter((n) => sec[n] && sec[n].labeled)
+    .sort();
+  const headerSignals = Boolean(memberM || taskM || headerFiles.length);
+  const coreLabeled = labelSignals.includes(2) || labelSignals.includes(4);
+  result.sectionLabels = labelSignals;
+  result.structured =
+    result.hasTemplate ||
+    coreLabeled ||
+    (headerSignals && labelSignals.length >= 1) ||
+    (labelSignals.length >= 3 && labelSignals.includes(1) && labelSignals.includes(3));
   if (sec[1]) result.summary = sec[1].body;
   if (sec[3]) result.reasons = sec[3].body;
   if (sec[5]) result.tests = sec[5].body;

@@ -7,9 +7,9 @@
 ## 최신 작업 — 2026-12-19 · v1.11.1 PR #10 비차단 메모 3건 보완 (AI 검수·코드 수정 요청 예산 상한 모달 · orch-review Diff 문맥 · README 예산 기본값 문구)
 
 - **Task**: `ai-office` PR #10 비차단 메모 3건 보완 — ① **AI 검수 요청**과 **워크플로 AI 코드 수정 요청**(오케스트레이터 `orch-run` → `orch-review` 포함)에도 `requestApiRun`과 같은 예산 상한 `COST_INCREASE` 확인 모달 연결(취소 시 `REJECTED`·LLM 호출 0건, 확인 후에만 호출), ② 워크플로 `#wf-orch-card`의 원클릭 검수(`orch-run` → `orch-review`)가 `{ wf: null }` 대신 현재 워크플로 파일·Diff 문맥(`wf`)을 넘겨 AI 검수 프롬프트에 현재 파일 Diff 포함, ③ `README.md`의 `migrate()` 예산 기본값 설명을 실제 `budgetWarnUsd()` 접근자 동작(미설정 시 기본 1 USD, 0이면 끔)에 맞게 정정
-- **Status**: 구현·검증 완료 — 브랜치 `fix/v1110-review-followup`, PR 제출·까비 검수 대기(자동 merge 금지)
+- **Status**: 까비 검수·보강 완료 — 브랜치 `fix/v1110-review-followup`, `main` 병합·Pages 배포 예정(자동 merge 금지)
 - **핵심 구현**: `js/app.js`(runReviewAi 예산 확인·`do-review-budget-run`, `wfCodeEditPrompt`·`budgetConfirmCodeEdit`·`sendWfCodeEditRequest`·`do-codeedit-budget-run`, `orch-run` wf 문맥 전달, 버전·화면 표기 v1.11.1) · `js/data.js`(프로젝트 기억 current) · `index.html` · `js/*.js`(import `?v=1.11.1`) · `README.md` · `AI/*.md`
-- **검증**: `python3 -u tests/verify.py` **ALL PASS (332/332)** — 기존 323개 회귀 0 + v1.11.1 검사 9개(AI 검수 예산 모달 PENDING→취소 REJECTED·호출 0건→확인 후에만 호출·비용 기록, 워크플로 `#wf-orch-card` 원클릭 `orch-review` Diff(+line4=44) 문맥 포함, 코드 수정 요청 예산 모달 취소 REJECTED·호출 0건→확인 후에만 호출·CODE_EDIT_DONE) · 1440×900·390×844 가로 넘침 0px · 콘솔/페이지 오류 0건 · 캐시 버전 `1.11.1` 일괄(ES 모듈 16개)
+- **검증**: `python3 -u tests/verify.py` **ALL PASS (336/336)** — 기존 323개 회귀 0 + v1.11.1 검사 9개(AI 검수 예산 모달 PENDING→취소 REJECTED·호출 0건→확인 후에만 호출·비용 기록, 워크플로 `#wf-orch-card` 원클릭 `orch-review` Diff(+line4=44) 문맥 포함, 코드 수정 요청 예산 모달 취소 REJECTED·호출 0건→확인 후에만 호출·CODE_EDIT_DONE) + 까비 검수 보강 4개(orch-review 예산 모달 확인 후 wf Diff 문맥 유지, 예산 0이면 모달 없이 바로 호출, 승인 시점 파일 변경 시 호출 0건) · 1440×900·390×844 가로 넘침 0px · 콘솔/페이지 오류 0건 · 캐시 버전 `1.11.1` 일괄(ES 모듈 16개)
 - **Next**: 까비 검수·병합 후 Pages 배포 확인
 
 ---

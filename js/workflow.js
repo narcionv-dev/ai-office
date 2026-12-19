@@ -13,6 +13,17 @@ import {
   GITHUB_STAGES,
   WORKFLOW_STEPS,
   QA_PERSONAS,
+  TASK_PHASE,
+  TASK_PHASES,
+  APPROVAL_KINDS,
+  APPROVAL_STATUS,
+  taskPhaseMeta,
+  taskPhaseLabel,
+  taskPhaseTone,
+  approvalKindMeta,
+  approvalKindLabel,
+  approvalStatusLabel,
+  deriveTaskPhase,
   makeSteps,
   makeQA,
   makeGitHubTrack,
@@ -21,9 +32,25 @@ import {
   uniqueTaskId,
   memberById,
   projectById,
-} from './data.js?v=1.7.0';
+} from './data.js?v=1.8.0';
+import * as LOCKS from './locks.js?v=1.8.0';
 
-export { STEP_STATUS, TASK_STATUS, QA_VERDICT };
+export {
+  STEP_STATUS,
+  TASK_STATUS,
+  QA_VERDICT,
+  TASK_PHASE,
+  TASK_PHASES,
+  APPROVAL_KINDS,
+  APPROVAL_STATUS,
+  taskPhaseMeta,
+  taskPhaseLabel,
+  taskPhaseTone,
+  approvalKindMeta,
+  approvalKindLabel,
+  approvalStatusLabel,
+  deriveTaskPhase,
+};
 
 export const CARD_VERSION = '1.0';
 
@@ -98,6 +125,378 @@ export function notify(state, entry) {
   state.notifications.unshift(item);
   if (state.notifications.length > 200) state.notifications.length = 200;
   return item;
+}
+
+/* ── v1.8.0 (Phase 3) · Task 12상태 머신 ────────────────────────────────── */
+
+/**
+ * 허용 전이표 — 목표 상태별로 "여기서 올 수 있는 상태".
+ * `null`은 어디서든 올 수 있는 게이트(승인 대기·수정 필요)를 뜻한다.
+ * 앞으로 가는 전이 외에, 검수·diff·완료에서 작업으로 돌아가는 되돌림(재작업)도 허용한다.
+ */
+export const PHASE_TRANSITIONS = {
+  REQUESTED: ['MEETING', 'ASSIGNED'],
+  MEETING: ['REQUESTED', 'ASSIGNED'],
+  ASSIGNED: ['REQUESTED', 'MEETING', 'IN_PROGRESS'],
+  IN_PROGRESS: ['ASSIGNED', 'MEETING', 'REVIEWING', 'DIFF_READY', 'NEEDS_FIX', 'WAITING_APPROVAL', 'APPROVED'],
+  DIFF_READY: ['IN_PROGRESS', 'REVIEWING', 'NEEDS_FIX', 'WAITING_APPROVAL', 'APPROVED'],
+  REVIEWING: ['IN_PROGRESS', 'DIFF_READY', 'NEEDS_FIX', 'WAITING_APPROVAL', 'APPROVED'],
+  NEEDS_FIX: null,
+  WAITING_APPROVAL: null,
+  APPROVED: ['WAITING_APPROVAL', 'DIFF_READY', 'REVIEWING', 'IN_PROGRESS'],
+  PR_OPEN: ['APPROVED', 'REVIEWING', 'DIFF_READY', 'WAITING_APPROVAL', 'MERGED'],
+  MERGED: ['PR_OPEN', 'APPROVED', 'REVIEWING'],
+  DONE: ['MERGED', 'PR_OPEN', 'APPROVED', 'REVIEWING', 'DIFF_READY', 'IN_PROGRESS'],
+};
+
+/** 목표 상태로의 전이가 허용되는가. */
+export function canTransition(from, to) {
+  if (!to || !TASK_PHASE[to]) return false;
+  if (!from) return true;
+  if (from === to) return true;
+  const allowed = PHASE_TRANSITIONS[to];
+  if (allowed === null) return true;
+  return Array.isArray(allowed) && allowed.includes(from);
+}
+
+function phaseHistoryPush(task, entry) {
+  if (!Array.isArray(task.phaseHistory)) task.phaseHistory = [];
+  task.phaseHistory.push(entry);
+  if (task.phaseHistory.length > 60) task.phaseHistory = task.phaseHistory.slice(-60);
+}
+
+/**
+ * Task의 phase를 전이한다.
+ * - `opts.auto`(파생 동기화)면 허용 전이표를 건너뛰고 실제 상태를 따른다.
+ *   그래도 바뀐 경우만 이력을 남긴다.
+ * @returns {{ok:boolean, changed:boolean, from:string, to:string, reason?:string, message?:string}}
+ */
+export function transitionTask(task, phase, state, meta = {}, opts = {}) {
+  if (!task) return { ok: false, changed: false, from: '', to: '', reason: 'NO_TASK' };
+  const to = String(phase || '');
+  if (!TASK_PHASE[to]) {
+    return { ok: false, changed: false, from: task.phase || '', to, reason: 'UNKNOWN', message: `알 수 없는 상태입니다: ${to}` };
+  }
+  const from = task.phase || '';
+  if (from === to) return { ok: true, changed: false, from, to };
+  if (!opts.auto && !canTransition(from, to)) {
+    return {
+      ok: false,
+      changed: false,
+      from,
+      to,
+      reason: 'FORBIDDEN',
+      message: `${taskPhaseLabel(from)} → ${taskPhaseLabel(to)} 전이는 허용되지 않습니다.`,
+    };
+  }
+  task.phase = to;
+  task.updatedAt = nowIso();
+  phaseHistoryPush(task, {
+    from: from || null,
+    to,
+    at: nowIso(),
+    source: meta.source || (opts.auto ? 'AUTO' : 'MANUAL'),
+    stepIndex: meta.stepIndex === undefined ? null : meta.stepIndex,
+    actor: meta.actor || 'system',
+    note: String(meta.note || '').slice(0, 200),
+  });
+  if (state) {
+    activityPush(state, {
+      type: 'TASK_PHASE',
+      level: to === TASK_PHASE.NEEDS_FIX ? 'warn' : to === TASK_PHASE.DONE ? 'success' : 'info',
+      actor: meta.actor || 'system',
+      taskId: task.id,
+      message: `${task.id} 단계 상태 → ${taskPhaseLabel(to)} (${to})${from ? ` · 이전 ${from}` : ''}${
+        meta.note ? ` — ${String(meta.note).slice(0, 80)}` : ''
+      }`,
+    });
+  }
+  return { ok: true, changed: true, from, to };
+}
+
+/**
+ * 실제 단계·승인·GitHub 기록에서 phase를 다시 계산해 맞춘다(파생 동기화).
+ * 사용자가 손으로 고른 phase와 실제 상태가 어긋나지 않게 각 상태 변화 뒤 호출한다.
+ */
+export function syncTaskPhase(task, state, meta = {}) {
+  if (!task) return { ok: false, changed: false, from: '', to: '' };
+  const derived = deriveTaskPhase(task);
+  return transitionTask(task, derived, state, { ...meta, source: meta.source || 'DERIVED' }, { auto: true });
+}
+
+/** 사용자가 고른 phase로 직접 전이(허용 전이표 적용). */
+export function setTaskPhase(task, phase, state, meta = {}) {
+  const out = transitionTask(task, phase, state, { ...meta, source: meta.source || 'MANUAL' });
+  if (out.ok && out.changed) touchTask(task);
+  return out;
+}
+
+/* ── v1.8.0 (Phase 3) · 승인 레코드 (`task.approvals[]`) ────────────────── */
+
+function approvalStore(state) {
+  if (!state) return [];
+  if (!Array.isArray(state.approvals)) state.approvals = [];
+  return state.approvals;
+}
+
+/**
+ * 승인 요청을 기록한다(PENDING). 확인 모달을 열 때 호출한다.
+ * - 작업이 연결돼 있으면 `task.approvals[]`, 없으면 `state.approvals[]`(전역 원장)에 남긴다.
+ * - 작업의 phase를 WAITING_APPROVAL로 옮긴다(승인 전에는 다음 진행을 기다림).
+ */
+export function requestApproval(state, task, meta = {}) {
+  const kind = approvalKindMeta(meta.kind) ? meta.kind : 'COMMIT';
+  const record = {
+    id: uid('apr'),
+    taskId: task ? task.id : meta.taskId || '',
+    kind,
+    status: APPROVAL_STATUS.PENDING,
+    summary: String(meta.summary || approvalKindLabel(kind)).slice(0, 400),
+    target: String(meta.target || '').slice(0, 300),
+    requestedBy: meta.actor || 'user',
+    requestedAt: nowIso(),
+    decidedBy: '',
+    decidedAt: null,
+    note: String(meta.note || '').slice(0, 400),
+    previousPhase: task ? task.phase || '' : '',
+  };
+  if (task) {
+    if (!Array.isArray(task.approvals)) task.approvals = [];
+    task.approvals.push(record);
+    if (state) {
+      transitionTask(task, TASK_PHASE.WAITING_APPROVAL, state, {
+        source: 'APPROVAL_REQUEST',
+        note: `${approvalKindLabel(kind)} 승인 요청`,
+        actor: record.requestedBy,
+        stepIndex: meta.stepIndex === undefined ? null : meta.stepIndex,
+      });
+    }
+  } else {
+    approvalStore(state).push(record);
+  }
+  if (state) {
+    activityPush(state, {
+      type: 'APPROVAL_REQUESTED',
+      level: 'info',
+      actor: record.requestedBy,
+      taskId: record.taskId || null,
+      message: `${approvalKindLabel(kind)} 승인 요청 — ${record.summary}${record.target ? ` (${record.target})` : ''}`,
+    });
+  }
+  return record;
+}
+
+/** 승인 요청의 결정을 기록한다(APPROVED/REJECTED). */
+export function decideApproval(state, task, approvalId, decision, meta = {}) {
+  const list = task && Array.isArray(task.approvals) ? task.approvals : approvalStore(state);
+  const record = list.find((a) => a && a.id === approvalId);
+  if (!record) return { ok: false, reason: 'NOT_FOUND' };
+  if (record.status !== APPROVAL_STATUS.PENDING) return { ok: false, reason: 'ALREADY_DECIDED', record };
+  record.status = decision === APPROVAL_STATUS.REJECTED ? APPROVAL_STATUS.REJECTED : APPROVAL_STATUS.APPROVED;
+  record.decidedBy = meta.actor || 'user';
+  record.decidedAt = nowIso();
+  if (meta.note) record.note = String(meta.note).slice(0, 400);
+  if (state) {
+    activityPush(state, {
+      type: record.status === APPROVAL_STATUS.APPROVED ? 'APPROVAL_APPROVED' : 'APPROVAL_REJECTED',
+      level: record.status === APPROVAL_STATUS.APPROVED ? 'success' : 'warn',
+      actor: record.decidedBy,
+      taskId: record.taskId || null,
+      message: `${approvalKindLabel(record.kind)} ${approvalStatusLabel(record.status)} — ${record.summary}`,
+    });
+  }
+  if (task) {
+    if (record.status === APPROVAL_STATUS.APPROVED) {
+      transitionTask(task, TASK_PHASE.APPROVED, state, {
+        source: 'APPROVAL_APPROVED',
+        note: `${approvalKindLabel(record.kind)} 승인`,
+        actor: record.decidedBy,
+      });
+    } else {
+      syncTaskPhase(task, state, { source: 'APPROVAL_REJECTED', note: `${approvalKindLabel(record.kind)} 거절` });
+    }
+  }
+  return { ok: true, record };
+}
+
+/** 작업의 가장 최근 PENDING 승인. */
+export function pendingApproval(state, task) {
+  const list = task && Array.isArray(task.approvals) ? task.approvals : [];
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    if (list[i] && list[i].status === APPROVAL_STATUS.PENDING) return list[i];
+  }
+  return null;
+}
+
+/** 작업(없으면 전역)의 승인 이력 — 최근 순. */
+export function approvalHistory(state, task, limit = 20) {
+  const own = task && Array.isArray(task.approvals) ? task.approvals : [];
+  const tied = state && Array.isArray(state.approvals)
+    ? state.approvals.filter((a) => (task ? a.taskId === task.id : true))
+    : [];
+  return [...own, ...tied]
+    .filter(Boolean)
+    .sort((a, b) => String(b.requestedAt || '').localeCompare(String(a.requestedAt || '')))
+    .slice(0, limit);
+}
+
+/** 승인 통계(승인/거절/대기). */
+export function approvalTotals(state, task) {
+  const totals = { APPROVED: 0, REJECTED: 0, PENDING: 0 };
+  approvalHistory(state, task, 500).forEach((a) => {
+    if (totals[a.status] === undefined) totals.PENDING += 1;
+    else totals[a.status] += 1;
+  });
+  return totals;
+}
+
+/* ── v1.8.0 (Phase 3) · 작업 로그 Markdown 내보내기 ─────────────────────── */
+
+function mdEscape(value) {
+  return String(value === null || value === undefined ? '' : value).replace(/\|/g, '\\|');
+}
+
+function mdTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/**
+ * 작업 하나의 상태·단계·승인·활동 타임라인을 Markdown으로 만든다.
+ * 화면의 [Markdown 내보내기]가 이 문자열을 파일/클립보드로 내보낸다.
+ */
+export function taskLogMarkdown(task, state, opts = {}) {
+  if (!task) return '';
+  const project = projectById(state, task.projectId);
+  const prog = progress(task);
+  const approvals = approvalHistory(state, task, 100);
+  const acts = ((state && state.activity) || [])
+    .filter((a) => a && a.taskId === task.id)
+    .slice()
+    .sort((a, b) => String(a.ts || '').localeCompare(String(b.ts || '')));
+  const locks = state ? LOCKS.locksHeldByTask(state, task.id) : [];
+  const lines = [];
+  lines.push(`# ${task.id} · ${task.title}`);
+  lines.push('');
+  lines.push('> AI OFFICE 작업 로그 (Markdown 내보내기)');
+  lines.push(`> 내보낸 시각: ${mdTime(nowIso())}${opts.author ? ` · 작성자 ${opts.author}` : ''}`);
+  lines.push('');
+  lines.push('## 요약');
+  lines.push('');
+  lines.push('| 항목 | 값 |');
+  lines.push('| --- | --- |');
+  lines.push(`| 프로젝트 | ${mdEscape(project ? `${project.name} (${project.owner}/${project.repo})` : task.projectId || '—')} |`);
+  lines.push(`| 상태 (TASK_STATUS) | ${mdEscape(task.status)} |`);
+  lines.push(`| 단계 (phase) | ${mdEscape(`${taskPhaseLabel(task.phase)} (${task.phase})`)} |`);
+  lines.push(`| 우선순위 · 유형 | ${mdEscape(`${task.priority} · ${task.type}`)} |`);
+  lines.push(`| 진행 | ${prog.done}/${prog.total} (${prog.pct}%) |`);
+  lines.push(`| 생성 · 시작 · 완료 | ${mdTime(task.createdAt)} · ${mdTime(task.startedAt)} · ${mdTime(task.completedAt)} |`);
+  lines.push(`| 브랜치 · 커밋 · PR | ${mdEscape(`${task.github && task.github.branch ? task.github.branch : '—'} · ${(task.github && task.github.commit) || '—'} · ${task.github && task.github.pr ? `#${task.github.pr}` : '—'}`)} |`);
+  lines.push(`| QA 판정 | ${mdEscape((task.qa && task.qa.verdict) || '미판정')} |`);
+  lines.push('');
+
+  lines.push('## 목표');
+  lines.push('');
+  lines.push(String(task.goal || task.title || '').trim() || '—');
+  lines.push('');
+
+  if (Array.isArray(task.requirements) && task.requirements.length) {
+    lines.push('## 요구사항');
+    lines.push('');
+    task.requirements.forEach((r, i) => lines.push(`${i + 1}. ${r}`));
+    lines.push('');
+  }
+  if (Array.isArray(task.acceptance) && task.acceptance.length) {
+    lines.push('## 수용 기준');
+    lines.push('');
+    task.acceptance.forEach((a) => lines.push(`- ${a}`));
+    lines.push('');
+  }
+
+  lines.push('## 단계');
+  lines.push('');
+  lines.push('| # | 단계 | 담당 | 상태 | 시작 | 완료 | 재실행 | 결과 |');
+  lines.push('| --- | --- | --- | --- | --- | --- | --- | --- |');
+  stepsOf(task).forEach((s) => {
+    const who = (memberById(state, s.role) || {}).name || s.role;
+    const revs = Array.isArray(s.revisions) ? s.revisions.length : 0;
+    const resultLen = String(s.result || '').length;
+    lines.push(
+      `| ${s.index} | ${mdEscape(s.name)}${s.optional ? ' (선택)' : ''} | ${mdEscape(who)} | ${mdEscape(s.status)} | ${mdTime(s.startedAt)} | ${mdTime(s.completedAt)} | ${revs ? `${revs}회` : '—'} | ${resultLen ? `${resultLen.toLocaleString()}자` : '—'} |`,
+    );
+  });
+  lines.push('');
+
+  if (Array.isArray(task.phaseHistory) && task.phaseHistory.length) {
+    lines.push('## 단계(phase) 이력');
+    lines.push('');
+    task.phaseHistory.forEach((h) => {
+      lines.push(
+        `- ${mdTime(h.at)} · ${h.from ? `${taskPhaseLabel(h.from)} → ` : ''}**${taskPhaseLabel(h.to)}** (${h.to}) · ${h.source || 'MANUAL'}${h.note ? ` — ${h.note}` : ''}`,
+      );
+    });
+    lines.push('');
+  }
+
+  lines.push('## 승인 이력');
+  lines.push('');
+  if (!approvals.length) {
+    lines.push('- (기록된 승인 없음)');
+  } else {
+    lines.push('| 시각 | 종류 | 결정 | 대상 | 요약 | 결정자 · 시각 |');
+    lines.push('| --- | --- | --- | --- | --- | --- |');
+    approvals.forEach((a) => {
+      lines.push(
+        `| ${mdTime(a.requestedAt)} | ${mdEscape(approvalKindLabel(a.kind))} | ${mdEscape(approvalStatusLabel(a.status))} | ${mdEscape(a.target || '—')} | ${mdEscape(a.summary || '—')} | ${mdEscape(a.decidedBy || '—')} · ${mdTime(a.decidedAt)} |`,
+      );
+    });
+  }
+  lines.push('');
+
+  if (locks.length) {
+    lines.push('## 파일 락 (단일 브라우저)');
+    lines.push('');
+    locks.forEach((l) =>
+      lines.push(`- \`${l.path}\` · ${l.taskId}${l.stepIndex !== null && l.stepIndex !== undefined ? ` ${l.stepIndex}단계` : ''} · 만료 ${mdTime(l.expiresAt)}`),
+    );
+    lines.push('');
+  }
+
+  lines.push('## 활동 타임라인');
+  lines.push('');
+  if (!acts.length) {
+    lines.push('- (기록된 활동 없음)');
+  } else {
+    acts.forEach((a) => {
+      const who = a.actor && a.actor !== 'user' && a.actor !== 'system' ? `[${(memberById(state, a.actor) || {}).name || a.actor}] ` : '';
+      lines.push(`- ${mdTime(a.ts)} · ${a.type || 'ACTIVITY'} · ${who}${a.message || ''}`);
+    });
+  }
+  lines.push('');
+
+  if (task.qa && Array.isArray(task.qa.issues) && task.qa.issues.length) {
+    lines.push('## QA 이슈');
+    lines.push('');
+    task.qa.issues.forEach((i, n) => {
+      lines.push(`${n + 1}. [${i.severity || 'MEDIUM'}] ${i.problem || '(제목 없음)'} — 파일: ${i.file || '미지정'}`);
+      if (i.steps) lines.push(`   - 재현 경로: ${i.steps}`);
+      if (i.suggestedFix) lines.push(`   - 제안: ${i.suggestedFix}`);
+    });
+    lines.push('');
+  }
+
+  lines.push('---');
+  lines.push('AI OFFICE · 이 파일은 앱이 만든 기록입니다. 확인하지 못한 값은 비워 두고 추측해 채우지 않았습니다.');
+  return lines.join('\n');
+}
+
+/** 내보내기 파일 이름 — `TASK-...md` (경로 문자 제거). */
+export function taskLogFileName(task) {
+  const base = String((task && task.id) || 'task').replace(/[^A-Za-z0-9._-]+/g, '-');
+  return `${base}-log.md`;
 }
 
 /* ── Lookups ─────────────────────────────────────────────────────────────── */
@@ -188,6 +587,10 @@ export function createTaskFromPlan(plan, state, opts = {}) {
     steps: makeSteps(),
     github: makeGitHubTrack(),
     qa: makeQA(),
+    // v1.8.0 (Phase 3) — 12상태 머신·승인 레코드·이력. 기존 status 5종은 그대로 둔다.
+    phase: TASK_PHASE.REQUESTED,
+    approvals: [],
+    phaseHistory: [{ from: null, to: TASK_PHASE.REQUESTED, at: nowIso(), source: 'TASK_CREATED', stepIndex: null, actor: 'system', note: '' }],
   };
   // A generated plan may drop/keep the optional motion step.
   if (!task.needsMotion) {
@@ -204,12 +607,36 @@ export function createTaskFromPlan(plan, state, opts = {}) {
   return task;
 }
 
-export function startTask(task, state) {
+export function startTask(task, state, opts = {}) {
   if (task.status === TASK_STATUS.RUNNING) return task;
   task.status = TASK_STATUS.RUNNING;
   task.startedAt = task.startedAt || nowIso();
   const first = stepsOf(task)[0];
   if (first && first.status === STEP_STATUS.WAITING) first.status = STEP_STATUS.READY;
+  /*
+   * v1.8.0 (Phase 3) — 시작 시 scopeFiles에 로컬 락을 건다.
+   * 다른 작업이 쥐고 있는 파일은 빼앗지 않고 충돌로 알린다(작업 자체는 시작).
+   */
+  if (opts.locks !== false) {
+    const out = LOCKS.acquireLocksForTask(state, task, { memberId: first ? first.role : '', stepIndex: null });
+    const heldByOther = LOCKS.taskLockConflicts(state, task);
+    if (out.conflicts.length || heldByOther.length) {
+      const names = (out.conflicts.length ? out.conflicts.map((c) => c.path) : heldByOther.map((c) => c.path)).slice(0, 5);
+      activityPush(state, {
+        type: 'LOCK_CONFLICT',
+        level: 'warn',
+        actor: 'system',
+        taskId: task.id,
+        message: `파일 락 충돌 — ${names.join(', ')} 은(는) 다른 작업이 락 중입니다. 해당 파일은 잠그지 않고 시작했습니다(단일 브라우저 락).`,
+      });
+      notify(state, {
+        taskId: task.id,
+        level: 'warn',
+        message: `${task.id} 락 충돌 ${names.length}건 — ${names.join(', ')}. 파일 수정 전에 락 현황을 확인하세요.`,
+      });
+    }
+  }
+  syncTaskPhase(task, state, { source: 'TASK_STARTED', note: '작업 시작' });
   activityPush(state, {
     type: 'TASK_STARTED',
     level: 'info',
@@ -336,6 +763,25 @@ export function buildTaskCard(task, step, state, opts = {}) {
     sections.push(['SCOPE FILES (예상)', bullet(task.scopeFiles)]);
   }
 
+  /*
+   * v1.8.0 (Phase 3) — 다른 작업이 락을 쥐고 있는 파일은 카드에도 명시한다.
+   * 락은 단일 브라우저(localStorage) 기준이라, 이 정보도 이 브라우저 안에서만 정확하다.
+   */
+  if (state) {
+    const conflicts = LOCKS.taskLockConflicts(state, task);
+    if (conflicts.length) {
+      sections.push([
+        'LOCKED FILES (다른 작업이 락 중 — 이 파일은 의견만, 직접 수정 금지)',
+        bullet(
+          conflicts.map(
+            (c) =>
+              `${c.path} — ${c.lock.taskId}${c.lock.stepIndex ? ` ${c.lock.stepIndex}단계` : ''} 락 (만료 ${LOCKS.formatLockRemaining(c.lock)} 남음)`,
+          ),
+        ),
+      ]);
+    }
+  }
+
   if (earlier.length) {
     const body = earlier
       .map((s) => {
@@ -415,7 +861,7 @@ export function buildTaskCard(task, step, state, opts = {}) {
   lines.push(`ROLE: ${roleLine(member)}`);
   if (member && member.model) lines.push(`MODEL: ${member.model}`);
   if (member && /^https?:\/\//i.test(String(member.webUrl || '').trim())) lines.push(`WEB: ${String(member.webUrl).trim()}`);
-  lines.push(`TASK ID: ${task.id}`);
+  lines.push(`TASK ID: ${task.id}${task.phase ? ` · PHASE: ${task.phase}` : ''}`);
   lines.push(
     `PROJECT: ${project ? `${project.name} (${project.owner}/${project.repo})` : task.projectId || '(미지정)'}${
       project ? ` · branch ${project.branch}` : ''
@@ -572,6 +1018,7 @@ export function applyRevisedResult(task, step, text, state, meta = {}) {
       meta.comment ? ` (지시: ${String(meta.comment).slice(0, 60)})` : ''
     }.`,
   });
+  syncTaskPhase(task, state, { source: 'STEP_REVISED', stepIndex: step.index });
   touchTask(task);
   return attempt;
 }
@@ -664,6 +1111,50 @@ export function activateNext(task) {
   return null;
 }
 
+/* ── v1.8.0 · 단계 작업 시작 시 로컬 파일 락 ─────────────────────────────── */
+
+/**
+ * 단계가 WORKING으로 넘어갈 때 scopeFiles에 락을 걸고, 충돌은 한 번만 알린다.
+ * (다른 작업의 락은 빼앗지 않는다 — 워크플로 수정 화면이 "의견만" 안내를 띄운다)
+ */
+export function acquireStepLocks(task, step, state, opts = {}) {
+  if (!task || !step) return { acquired: [], conflicts: [] };
+  const out = LOCKS.acquireLocksForTask(state, task, {
+    memberId: opts.memberId || step.role || '',
+    stepIndex: step.index,
+    ttlMs: opts.ttlMs,
+  });
+  const conflicts = out.conflicts.length ? out.conflicts : LOCKS.taskLockConflicts(state, task);
+  if (conflicts.length && step.lockConflictAt !== nowIso().slice(0, 16)) {
+    step.lockConflictAt = nowIso().slice(0, 16);
+    const names = conflicts.map((c) => c.path).slice(0, 5);
+    activityPush(state, {
+      type: 'LOCK_CONFLICT',
+      level: 'warn',
+      actor: step.role,
+      taskId: task.id,
+      message: `${step.index}단계 ${step.name} — ${names.join(', ')} 은(는) 다른 작업이 락 중입니다. 락을 빼앗지 않고 진행합니다.`,
+    });
+  }
+  return { acquired: out.acquired, conflicts };
+}
+
+/** 단계 종료(완료·실패·건너뜀) 시 그 단계가 쥔 락을 해제한다. */
+export function releaseStepLocks(task, step, state) {
+  if (!task || !step) return [];
+  const released = LOCKS.releaseLocksForTask(state, task.id, { stepIndex: step.index });
+  if (released.length && state) {
+    activityPush(state, {
+      type: 'LOCK_RELEASED',
+      level: 'info',
+      actor: step.role,
+      taskId: task.id,
+      message: `${step.index}단계 ${step.name} — 파일 락 ${released.length}개 해제 (${released.map((r) => r.path).join(', ')}).`,
+    });
+  }
+  return released;
+}
+
 export function markCopied(task, step, state, promptText) {
   if (step.status === STEP_STATUS.WAITING) step.status = STEP_STATUS.READY;
   step.prompt = promptText || step.prompt;
@@ -675,6 +1166,8 @@ export function markCopied(task, step, state, promptText) {
     task.status = TASK_STATUS.RUNNING;
     task.startedAt = task.startedAt || nowIso();
   }
+  if (step.status === STEP_STATUS.WORKING) acquireStepLocks(task, step, state);
+  syncTaskPhase(task, state, { source: 'STEP_WORKING', stepIndex: step.index });
   touchTask(task);
   activityPush(state, {
     type: 'PROMPT_COPIED',
@@ -703,6 +1196,8 @@ export function startApiStep(task, step, state, promptText, meta = {}) {
     task.status = TASK_STATUS.RUNNING;
     task.startedAt = task.startedAt || nowIso();
   }
+  acquireStepLocks(task, step, state, { memberId: step.role });
+  syncTaskPhase(task, state, { source: 'API_STARTED', stepIndex: step.index });
   touchTask(task);
   const who = (memberById(state, step.role) || {}).name || step.role;
   activityPush(state, {
@@ -763,6 +1258,7 @@ export function applyResult(task, step, text, state) {
     taskId: task.id,
     message: `${step.index}단계 ${step.name} 완료 — 결과 ${body.length.toLocaleString()}자 등록.`,
   });
+  releaseStepLocks(task, step, state);
 
   const next = activateNext(task);
   if (next) {
@@ -786,7 +1282,10 @@ export function applyResult(task, step, text, state) {
       level: 'success',
       message: `${task.id} 「${task.title}」 완료. 최종 검수 결과를 확인하세요.`,
     });
+    // 완료된 작업은 파일 락을 더 쥐지 않는다.
+    LOCKS.releaseLocksForTask(state, task.id);
   }
+  syncTaskPhase(task, state, { source: 'STEP_DONE', stepIndex: step.index });
   touchTask(task);
   return next;
 }
@@ -795,6 +1294,7 @@ export function skipStep(task, step, state, note) {
   step.status = STEP_STATUS.SKIPPED;
   step.note = note || '사용자가 건너뜀';
   step.completedAt = nowIso();
+  releaseStepLocks(task, step, state);
   activityPush(state, {
     type: 'STEP_SKIPPED',
     level: 'warn',
@@ -810,8 +1310,10 @@ export function skipStep(task, step, state, note) {
     if (!remaining) {
       task.status = TASK_STATUS.DONE;
       task.completedAt = nowIso();
+      LOCKS.releaseLocksForTask(state, task.id);
     }
   }
+  syncTaskPhase(task, state, { source: 'STEP_SKIPPED', stepIndex: step.index });
   touchTask(task);
   return next;
 }
@@ -834,6 +1336,7 @@ export function failStep(task, step, state, reason) {
   step.status = STEP_STATUS.FAILED;
   step.failedReason = reason || '';
   task.status = TASK_STATUS.BLOCKED;
+  releaseStepLocks(task, step, state);
   activityPush(state, {
     type: 'STEP_FAILED',
     level: 'error',
@@ -846,6 +1349,7 @@ export function failStep(task, step, state, reason) {
     level: 'error',
     message: `${task.id} ${step.index}단계 실패. 수정 작업을 만들거나 결과를 다시 붙여넣으세요.`,
   });
+  syncTaskPhase(task, state, { source: 'STEP_FAILED', stepIndex: step.index, note: reason || '' });
   touchTask(task);
 }
 
@@ -882,6 +1386,7 @@ export function setGithubStage(task, stageKey, state, extra = {}) {
     taskId: task.id,
     message: `GitHub 워크플로 단계 → ${GITHUB_STAGES.find((s) => s.key === stageKey).name}`,
   });
+  syncTaskPhase(task, state, { source: 'GITHUB_STAGE', note: GITHUB_STAGES.find((s) => s.key === stageKey).name });
   touchTask(task);
   return true;
 }
@@ -965,6 +1470,7 @@ export function qaSetVerdict(task, verdict, note, state) {
       message: `${task.id} QA FAIL — 수정 작업을 만들어 ChatGPT 분석 → Pickle 1 수정 루프를 시작하세요.`,
     });
   }
+  syncTaskPhase(task, state, { source: 'QA_VERDICT', note: `QA ${verdict}` });
   touchTask(task);
 }
 
@@ -1064,6 +1570,10 @@ export function createFixTask(sourceTask, state, issueIds) {
     steps,
     github: makeGitHubTrack(),
     qa: makeQA(),
+    // v1.8.0 — 수정 작업은 "수정 필요" 상태에서 시작한다.
+    phase: TASK_PHASE.REQUESTED,
+    approvals: [],
+    phaseHistory: [{ from: null, to: TASK_PHASE.REQUESTED, at: nowIso(), source: 'FIX_TASK_CREATED', stepIndex: null, actor: 'pickle2', note: '' }],
   };
   state.tasks.unshift(task);
   activityPush(state, {

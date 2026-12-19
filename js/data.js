@@ -518,6 +518,169 @@ export const TASK_STATUS = {
   CANCELLED: 'CANCELLED',
 };
 
+/**
+ * v1.8.0 (Phase 3) — Task 12상태 머신.
+ * 기존 TASK_STATUS 5종은 하위 호환을 위해 그대로 두고, Task의 진행 단계는
+ * `task.phase`(12종)로 따로 표현한다. 목록 순서가 진행 순서다.
+ */
+export const TASK_PHASE = {
+  REQUESTED: 'REQUESTED',
+  MEETING: 'MEETING',
+  ASSIGNED: 'ASSIGNED',
+  IN_PROGRESS: 'IN_PROGRESS',
+  DIFF_READY: 'DIFF_READY',
+  REVIEWING: 'REVIEWING',
+  NEEDS_FIX: 'NEEDS_FIX',
+  WAITING_APPROVAL: 'WAITING_APPROVAL',
+  APPROVED: 'APPROVED',
+  PR_OPEN: 'PR_OPEN',
+  MERGED: 'MERGED',
+  DONE: 'DONE',
+};
+
+export const TASK_PHASES = [
+  { key: 'REQUESTED', n: 1, name: '요청 접수', hint: '요청이 작업으로 계획됨 — 아직 시작 전' },
+  { key: 'MEETING', n: 2, name: '회의·분석', hint: '요구사항·UX·디자인을 정리하는 기획 단계' },
+  { key: 'ASSIGNED', n: 3, name: '담당 배정', hint: '담당 AI가 배정되고 작업 착수를 기다리는 상태' },
+  { key: 'IN_PROGRESS', n: 4, name: '작업 중', hint: '개발·모션 등 실제 작업 단계 진행 중' },
+  { key: 'DIFF_READY', n: 5, name: 'Diff 준비', hint: 'GitHub 저장 단계 — 수정안·diff·커밋 준비' },
+  { key: 'REVIEWING', n: 6, name: '검수 중', hint: 'QA·테스트·최종 검수 단계' },
+  { key: 'NEEDS_FIX', n: 7, name: '수정 필요', hint: '실패·QA FAIL — 수정 작업이 필요한 상태' },
+  { key: 'WAITING_APPROVAL', n: 8, name: '승인 대기', hint: '커밋·PR·삭제 등 확인 모달의 승인을 기다리는 상태' },
+  { key: 'APPROVED', n: 9, name: '승인 완료', hint: '승인은 났고 반영(PR 생성 등)을 기다리는 상태' },
+  { key: 'PR_OPEN', n: 10, name: 'PR 생성', hint: 'PR이 만들어져 검수·병합 대기' },
+  { key: 'MERGED', n: 11, name: 'Merge 완료', hint: 'PR이 병합됨 — 최종 완료 전' },
+  { key: 'DONE', n: 12, name: '완료', hint: '모든 단계 종료' },
+];
+
+export const TASK_PHASE_KEYS = TASK_PHASES.map((p) => p.key);
+
+export const taskPhaseMeta = (key) => TASK_PHASES.find((p) => p.key === key) || null;
+
+export function taskPhaseLabel(key) {
+  const meta = taskPhaseMeta(key);
+  return meta ? meta.name : key || '—';
+}
+
+/** 배지 색 토큰(badge-ok / badge-work / badge-ready / badge-input / badge-fail / badge-skip / badge-api). */
+export function taskPhaseTone(key) {
+  switch (key) {
+    case TASK_PHASE.MEETING:
+    case TASK_PHASE.ASSIGNED:
+      return 'ready';
+    case TASK_PHASE.IN_PROGRESS:
+    case TASK_PHASE.WAITING_APPROVAL:
+      return 'work';
+    case TASK_PHASE.DIFF_READY:
+    case TASK_PHASE.REVIEWING:
+      return 'input';
+    case TASK_PHASE.NEEDS_FIX:
+      return 'fail';
+    case TASK_PHASE.APPROVED:
+    case TASK_PHASE.MERGED:
+    case TASK_PHASE.DONE:
+      return 'ok';
+    case TASK_PHASE.PR_OPEN:
+      return 'api';
+    default:
+      return 'idle';
+  }
+}
+
+/**
+ * 승인 레코드 종류 (`task.approvals[]`).
+ * 확인 모달로 승인/거절되는 되돌리기 어려운 동작을 구분한다.
+ */
+export const APPROVAL_KINDS = [
+  { key: 'COMMIT', name: '커밋', hint: '브랜치에 파일 내용을 커밋' },
+  { key: 'PR', name: 'PR 생성', hint: 'Pull Request 생성(자동 병합 없음)' },
+  { key: 'LARGE_CHANGE', name: '대규모 변경', hint: '200줄 이상 변경' },
+  { key: 'FEATURE_REMOVAL', name: '기능 삭제', hint: '기존 기능을 지우는 변경' },
+  { key: 'COST_INCREASE', name: '비용 증가', hint: 'API 호출·요금이 늘어나는 변경' },
+  { key: 'SECURITY', name: '보안 변경', hint: '권한·토큰·인증 변경' },
+  { key: 'MERGE', name: 'Merge', hint: 'PR 병합(원칙상 GitHub에서 수동)' },
+  { key: 'DEPLOY', name: '배포', hint: '배포·릴리스' },
+  { key: 'TASK_DELETE', name: '작업 삭제', hint: '작업 레코드 삭제' },
+  { key: 'STEP_SKIP', name: '단계 건너뛰기', hint: '핸드오프 단계를 건너뜀' },
+];
+
+export const APPROVAL_STATUS = { PENDING: 'PENDING', APPROVED: 'APPROVED', REJECTED: 'REJECTED' };
+
+export const approvalKindMeta = (key) => APPROVAL_KINDS.find((k) => k.key === key) || null;
+export const approvalKindLabel = (key) => {
+  const meta = approvalKindMeta(key);
+  return meta ? meta.name : key || '승인';
+};
+
+export function approvalStatusLabel(status) {
+  if (status === APPROVAL_STATUS.APPROVED) return '승인';
+  if (status === APPROVAL_STATUS.REJECTED) return '거절';
+  return '대기';
+}
+
+/**
+ * 기존 데이터에서 task.phase를 추론한다(마이그레이션·자동 동기화의 기준).
+ * 우선순위: 완료/차단 → GitHub 병합·PR → 실패·QA FAIL → 승인 대기/완료 →
+ * 단계 상태(기획=회의, 개발=작업 중, 저장=Diff 준비, QA·테스트·검수=검수 중).
+ */
+export function deriveTaskPhase(task) {
+  if (!task || typeof task !== 'object') return TASK_PHASE.REQUESTED;
+  const steps = Array.isArray(task.steps) ? task.steps : [];
+  const gh = task.github || {};
+  const approvals = Array.isArray(task.approvals) ? task.approvals : [];
+
+  if (task.status === TASK_STATUS.DONE) return TASK_PHASE.DONE;
+  if (task.status === TASK_STATUS.BLOCKED) return TASK_PHASE.NEEDS_FIX;
+  if (gh.stage === 'merge' || gh.stage === 'release' || gh.merged) return TASK_PHASE.MERGED;
+  if (gh.pr || gh.stage === 'pr') return TASK_PHASE.PR_OPEN;
+  if (steps.some((s) => s && s.status === STEP_STATUS.FAILED)) return TASK_PHASE.NEEDS_FIX;
+  if (task.qa && task.qa.verdict === QA_VERDICT.FAIL) return TASK_PHASE.NEEDS_FIX;
+
+  const lastApproval = approvals.length ? approvals[approvals.length - 1] : null;
+  if (lastApproval && lastApproval.status === APPROVAL_STATUS.PENDING) return TASK_PHASE.WAITING_APPROVAL;
+  if (lastApproval && lastApproval.status === APPROVAL_STATUS.APPROVED) {
+    const decided = Date.parse(lastApproval.decidedAt || lastApproval.requestedAt || '') || 0;
+    const lastStepAt = steps.reduce(
+      (m, s) => Math.max(m, Date.parse((s && (s.completedAt || s.startedAt)) || '') || 0),
+      0,
+    );
+    // 승인 뒤에 새 단계 기록이 없을 때만 '승인 완료'로 본다(같은 ms에 끝난 단계도 진행으로 본다).
+    if (decided > lastStepAt) return TASK_PHASE.APPROVED;
+  }
+
+  if (!steps.length) return task.status === TASK_STATUS.PLANNED ? TASK_PHASE.REQUESTED : TASK_PHASE.IN_PROGRESS;
+
+  const allDone = steps.every(
+    (s) => s && (s.status === STEP_STATUS.COMPLETED || s.status === STEP_STATUS.SKIPPED),
+  );
+  if (allDone) return TASK_PHASE.DONE;
+  if (task.status === TASK_STATUS.PLANNED) return TASK_PHASE.REQUESTED;
+
+  const working = steps.find((s) => s && s.status === STEP_STATUS.WORKING);
+  const pending =
+    steps.find((s) => s && s.status === STEP_STATUS.READY) ||
+    steps.find((s) => s && s.status === STEP_STATUS.WAITING_FOR_INPUT);
+  const current = working || pending;
+  const anyCompleted = steps.some((s) => s && s.status === STEP_STATUS.COMPLETED);
+  if (!current) return TASK_PHASE.IN_PROGRESS;
+  const key = current.key;
+  if (['requirements', 'ux', 'design'].includes(key)) {
+    return !working && !anyCompleted ? TASK_PHASE.ASSIGNED : TASK_PHASE.MEETING;
+  }
+  if (key === 'store') return TASK_PHASE.DIFF_READY;
+  if (['qa', 'test', 'review'].includes(key)) return TASK_PHASE.REVIEWING;
+  return TASK_PHASE.IN_PROGRESS;
+}
+
+/** 기존 시드·저장 Task에 빠진 Phase 3 필드(phase·approvals·phaseHistory)를 채운다. */
+export function normalizeTask(task) {
+  if (!task || typeof task !== 'object') return task;
+  if (!Array.isArray(task.approvals)) task.approvals = [];
+  if (!Array.isArray(task.phaseHistory)) task.phaseHistory = [];
+  if (!task.phase || !TASK_PHASE[task.phase]) task.phase = deriveTaskPhase(task);
+  return task;
+}
+
 export const QA_VERDICT = { PASS: 'PASS', FAIL: 'FAIL', WARNING: 'WARNING' };
 
 export const ISSUE_SEVERITY = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
@@ -1135,7 +1298,7 @@ export const SEED_PROJECTS = [
         '기존 10개 라우트·화면 구조 임의 변경 금지',
       ],
       design: ['라이트/다크 CSS 토큰, 인디고 #4f46e5 포인트, 카드·배지·9단계 스테퍼'],
-      current: 'v1.7.0 — 로컬 AI 브리지 프리셋(Picklimation 8085·Modutomation 8790·커스텀, owner.key·모델 ID는 직접 입력), 비교(Compare) 모드(2~4명 동시 질의·지연/길이 비교·채택), Idempotency-Key와 전송 확인 필요(uncertain) 보류. v1.6.0 PIN 키 번들·무료 API 상태판·노션 양식·Worker 릴레이, v1.5.0 병렬·토론·재실행·페르소나 QA 포함. 시드 프로젝트 6개·AI 문서 6종, GitHub 워크플로(PR), LLM 8종(무료 5·유료 3), 429 폴백·0원 무료 팀.',
+      current: 'v1.8.0 — Task 12상태 머신(task.phase·허용 전이표·자동 재계산), localStorage 단일 브라우저 파일 락(js/locks.js·TTL·강제 해제·워크플로 편집/커밋 보호), 승인 레코드(task.approvals·커밋/PR/대규모 변경/삭제/건너뛰기, 취소는 거절), 작업 로그 Markdown 내보내기. v1.7.0 로컬 AI 브리지·비교(Compare) 모드·Idempotency-Key(uncertain), v1.6.0 PIN 키 번들·무료 API 상태판·노션 양식·Worker 릴레이, v1.5.0 병렬·토론·재실행·페르소나 QA 포함. 시드 프로젝트 6개·AI 문서 6종, GitHub 워크플로(PR), LLM 8종(무료 5·유료 3), 429 폴백·0원 무료 팀.',
     },
     docPaths: [
       'AI/MASTER.md',
@@ -1520,11 +1683,14 @@ export function defaultState() {
     },
     team: JSON.parse(JSON.stringify(SEED_TEAM)),
     projects: JSON.parse(JSON.stringify(SEED_PROJECTS)),
-    tasks: JSON.parse(JSON.stringify(SEED_TASKS)),
+    // v1.8.0 — 시드 Task에도 phase·approvals·phaseHistory를 채운다.
+    tasks: JSON.parse(JSON.stringify(SEED_TASKS)).map(normalizeTask),
     plans: [],
     activity: JSON.parse(JSON.stringify(SEED_ACTIVITY)),
     notifications: JSON.parse(JSON.stringify(SEED_NOTIFICATIONS)),
     docs: {}, // projectId -> { path: { content, sha, fetchedAt } }
+    // v1.8.0 — localStorage 단일 브라우저 파일 락: { [projectId]: { [path]: lock } }
+    locks: {},
     meta: { createdAt: nowIso(), lastSavedAt: null, githubRateLimit: null },
   };
 }
@@ -1562,10 +1728,13 @@ function migrate(state) {
   else merged.projects = mergeSeedProjects(merged.projects, base.projects);
   if (!Array.isArray(merged.tasks)) merged.tasks = base.tasks;
   else merged.tasks = mergeSeedTasks(merged.tasks, base.tasks);
+  // v1.8.0 — 기존 저장 Task도 phase를 추론하고 approvals·phaseHistory를 채운다.
+  merged.tasks = merged.tasks.map(normalizeTask);
   if (!Array.isArray(merged.activity)) merged.activity = [];
   if (!Array.isArray(merged.notifications)) merged.notifications = [];
   if (!Array.isArray(merged.plans)) merged.plans = [];
   if (!merged.docs || typeof merged.docs !== 'object') merged.docs = {};
+  if (!merged.locks || typeof merged.locks !== 'object' || Array.isArray(merged.locks)) merged.locks = {};
   merged.version = SCHEMA_VERSION;
   return merged;
 }

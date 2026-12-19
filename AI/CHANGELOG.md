@@ -14,6 +14,41 @@
 
 ---
 
+## 2026-12-19 (v1.8.0 — Phase 3: Task 12상태 머신 · 로컬 파일 락 · 승인 레코드 · 작업 로그 MD, 까바)
+- **날짜**: 2026-12-19
+- **작업 내용**:
+  - **① Task 12상태 머신 (`task.phase`)** — 기존 `TASK_STATUS` 5종(`PLANNED/RUNNING/BLOCKED/DONE/CANCELLED`)은 **그대로 두고**,
+    진행 단계를 `task.phase` 12종(`REQUESTED 요청 접수 / MEETING 회의·분석 / ASSIGNED 담당 배정 / IN_PROGRESS 작업 중 /
+    DIFF_READY Diff 준비 / REVIEWING 검수 중 / NEEDS_FIX 수정 필요 / WAITING_APPROVAL 승인 대기 / APPROVED 승인 완료 /
+    PR_OPEN PR 생성 / MERGED Merge 완료 / DONE 완료`)으로 따로 표현한다. `deriveTaskPhase()`가 기존 데이터(상태·단계·QA·승인·GitHub 기록)에서
+    phase를 계산하고, `PHASE_TRANSITIONS`·`canTransition()`·`transitionTask()`가 허용 전이표로 막고(금지 전이는 `FORBIDDEN`으로 거부),
+    `syncTaskPhase()`가 각 상태 변화 뒤 실제 기록에 맞춰 다시 계산한다. 모든 전이는 `task.phaseHistory` + 활동 로그(`TASK_PHASE`)에 남는다.
+    `migrate()`/`normalizeTask()`가 **phase가 없는 기존 저장 상태**에도 phase·`approvals[]`·`phaseHistory[]`를 채운다(결과·메모는 보존).
+  - **② 로컬 파일 락 (`js/locks.js` 신규)** — `state.locks[projectId][path] = { taskId, memberId, stepIndex, status:'LOCK', at, renewedAt, expiresAt, browser }`.
+    `acquireLock`·`acquireLocksForTask`·`releaseLock`·`forceReleaseLock`·`releaseLocksForTask`·`expireLocks`(TTL 기본 2시간, 30분~8시간 선택)·
+    `taskLockConflicts`·`lockSummary`를 제공한다. 단계가 `WORKING`이 되면 `scopeFiles`에 자동으로 락을 걸고, 단계가 `COMPLETED/FAILED/SKIPPED`이거나
+    작업을 삭제하면 풀린다. **다른 작업의 락은 빼앗지 않는다** — 작업 착수 시 충돌 배지·경고·알림(`LOCK_CONFLICT`)만 남기고,
+    워크플로에서 그 파일은 **읽기 전용(의견만)** + 커밋 비활성이 되며, `[락 강제 해제하고 편집]`/`[강제로 가져오기]`로만 넘길 수 있다(`LOCK_FORCE` 기록).
+    **localStorage 기반 단일 브라우저 락**임을 작업 상세 카드·문서에 명시했다(다중 기기·팀원 공유는 Worker KV 이후 과제).
+  - **③ 승인 레코드 (`task.approvals[]`)** — 커밋·PR·대규모 변경(200줄 이상/삭제 50줄 이상)·작업 삭제·단계 건너뛰기 확인 모달을
+    `approvalConfirm()`으로 통일해 `{ id, taskId, kind, status(PENDING/APPROVED/REJECTED), summary, target, requestedBy, requestedAt,
+    decidedBy, decidedAt, note, previousPhase }`를 남긴다. 모달을 열면 `PENDING` + phase `WAITING_APPROVAL`, **[확인]**은 `APPROVED`(커밋·PR이 끝나면 `PR_OPEN` 등으로 이어짐),
+    **[취소]·Esc**는 `REJECTED`로 기록하고 phase를 실제 기록으로 되돌린다. 작업이 없는 워크플로(직접 커밋)는 `state.approvals[]` 원장에 남긴다.
+    작업 상세 **승인 이력** 카드에 종류·결정·대상·요청/결정 시각·결정자가 보인다.
+  - **④ 작업 로그 Markdown 내보내기** — 작업 상세 **[작업 로그 내보내기]** 카드가 `taskLogMarkdown()`으로 요약(상태·phase·진행·브랜치·PR·QA) ·
+    목표 · 요구사항 · 수용 기준 · 단계 표 · phase 이력 · 승인 이력 · 파일 락 · 활동 타임라인 · QA 이슈를 한 파일로 만든다.
+    `[Markdown 파일 저장]`은 `TASK-…-log.md`로 내려받고 `[클립보드로 복사]`는 같은 내용을 복사한다(어디에도 자동 업로드하지 않음).
+  - 커밋·PR이 작업에서 시작된 경우(`wf.fromTask`) 성공한 **브랜치·커밋·PR 번호를 작업 `github` 기록에 반영**하고 phase를 다시 계산한다.
+  - 캐시 버전을 `1.8.0`으로 일괄 갱신(`index.html`·`styles.css`·`js/*.js` import), 화면 버전 표기 `v1.8`, `js/locks.js` 모듈 추가.
+- **변경 파일**: `js/locks.js`(신규) · `js/data.js` · `js/workflow.js` · `js/app.js` · `styles.css` · `index.html` ·
+  `tests/verify.py` · `README.md` · `AI/MASTER.md` · `AI/TECHNICAL.md` · `AI/CHANGELOG.md` · `AI/CURRENT_TASK.md`
+- **변경 이유**: 까바·까비 합의 `ai-office` 1단계 정적 구조 Phase 3 — 갭 분석 §6·§7·§8·§22·§23의 12상태 머신·파일 락·승인 레코드·작업 로그 내보내기
+- **테스트 결과**: `python3 -u tests/verify.py` **ALL PASS (243/243)** — Phase 3 검사 21개 추가(기존 220 + 21, GitHub 비인증 한도로 AI/ 문서 실데이터 검사 2개가 SKIP된 실행은 241/241)(12상태·마이그레이션·전이 허용/금지·화면 변경/재계산·
+  락 획득/충돌/강제 인수/해제·로그 MD 복사/다운로드·승인 PENDING/REJECTED/APPROVED·승인 이력 UI·워크플로 락 보호/해제·legacy 마이그레이션·390 넘침·목록 phase 배지).
+  스크린샷 `work/ai-office-phase3-shots/ai-office-phase3-*.png`
+- **주의사항**: `ai_office_state_v1` 스키마는 그대로(`phase`·`approvals`·`phaseHistory`·`state.locks`·`state.approvals`는 **선택 필드**로 마이그레이션에서 채움).
+  파일 락은 **같은 브라우저 탭끼리만** 유효하고 TTL이 지나면 자동 해제된다. 승인 기록은 “결정을 남기는” 기능이며 실행을 되돌리지 않고, 자동 merge는 여전히 하지 않는다.
+
 ## 2026-12-16 (v1.7.0 — 로컬 AI 브리지 프리셋 · 비교(Compare) 모드 · Idempotency-Key, 까비)
 - **날짜**: 2026-12-16
 - **작업 내용**:

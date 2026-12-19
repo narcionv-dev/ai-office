@@ -119,6 +119,7 @@ ROUTES = [
     ("team", "team"),
     ("qa", "qa"),
     ("github", "github"),
+    ("meeting", "meeting"),
     ("activity", "activity"),
     ("notifications", "notifications"),
     ("settings", "settings"),
@@ -286,7 +287,7 @@ def run(headed=False):
             page.goto(f"{base}/#/dashboard", wait_until="load")
             page.wait_for_selector(".hero h1", timeout=15000)
             version = page.evaluate("() => window.AIOffice && window.AIOffice.version")
-            check("app boots and modules load", version == "1.8.0", f"window.AIOffice.version={version}")
+            check("app boots and modules load", version == "1.9.0", f"window.AIOffice.version={version}")
             asset_v = page.evaluate(
                 "() => { const s = document.querySelector('script[type=module]'); return s ? (s.getAttribute('src') || '').split('v=')[1] || '1' : '1'; }"
             )
@@ -294,7 +295,7 @@ def run(headed=False):
             modules = page.evaluate(
                 """async () => {
                     const out = [];
-                    for (const m of ['data','planner','workflow','github','claude','llm','idem','diff','keyshare','relay','locks','app']) {
+                    for (const m of ['data','planner','workflow','github','claude','llm','idem','diff','keyshare','relay','locks','notion','app']) {
                       try { await import(`./js/${m}.js?v=__V__`); out.push([m,'ok']); }
                       catch (e) { out.push([m, String(e && e.message || e)]); }
                     }
@@ -302,13 +303,17 @@ def run(headed=False):
                 }""".replace("__V__", str(asset_v))
             )
             bad = [m for m, s in modules if s != "ok"]
-            check("all 12 ES modules import cleanly", not bad, json.dumps(modules, ensure_ascii=False) if bad else "data/planner/workflow/github/claude/llm/idem/diff/keyshare/relay/locks/app")
+            check("all 13 ES modules import cleanly", not bad, json.dumps(modules, ensure_ascii=False) if bad else "data/planner/workflow/github/claude/llm/idem/diff/keyshare/relay/locks/notion/app")
 
             state0 = page.evaluate("() => JSON.parse(JSON.stringify(window.AIOffice.getState()))")
+            seed_names = [m["name"] for m in state0["team"]]
             check(
-                "seed: 6 AI members with connector schema",
-                len(state0["team"]) == 6
-                and all(k in state0["team"][0] for k in ("connectionType", "apiStatus", "endpoint", "model", "instructions")),
+                "seed: 9 AI members — 기존 6명(Pickle 1/2 포함) + 4인 프리셋 중 없는 까비·까바·키링(Muse 중복 없음)",
+                len(state0["team"]) == 9
+                and all(k in state0["team"][0] for k in ("connectionType", "apiStatus", "endpoint", "model", "instructions"))
+                and seed_names[:6] == ["ChatGPT", "Muse", "Pickle 1", "Pickle 2", "Kling", "GitHub"]
+                and seed_names.count("Muse") == 1
+                and all(n in seed_names for n in ("까비", "까바", "키링")),
                 ", ".join(m["name"] + ":" + m["connectionType"] for m in state0["team"]),
             )
             check(
@@ -4385,6 +4390,618 @@ def run(headed=False):
             p3_shot(p3page, "ai-office-phase3-list-1440.png")
             p3ctx.close()
 
+            # ── 9i. v1.9.0 (Phase 1 + Phase 2 1단계) — AI 멤버 관리·6종 상태·AI 회의실·[이름] 머리말 ──
+            v19dir = WORK / "ai-office-v190-shots"
+            v19dir.mkdir(parents=True, exist_ok=True)
+
+            def v19_shot(pg, name):
+                try:
+                    pg.wait_for_function("() => document.querySelectorAll('.toast').length === 0", timeout=5000)
+                except Exception:
+                    pass
+                pg.evaluate("() => window.scrollTo(0, 0)")
+                pg.wait_for_timeout(280)
+                pg.screenshot(path=str(v19dir / name))
+
+            v19ctx = browser.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR")
+            v19ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=base)
+            v19page = v19ctx.new_page()
+            v19page.on("pageerror", lambda e: page_errors.append("[v190] " + str(e)))
+            v19page.on("console", lambda m: on_console(m, "[v190] "))
+            v19page.route("https://api.github.com/**", gh_mock)
+            v19page.goto(f"{base}/#/team", wait_until="load")
+            v19page.wait_for_selector("#team-status-summary", timeout=15000)
+            v19page.wait_for_timeout(450)
+
+            # ① Phase 1 — 4인 프리셋 merge·선택 필드·저장하지 않는 6종 상태
+            v19_presets = v19page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    const presets = window.AIOffice.teamPresets;
+                    return {
+                      presetIds: presets.map((p) => p.id),
+                      presetNames: presets.map((p) => p.name),
+                      presetPerms: presets.map((p) => p.permissions),
+                      team: s.team.map((m) => ({id: m.id, name: m.name, projects: m.assignedProjectIds, perms: m.permissions,
+                        storedStatus: 'status' in m || 'aiStatus' in m})),
+                      statusMeta: window.AIOffice.aiStatuses.map((x) => ({key: x.key, tone: x.tone})),
+                    };
+                }"""
+            )
+            v19_team = {m["id"]: m for m in v19_presets["team"]}
+            v19_perm_ok = all(
+                isinstance(m["perms"], dict)
+                and set(m["perms"].keys()) == {"canRead", "canWrite", "canReview", "canCommit", "canMerge"}
+                and m["perms"]["canMerge"] is False
+                and isinstance(m["projects"], list)
+                and m["storedStatus"] is False
+                for m in v19_presets["team"]
+            )
+            check(
+                "v190 · Phase 1 ① 4인 프리셋(까비·까바·키링·Muse) + 기존 시드 팀 보존 merge · 선택 필드(assignedProjectIds·permissions:canMerge false)",
+                v19_presets["presetIds"] == ["kkabi", "kkaba", "kiring", "muse"]
+                and v19_presets["presetNames"] == ["까비", "까바", "키링", "Muse"]
+                and all(p["canMerge"] is False for p in v19_presets["presetPerms"])
+                and len(v19_presets["team"]) == 9
+                and all(k in v19_team for k in ("pickle1", "pickle2", "muse", "kkabi", "kkaba", "kiring"))
+                and sum(1 for m in v19_presets["team"] if m["id"] == "muse") == 1
+                and v19_perm_ok,
+                json.dumps({"ids": v19_presets["presetIds"], "team": [m["id"] for m in v19_presets["team"]]}, ensure_ascii=False),
+            )
+            check(
+                "v190 · Phase 1 ① AI 상태 6종 정의(ONLINE·WORKING·WAITING·REVIEWING·ERROR·OFFLINE) · 상태 메타",
+                [s["key"] for s in v19_presets["statusMeta"]]
+                == ["ONLINE", "WORKING", "WAITING", "REVIEWING", "ERROR", "OFFLINE"]
+                and len({s["tone"] for s in v19_presets["statusMeta"]}) == 6,
+                json.dumps(v19_presets["statusMeta"], ensure_ascii=False),
+            )
+
+            # 렌더 시 파생 규칙(저장 필드 없음) — 합성 상태로 6종을 모두 확인한다
+            v19_derive = v19page.evaluate(
+                """async () => {
+                    const D = await import('./js/data.js?v=1.9.0');
+                    const base = {id: 'm1', name: '테스터', enabled: true, connectionType: 'MANUAL'};
+                    const task = (step, phase) => ({id: 'T1', title: 't', status: 'RUNNING', phase: phase || 'IN_PROGRESS', steps: [step]});
+                    const api = {id: 'a1', name: 'API', enabled: true, connectionType: 'API', provider: 'OpenAI'};
+                    return {
+                      offline: D.memberStatus({tasks: []}, {...base, enabled: false}).status,
+                      online: D.memberStatus({tasks: []}, base).status,
+                      working: D.memberStatus({tasks: [task({index: 4, key: 'build', name: '개발', role: 'm1', status: 'WORKING'})]}, base).status,
+                      waiting: D.memberStatus({tasks: [task({index: 1, key: 'requirements', name: '요구사항 분석', role: 'm1', status: 'READY'})]}, base).status,
+                      reviewing: D.memberStatus({tasks: [task({index: 5, key: 'qa', name: 'QA', role: 'm1', status: 'READY'}, 'REVIEWING')]}, base).status,
+                      reviewingWork: D.memberStatus({tasks: [task({index: 9, key: 'review', name: '최종 검수', role: 'm1', status: 'WORKING'})]}, base).status,
+                      errorConnect: D.memberStatus({tasks: []}, {...base, apiStatus: 'ERROR'}).status,
+                      error429: D.memberStatus({tasks: []}, {...base, apiCheck: {badge: '429', tone: 'warn'}}).status,
+                      apiNoKey: D.memberStatus({tasks: []}, api, {isApi: true, hasKey: false}).status,
+                      apiKeyed: D.memberStatus({tasks: []}, api, {isApi: true, hasKey: true}).status,
+                      relayBlocked: D.memberStatus({tasks: []}, {...api, provider: 'NVIDIA'}, {isApi: false, relayOnly: true, relayConfigured: false}).status,
+                      stored: Object.keys(base).includes('status') || Object.keys(base).includes('aiStatus') || Object.keys(base).some((k) => k.startsWith('status')),
+                      resultHasNoStoredMutation: !('memberStatus' in base) && Object.keys(base).length === 4,
+                      reasonHasTask: D.memberStatus({tasks: [task({index: 4, key: 'build', name: '개발', role: 'm1', status: 'WORKING'})]}, base).taskId,
+                    };
+                }"""
+            )
+            check(
+                "v190 · Phase 1 ① memberStatus() 렌더 시 파생 — 6종 전부(작업·대기·검수·오류·429·오프라인) · 저장 필드 없음",
+                v19_derive["offline"] == "OFFLINE"
+                and v19_derive["online"] == "ONLINE"
+                and v19_derive["working"] == "WORKING"
+                and v19_derive["waiting"] == "WAITING"
+                and v19_derive["reviewing"] == "REVIEWING"
+                and v19_derive["reviewingWork"] == "REVIEWING"
+                and v19_derive["errorConnect"] == "ERROR"
+                and v19_derive["error429"] == "ERROR"
+                and v19_derive["apiNoKey"] == "OFFLINE"
+                and v19_derive["apiKeyed"] == "ONLINE"
+                and v19_derive["relayBlocked"] == "OFFLINE"
+                and v19_derive["stored"] is False and v19_derive["resultHasNoStoredMutation"] and v19_derive["reasonHasTask"] == "T1",
+                json.dumps(v19_derive, ensure_ascii=False),
+            )
+
+            v19_live_status = v19page.evaluate(
+                """() => Object.fromEntries(window.AIOffice.memberStatuses().map((x) => [x.id, {status: x.status, taskId: x.taskId, step: x.stepIndex, reason: x.reason}]))"""
+            )
+            check(
+                "v190 · Phase 1 ① 시드 상태 파생 — Pickle 2 검수 중(REVIEWING) · ChatGPT 작업 대기(WAITING) · Muse 온라인(ONLINE)",
+                v19_live_status["pickle2"]["status"] == "REVIEWING"
+                and v19_live_status["pickle2"]["taskId"] == "TASK-20261210-001"
+                and v19_live_status["chatgpt"]["status"] == "WAITING"
+                and v19_live_status["muse"]["status"] == "ONLINE"
+                and v19_live_status["kkabi"]["status"] == "ONLINE"
+                and all(v19_live_status[k]["status"] in ("ONLINE", "WORKING", "WAITING", "REVIEWING", "ERROR", "OFFLINE") for k in v19_live_status),
+                json.dumps({k: v["status"] for k, v in v19_live_status.items()}, ensure_ascii=False),
+            )
+
+            # ② Phase 1 — 팀 화면 카드(6종 상태·담당 프로젝트·권한)와 요약
+            v19_team_ui = v19page.evaluate(
+                """() => ({
+                    cards: document.querySelectorAll('[data-member-card]').length,
+                    statusBadges: document.querySelectorAll('[data-member-card] [data-member-status]').length,
+                    summary: Array.from(document.querySelectorAll('#team-status-summary [data-status-count]')).map((e) => ({key: e.dataset.statusCount, text: e.innerText})),
+                    pickle2Status: (document.querySelector('[data-member-card="pickle2"]') || {}).dataset ? document.querySelector('[data-member-card="pickle2"]').dataset.memberStatus : '',
+                    kkabiProjects: (document.querySelector('[data-member-projects="kkabi"]') || {}).innerText || '',
+                    kkabiPerms: Array.from(document.querySelectorAll('[data-member-card="kkabi"] [data-permission]')).map((e) => ({k: e.dataset.permission, on: e.dataset.on})),
+                    text: document.querySelector('#view').innerText,
+                })"""
+            )
+            check(
+                "v190 · Phase 1 ① 팀 카드에 6종 AI 상태·담당 프로젝트·권한 표시 + 상태 요약 6종",
+                v19_team_ui["cards"] == 9
+                and v19_team_ui["statusBadges"] >= 9
+                and len(v19_team_ui["summary"]) == 6
+                and v19_team_ui["pickle2Status"] == "REVIEWING"
+                and v19_team_ui["kkabiProjects"] == "전체 프로젝트"
+                and len(v19_team_ui["kkabiPerms"]) == 5
+                and next(p for p in v19_team_ui["kkabiPerms"] if p["k"] == "canMerge")["on"] == "false"
+                and "REVIEWING" in v19_team_ui["text"] and "Merge ✕" in v19_team_ui["text"],
+                json.dumps({"cards": v19_team_ui["cards"], "summary": v19_team_ui["summary"]}, ensure_ascii=False)[:300],
+            )
+            v19_shot(v19page, "ai-office-v190-team-1440.png")
+
+            # ③ Phase 1 — 멤버 추가 모달에서 담당 프로젝트·권한 설정 → 저장 → 카드 표시 → 편집
+            v19page.click('[data-action="new-member"]')
+            v19page.wait_for_selector("#nm-name")
+            v19page.wait_for_timeout(200)
+            v19_modal_fields = v19page.evaluate(
+                """() => ({
+                    projects: document.querySelectorAll('[data-nm="project"]').length,
+                    perms: document.querySelectorAll('[data-nm="perm"]').length,
+                    mergeDisabled: document.querySelector('[data-nm="perm"][data-perm="canMerge"]').disabled,
+                    mergeChecked: document.querySelector('[data-nm="perm"][data-perm="canMerge"]').checked,
+                    defaults: Array.from(document.querySelectorAll('[data-nm="perm"]')).map((e) => ({k: e.dataset.perm, checked: e.checked})),
+                })"""
+            )
+            check(
+                "v190 · Phase 1 ① 멤버 추가 모달 — 담당 프로젝트 6개·권한 5종(canMerge는 비활성·항상 false)",
+                v19_modal_fields["projects"] == 6
+                and v19_modal_fields["perms"] == 5
+                and v19_modal_fields["mergeDisabled"] is True
+                and v19_modal_fields["mergeChecked"] is False
+                and all(p["checked"] for p in v19_modal_fields["defaults"] if p["k"] != "canMerge"),
+                json.dumps(v19_modal_fields, ensure_ascii=False),
+            )
+            v19page.fill("#nm-name", "검증 멤버 19")
+            v19page.check('[data-nm="project"][value="k-meme"]')
+            v19page.uncheck('[data-nm="perm"][data-perm="canWrite"]')
+            v19page.click('[data-action="create-member"]')
+            v19page.wait_for_timeout(450)
+            v19_created = v19page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    const m = s.team.find((x) => x.name === '검증 멤버 19');
+                    if (!m) return null;
+                    const card = document.querySelector('[data-member-card="' + m.id + '"]');
+                    return {id: m.id, projects: m.assignedProjectIds, perms: m.permissions,
+                            cardText: card ? card.innerText : '', cardProjects: (card ? card.querySelector('[data-member-projects]') : {}).innerText || '',
+                            writeBadge: card ? (Array.from(card.querySelectorAll('[data-permission]')).find((e) => e.dataset.permission === 'canWrite') || {}).dataset.on : ''};
+                }"""
+            )
+            check(
+                "v190 · Phase 1 ① 새 멤버의 담당 프로젝트·권한이 저장되고 카드에 표시된다(canMerge는 강제 false)",
+                bool(v19_created)
+                and v19_created["projects"] == ["k-meme"]
+                and v19_created["perms"] == {"canRead": True, "canWrite": False, "canReview": True, "canCommit": True, "canMerge": False}
+                and "밈 키보드" in v19_created["cardProjects"]
+                and v19_created["writeBadge"] == "false"
+                and "REVIEWING" not in v19_created["cardText"],
+                json.dumps(v19_created, ensure_ascii=False)[:320] if v19_created else "missing",
+            )
+            v19_mid = v19_created["id"] if v19_created else ""
+
+            v19page.click(f'[data-action="edit-member"][data-member="{v19_mid}"]')
+            v19page.wait_for_selector('[data-mf="model"]')
+            v19page.wait_for_timeout(200)
+            v19_edit_ui = v19page.evaluate(
+                """() => ({
+                    checkedProjects: Array.from(document.querySelectorAll('[data-mf="project"]:checked')).map((n) => n.value),
+                    perms: Object.fromEntries(Array.from(document.querySelectorAll('[data-mf="perm"]')).map((n) => [n.dataset.perm, {checked: n.checked, disabled: n.disabled}])),
+                })"""
+            )
+            v19page.uncheck('[data-mf="project"][value="k-meme"]')
+            v19page.check('[data-mf="project"][value="kkabi-office"]')
+            v19page.uncheck('[data-mf="perm"][data-perm="canCommit"]')
+            v19page.click(f'[data-action="save-member"][data-member="{v19_mid}"]')
+            v19page.wait_for_timeout(450)
+            v19_edited = v19page.evaluate(
+                """(id) => {
+                    const m = window.AIOffice.getState().team.find((x) => x.id === id);
+                    const card = document.querySelector('[data-member-card="' + id + '"]');
+                    return {projects: m.assignedProjectIds, perms: m.permissions, cardProjects: (card ? card.querySelector('[data-member-projects]') : {}).innerText || ''};
+                }""",
+                v19_mid,
+            )
+            check(
+                "v190 · Phase 1 ① 멤버 편집 모달에서 담당 프로젝트·권한을 바꾸면 저장·카드에 반영(canMerge 항상 false)",
+                v19_edit_ui["checkedProjects"] == ["k-meme"]
+                and v19_edit_ui["perms"]["canWrite"]["checked"] is False
+                and v19_edit_ui["perms"]["canMerge"]["disabled"] is True
+                and v19_edited["projects"] == ["kkabi-office"]
+                and v19_edited["perms"]["canCommit"] is False
+                and v19_edited["perms"]["canMerge"] is False
+                and "까비오피스" in v19_edited["cardProjects"],
+                json.dumps({"before": v19_edit_ui, "after": v19_edited}, ensure_ascii=False)[:360],
+            )
+            v19page.click(f'[data-action="delete-member"][data-member="{v19_mid}"]')
+            v19page.wait_for_selector('[data-action="do-delete-member"]')
+            v19page.click('[data-action="do-delete-member"]')
+            v19page.wait_for_timeout(350)
+
+            # ④ Phase 1 — 대시보드에도 6종 상태 표시
+            v19page.goto(f"{base}/#/dashboard")
+            v19page.wait_for_selector("#ai-status-card", timeout=12000)
+            v19page.wait_for_timeout(400)
+            v19_dash = v19page.evaluate(
+                """() => ({
+                    rows: document.querySelectorAll('#ai-status-card [data-ai-status-row]').length,
+                    statuses: Array.from(document.querySelectorAll('#ai-status-card [data-ai-status-row]')).map((e) => e.dataset.status),
+                    pickle2: (document.querySelector('#ai-status-card [data-ai-status-row="pickle2"]') || {}).innerText || '',
+                    chips: Array.from(document.querySelectorAll('.chip-row .badge[data-member-status]')).map((e) => e.dataset.memberStatus),
+                    text: document.querySelector('#ai-status-card').innerText,
+                })"""
+            )
+            check(
+                "v190 · Phase 1 ① 대시보드 AI 상태 카드에 9명 6종 파생 상태와 현재 Task가 보인다",
+                v19_dash["rows"] == 9
+                and set(v19_dash["statuses"]) >= {"ONLINE", "WAITING", "REVIEWING"}
+                and "TASK-20261210-001" in v19_dash["pickle2"]
+                and "REVIEWING" in v19_dash["pickle2"]
+                and len(v19_dash["chips"]) >= 9
+                and "AI 상태" in v19_dash["text"],
+                json.dumps({"rows": v19_dash["rows"], "statuses": v19_dash["statuses"]}, ensure_ascii=False)[:300],
+            )
+            v19_shot(v19page, "ai-office-v190-dashboard-1440.png")
+
+            # ⑤ Phase 2 1단계 — #/meeting 라우트 · 상단 내비 11개(기존 10개 유지) · 드로어
+            v19_nav = v19page.evaluate(
+                """() => ({
+                    nav: Array.from(document.querySelectorAll('.nav [data-route]')).map((a) => ({route: a.dataset.route, href: a.getAttribute('href'), text: a.innerText})),
+                    drawer: Array.from(document.querySelectorAll('.drawer-nav [data-route]')).map((a) => a.dataset.route),
+                    footer: document.querySelector('.footer-inner').innerText,
+                })"""
+            )
+            nav_routes = [n["route"] for n in v19_nav["nav"]]
+            check(
+                "v190 · Phase 2 1단계 상단 내비에 기존 10개 라우트 유지 + 💬 AI 회의실(#/meeting) 추가(드로어 포함) · footer v1.9",
+                nav_routes == ["dashboard", "command", "projects", "tasks", "team", "qa", "github", "meeting", "activity", "notifications", "settings"]
+                and any(n["href"] == "#/meeting" and "AI 회의실" in n["text"] for n in v19_nav["nav"])
+                and v19_nav["drawer"] == nav_routes
+                and "v1.9" in v19_nav["footer"],
+                json.dumps(v19_nav["nav"], ensure_ascii=False)[:260],
+            )
+
+            # ⑥ Phase 2 1단계 — 회의실 화면: 선택·단계(phase)·스테일 승인 정리를 마친 승인 이력 재사용
+            # 먼저 Phase 3 비차단 정리: state.approvals·task.approvals 초기화 보장
+            v19_before_cleanup = v19page.evaluate(
+                """() => {
+                    const s = JSON.parse(localStorage.getItem('ai_office_state_v1'));
+                    const before = {stateApprovals: Array.isArray(s.approvals), taskApprovals: (s.tasks || []).every((t) => Array.isArray(t.approvals))};
+                    delete s.approvals;
+                    (s.tasks || []).forEach((t) => { delete t.approvals; });
+                    localStorage.setItem('ai_office_state_v1', JSON.stringify(s));
+                    return before;
+                }"""
+            )
+            v19page.goto(f"{base}/index.html#/tasks/TASK-20261210-001", wait_until="load")
+            v19page.wait_for_selector(".pipeline .step", timeout=15000)
+            v19page.wait_for_timeout(350)
+            v19_after_cleanup = v19page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    return {stateApprovals: Array.isArray(s.approvals), taskApprovals: s.tasks.every((t) => Array.isArray(t.approvals)),
+                            approvalsLens: s.tasks.map((t) => t.approvals.length)};
+                }"""
+            )
+            check(
+                "v190 · Phase 3 비차단 정리 — defaultState/migrate가 state.approvals[]와 task.approvals[] 초기화를 보장",
+                v19_before_cleanup["stateApprovals"] and v19_before_cleanup["taskApprovals"]
+                and v19_after_cleanup["stateApprovals"] and v19_after_cleanup["taskApprovals"]
+                and all(n == 0 for n in v19_after_cleanup["approvalsLens"]),
+                json.dumps({"before": v19_before_cleanup, "after": v19_after_cleanup}, ensure_ascii=False),
+            )
+
+            # 승인 모달을 연 채 새로고침 → stale PENDING이 자동 거절되고 phase가 실제 기록으로 돌아온다
+            v19page.click('[data-action="skip-step"]')
+            v19page.wait_for_selector('[data-action="do-skip"]', timeout=8000)
+            v19page.wait_for_timeout(300)
+            v19_pending = v19page.evaluate(
+                """() => {
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const a = t.approvals[t.approvals.length - 1];
+                    return {status: a.status, kind: a.kind, phase: t.phase, modal: !!document.querySelector('[data-action="do-skip"]')};
+                }"""
+            )
+            v19page.reload(wait_until="load")
+            v19page.wait_for_selector(".pipeline .step", timeout=15000)
+            v19page.wait_for_timeout(450)
+            v19_stale = v19page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    const t = s.tasks.find((x) => x.id === 'TASK-20261210-001');
+                    const a = t.approvals[t.approvals.length - 1];
+                    return {status: a.status, decidedBy: a.decidedBy, note: a.note, phase: t.phase, derived: window.AIOffice.phaseOf(t.id).derived,
+                            pending: t.approvals.filter((x) => x.status === 'PENDING').length,
+                            acts: s.activity.filter((x) => x.type === 'APPROVAL_REJECTED' && x.taskId === t.id).length,
+                            step5: t.steps[4].status, modal: !!document.querySelector('[data-action="do-skip"]')};
+                }"""
+            )
+            check(
+                "v190 · Phase 3 비차단 정리 — 승인 모달이 열린 채 새로고침되면 stale PENDING을 자동 거절하고 phase를 되돌린다",
+                v19_pending["status"] == "PENDING" and v19_pending["kind"] == "STEP_SKIP" and v19_pending["modal"]
+                and v19_stale["status"] == "REJECTED" and v19_stale["decidedBy"] == "system"
+                and "새로고침" in v19_stale["note"] and v19_stale["pending"] == 0
+                and v19_stale["phase"] == v19_stale["derived"] and v19_stale["phase"] != "WAITING_APPROVAL"
+                and v19_stale["acts"] >= 1 and v19_stale["step5"] == "READY" and v19_stale["modal"] is False,
+                json.dumps({"pending": v19_pending, "stale": v19_stale}, ensure_ascii=False)[:360],
+            )
+
+            v19page.goto(f"{base}/#/meeting", wait_until="load")
+            v19page.wait_for_selector("#meeting-preview", timeout=15000)
+            v19page.wait_for_timeout(350)
+            v19_meeting_ui = v19page.evaluate(
+                """() => ({
+                    notice: document.querySelector('#meeting-stage-notice').innerText,
+                    stageBadge: (document.querySelector('[data-notion-stage]') || {}).innerText || '',
+                    projectOptions: document.querySelectorAll('#meeting-project option').length,
+                    taskOptions: document.querySelectorAll('#meeting-task option').length,
+                    passwords: document.querySelectorAll('#view input[type="password"], #view [data-input*="notion"]').length,
+                    fieldCount: document.querySelectorAll('#meeting-fields [data-agenda-field]').length,
+                    labels: Array.from(document.querySelectorAll('#meeting-fields [data-agenda-field-label]')).map((e) => e.innerText),
+                    preview: (document.querySelector('#meeting-markdown') || {}).innerText || '',
+                    hasCopy: !!document.querySelector('[data-action="meeting-copy"]'),
+                    hasDownload: !!document.querySelector('[data-action="meeting-download"]'),
+                    lastAgenda0: window.AIOffice.lastAgenda(),
+                })"""
+            )
+            v19_labels_needed = {"안건명", "상태", "참여 AI", "담당 AI", "검수 AI", "우선순위", "한줄 결론", "관련 Task", "관련 GitHub", "변경 파일", "테스트 결과"}
+            check(
+                "v190 · Phase 2 1단계 #/meeting — 수동 복사/2단계 API 예정 안내(토큰 입력 없음) + Notion 안건 11개 항목 + 복사·.md 버튼",
+                "수동 복사 / 2단계 API 연동 예정" in v19_meeting_ui["notice"]
+                and "Notion API" in v19_meeting_ui["notice"] and "2단계" in v19_meeting_ui["notice"]
+                and "수동 복사 / 2단계 API 연동 예정" in v19_meeting_ui["stageBadge"]
+                and v19_meeting_ui["projectOptions"] == 7 and v19_meeting_ui["taskOptions"] >= 3
+                and v19_meeting_ui["passwords"] == 0
+                and v19_meeting_ui["fieldCount"] == 11
+                and set(v19_meeting_ui["labels"]) == v19_labels_needed
+                and v19_meeting_ui["hasCopy"] and v19_meeting_ui["hasDownload"],
+                json.dumps({"notice": v19_meeting_ui["notice"][:80], "labels": v19_meeting_ui["labels"]}, ensure_ascii=False)[:320],
+            )
+
+            # TASK-20261210-001 선택 — phase·발언·승인 이력 재사용 확인
+            v19page.select_option("#meeting-task", "TASK-20261210-001")
+            v19page.wait_for_function("() => (document.getElementById('meeting-markdown') || {}).innerText.includes('TASK-20261210-001')", timeout=8000)
+            v19page.wait_for_timeout(350)
+            v19_agenda = v19page.evaluate(
+                """() => {
+                    const md = document.querySelector('#meeting-markdown').innerText;
+                    const fields = Object.fromEntries(Array.from(document.querySelectorAll('#meeting-fields [data-agenda-field]')).map((e) => [e.dataset.agendaField, e.innerText]));
+                    return {md, fields, len: md.length};
+                }"""
+            )
+            md = v19_agenda["md"]
+            check(
+                "v190 · Phase 2 1단계 안건 초안 — [까바] 머리말 + 단계(phase REVIEWING)·승인 이력·11개 항목·[멤버이름] 발언 머리말",
+                md.startswith("[까바]")
+                and "수동 복사 / 2단계 API 연동 예정" in md
+                and "| 안건명 |" in md and "| 상태 |" in md
+                and "검수 중 (REVIEWING)" in md and "TASK_STATUS RUNNING" in md
+                and v19_agenda["fields"]["status"].startswith("검수 중 (REVIEWING)")
+                and "[Pickle 1]" in v19_agenda["fields"]["assignee"]
+                and "[Pickle 2]" in v19_agenda["fields"]["reviewer"] and "[ChatGPT]" in v19_agenda["fields"]["reviewer"]
+                and "[Pickle 2]" in v19_agenda["fields"]["participants"]
+                and "TASK-20261210-001" in v19_agenda["fields"]["task"]
+                and "narcionv-dev/kkabi-office" in v19_agenda["fields"]["github"]
+                and "feat/fx-dbl-slider" in v19_agenda["fields"]["github"]
+                and "fx/index.html" in v19_agenda["fields"]["files"]
+                and "QA 판정 미입력" in v19_agenda["fields"]["tests"]
+                and "## 2. AI 발언 (단계 결과)" in md
+                and "[ChatGPT]\n[요구사항 분석 · ChatGPT]" in md
+                and "[Muse]" in md and "[Pickle 1]" in md
+                and "## 3. 승인 이력" in md
+                and "건너뛰기" in md and "거절" in md
+                and "승인 0 · 거절 1 · 대기 0" in md
+                and "## 4. 단계(phase) 이력" in md,
+                json.dumps({"len": v19_agenda["len"], "head": md[:60], "fields": {k: v[:60] for k, v in v19_agenda["fields"].items()}}, ensure_ascii=False)[:420],
+            )
+            v19_shot(v19page, "ai-office-v190-meeting-1440.png")
+
+            # 한줄 결론 입력 → 초안 생성 → 클립보드 복사 → .md 저장
+            v19_conclusion = "1단계 정적 구조로 진행 — 2단계 API 연동 예정"
+            v19page.fill("#meeting-conclusion", v19_conclusion)
+            v19page.click('[data-action="meeting-generate"]')
+            v19page.wait_for_timeout(450)
+            v19page.click('[data-action="meeting-copy"]')
+            v19page.wait_for_timeout(550)
+            v19_clip = v19page.evaluate("() => navigator.clipboard.readText()")
+            v19_after_copy = v19page.evaluate(
+                """() => ({last: window.AIOffice.lastAgenda(), conclusion: document.querySelector('[data-agenda-field="conclusion"]').innerText,
+                             acts: window.AIOffice.getState().activity.filter((a) => a.type === 'NOTION_AGENDA').length})"""
+            )
+            check(
+                "v190 · Phase 2 1단계 한줄 결론 반영 + [클립보드로 복사] — [까바] 머리말·Notion 형식·승인 이력·2단계 예정 안내",
+                v19_after_copy["conclusion"] == v19_conclusion
+                and v19_conclusion in v19_after_copy["last"]
+                and v19_clip == v19_after_copy["last"]
+                and v19_clip.startswith("[까바]")
+                and v19_conclusion in v19_clip
+                and "| 단계 건너뛰기 | 거절 |" in v19_clip
+                and "수동 복사 / 2단계 API 연동 예정" in v19_clip
+                and "TASK-20261210-001" in v19_clip
+                and v19_after_copy["acts"] >= 1,
+                json.dumps({"len": len(v19_clip), "conclusion": v19_after_copy["conclusion"], "acts": v19_after_copy["acts"]}, ensure_ascii=False)[:260],
+            )
+
+            with v19page.expect_download(timeout=10000) as dl_info:
+                v19page.click('[data-action="meeting-download"]')
+            v19_dl = dl_info.value
+            v19_dl_path = v19_dl.path()
+            v19_dl_text = Path(v19_dl_path).read_text(encoding="utf-8") if v19_dl_path else ""
+            check(
+                "v190 · Phase 2 1단계 [.md 저장] — AGENDA-TASK-20261210-001.md 파일명과 [까바] 안건 초안 내용",
+                v19_dl.suggested_filename == "AGENDA-TASK-20261210-001.md"
+                and v19_dl_text.startswith("[까바]")
+                and "안건 정보" in v19_dl_text and "TASK-20261210-001" in v19_dl_text
+                and v19_conclusion in v19_dl_text,
+                f"{v19_dl.suggested_filename} · {len(v19_dl_text)} chars",
+            )
+
+            # 프로젝트/Task 선택을 바꾸면 초안이 그 Task로 다시 만들어진다
+            v19page.select_option("#meeting-project", "k-meme")
+            v19page.wait_for_timeout(450)
+            v19_sel1 = v19page.evaluate(
+                """() => ({task: document.querySelector('#meeting-task').value, options: Array.from(document.querySelectorAll('#meeting-task option')).map((o) => o.value),
+                             md: document.querySelector('#meeting-markdown').innerText, title: document.querySelector('[data-agenda-field="title"]').innerText})"""
+            )
+            v19page.select_option("#meeting-project", "kkabi-office")
+            v19page.wait_for_timeout(350)
+            v19page.select_option("#meeting-task", "TASK-20261215-002")
+            v19page.wait_for_timeout(450)
+            v19_sel2 = v19page.evaluate(
+                """() => ({task: document.querySelector('#meeting-task').value, md: document.querySelector('#meeting-markdown').innerText,
+                             status: document.querySelector('[data-agenda-field="status"]').innerText, participants: document.querySelector('[data-agenda-field="participants"]').innerText})"""
+            )
+            check(
+                "v190 · Phase 2 1단계 프로젝트/Task 선택 변경 → 해당 Task의 안건 초안·phase로 다시 생성",
+                v19_sel1["task"] == "TASK-20261212-001" and v19_sel1["options"] == ["TASK-20261212-001"]
+                and "TASK-20261212-001" in v19_sel1["md"] and "밈 키보드" in v19_sel1["title"]
+                and v19_sel2["task"] == "TASK-20261215-002"
+                and "TASK-20261215-002" in v19_sel2["md"]
+                and "회의·분석 (MEETING)" in v19_sel2["status"]
+                and "[Pickle 1]" in v19_sel2["participants"],
+                json.dumps({"sel1": {"task": v19_sel1["task"], "title": v19_sel1["title"]}, "sel2": {"status": v19_sel2["status"]}}, ensure_ascii=False)[:300],
+            )
+
+            # ⑦ Phase 2 1단계 — 워크플로 카드 OUTPUT FORMAT·결과 표시 [이름] 머리말 (기존 카드 형식 유지)
+            v19page.goto(f"{base}/#/tasks/TASK-20261210-001", wait_until="load")
+            v19page.wait_for_selector(".pipeline .step", timeout=15000)
+            v19page.wait_for_timeout(350)
+            v19_cards = v19page.evaluate(
+                """() => {
+                    const c1 = window.AIOffice.card('TASK-20261210-001', 1);
+                    const c3 = window.AIOffice.card('TASK-20261210-001', 3);
+                    const c4 = window.AIOffice.card('TASK-20261210-001', 4);
+                    const fmt = (c) => { const i = c.indexOf('OUTPUT FORMAT'); return i === -1 ? '' : c.slice(i, i + 520); };
+                    return {c1: fmt(c1), c3: fmt(c3), c4: fmt(c4), hasOld: ['1) 요약 — 3줄 이내', '2) 작업 내용', '3) 검증', '4) NEXT HANDOFF'].every((s) => c1.includes(s)),
+                            sections: ['PROJECT MEMORY', 'REQUIREMENTS', 'DO NOT', 'SCOPE FILES', 'PREVIOUS AI RESULT', 'OUTPUT FORMAT', 'ACCEPTANCE CRITERIA'].every((s) => c1.includes(s))};
+                }"""
+            )
+            check(
+                "v190 · Phase 2 1단계 워크플로 카드 OUTPUT FORMAT에 [멤버이름] 머리말 규칙(기존 1)~4) 형식 유지)",
+                "0) 머리말" in v19_cards["c1"] and "[ChatGPT]" in v19_cards["c1"]
+                and "[Muse]" in v19_cards["c3"] and "[Pickle 1]" in v19_cards["c4"]
+                and v19_cards["hasOld"] and v19_cards["sections"],
+                json.dumps({"c1": v19_cards["c1"][:180], "old": v19_cards["hasOld"]}, ensure_ascii=False)[:320],
+            )
+
+            # 결과 표시 — 첫 단계(ChatGPT)와 디자인(Muse) 결과에 [이름] 머리말이 렌더되고 저장 결과는 원문 그대로다
+            v19page.click('[data-action="select-step"][data-step="1"]')
+            v19page.wait_for_timeout(400)
+            v19_res1 = v19page.evaluate(
+                """() => {
+                    const sp = Array.from(document.querySelectorAll('#view .speaker-prefix')).map((e) => ({text: e.innerText, speaker: e.dataset.speaker}));
+                    const t = window.AIOffice.getState().tasks.find((x) => x.id === 'TASK-20261210-001');
+                    return {prefixes: sp, raw: t.steps[0].result.slice(0, 40), box: (document.querySelector('.result-box') || {}).innerText ? document.querySelector('.result-box').innerText.slice(0, 40) : ''};
+                }"""
+            )
+            v19page.click('[data-action="select-step"][data-step="3"]')
+            v19page.wait_for_timeout(400)
+            v19_res3 = v19page.evaluate(
+                """() => ({
+                    prefixes: Array.from(document.querySelectorAll('#view .speaker-prefix')).map((e) => e.innerText),
+                    hasBox: !!document.querySelector('.result-box'),
+                })"""
+            )
+            check(
+                "v190 · Phase 2 1단계 단계 결과 표시에 [ChatGPT]·[Muse] 머리말 렌더 · 저장 결과는 원문 그대로(회귀 없음)",
+                any(p["text"] == "[ChatGPT]" and p["speaker"] == "ChatGPT" for p in v19_res1["prefixes"])
+                and v19_res1["raw"].startswith("[요구사항 분석 · ChatGPT]")
+                and v19_res1["box"].startswith("[요구사항 분석 · ChatGPT]")
+                and "[Muse]" in v19_res3["prefixes"] and v19_res3["hasBox"],
+                json.dumps({"p1": v19_res1["prefixes"], "p3": v19_res3["prefixes"], "raw": v19_res1["raw"]}, ensure_ascii=False)[:300],
+            )
+            v19_shot(v19page, "ai-office-v190-task-1440.png")
+
+            # ⑧ Phase 1 — 기존 저장 팀 보존 + 없는 프리셋 id만 merge(덮어쓰기 금지)
+            v19page.evaluate(
+                """() => {
+                    const s = JSON.parse(localStorage.getItem('ai_office_state_v1'));
+                    const keep = ['chatgpt', 'muse', 'pickle1', 'pickle2', 'kling', 'github'];
+                    s.team = s.team.filter((m) => keep.includes(m.id)).map((m) => {
+                      if (m.id === 'pickle1') { m.name = 'Pickle 1 (사용자 수정)'; m.model = 'Pickle Code Agent 사용자값'; }
+                      if (m.id === 'chatgpt') { delete m.assignedProjectIds; delete m.permissions; }
+                      return m;
+                    });
+                    localStorage.setItem('ai_office_state_v1', JSON.stringify(s));
+                }"""
+            )
+            v19page.goto(f"{base}/index.html#/team", wait_until="load")
+            v19page.wait_for_selector("#team-status-summary", timeout=15000)
+            v19page.wait_for_timeout(350)
+            v19_migrated = v19page.evaluate(
+                """() => {
+                    const s = window.AIOffice.getState();
+                    const ids = s.team.map((m) => m.id);
+                    const p1 = s.team.find((m) => m.id === 'pickle1');
+                    const cg = s.team.find((m) => m.id === 'chatgpt');
+                    return {len: s.team.length, ids, p1name: p1.name, p1model: p1.model, museCount: ids.filter((x) => x === 'muse').length,
+                            cgProjects: cg.assignedProjectIds, cgPerms: cg.permissions, addedNames: s.team.filter((m) => ['kkabi', 'kkaba', 'kiring'].includes(m.id)).map((m) => m.name)};
+                }"""
+            )
+            check(
+                "v190 · Phase 1 ① 기존 SEED_TEAM(Pickle 1/2 포함) 저장 데이터는 그대로 두고 없는 프리셋 id(까비·까바·키링)만 merge · Muse 중복 없음",
+                v19_migrated["len"] == 9 and v19_migrated["museCount"] == 1
+                and v19_migrated["p1name"] == "Pickle 1 (사용자 수정)" and v19_migrated["p1model"] == "Pickle Code Agent 사용자값"
+                and v19_migrated["addedNames"] == ["까비", "까바", "키링"]
+                and v19_migrated["cgProjects"] == [] and isinstance(v19_migrated["cgPerms"], dict)
+                and v19_migrated["cgPerms"].get("canMerge") is False,
+                json.dumps({"len": v19_migrated["len"], "p1": v19_migrated["p1name"], "p1model": v19_migrated["p1model"], "added": v19_migrated["addedNames"]}, ensure_ascii=False),
+            )
+
+            # ⑨ v1.9.0 화면 390×844 넘침 0 + 스크린샷(회의실·팀)
+            v19_state = v19page.evaluate("() => localStorage.getItem('ai_office_state_v1') || ''")
+            v19mctx = browser.new_context(
+                viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True, locale="ko-KR"
+            )
+            v19mpage = v19mctx.new_page()
+            v19mpage.on("pageerror", lambda e: page_errors.append("[v190-mobile] " + str(e)))
+            v19mpage.on("console", lambda m: on_console(m, "[v190-mobile] "))
+            v19mpage.route("https://api.github.com/**", gh_mock)
+            v19mpage.goto(f"{base}/#/dashboard", wait_until="load")
+            v19mpage.evaluate("s => { try { localStorage.setItem('ai_office_state_v1', s); } catch (e) {} }", v19_state)
+            v19mpage.goto(f"{base}/index.html#/meeting", wait_until="load")
+            v19mpage.wait_for_selector("#meeting-preview", timeout=15000)
+            v19mpage.wait_for_timeout(450)
+            v19m_meeting = v19mpage.evaluate(OVERFLOW_JS)
+            check(
+                "v190 · overflow @390 · AI 회의실(#/meeting) 안건 선택·11개 항목·미리보기",
+                v19m_meeting["overflow"] <= 0,
+                f"overflow={v19m_meeting['overflow']}px" + (f" offenders={v19m_meeting['offenders']}" if v19m_meeting["overflow"] > 0 else ""),
+            )
+            try:
+                v19mpage.wait_for_function("() => document.querySelectorAll('.toast').length === 0", timeout=5000)
+            except Exception:
+                pass
+            v19mpage.evaluate("() => window.scrollTo(0, 0)")
+            v19mpage.wait_for_timeout(250)
+            v19mpage.screenshot(path=str(v19dir / "ai-office-v190-meeting-390.png"))
+            v19mpage.goto(f"{base}/index.html#/team", wait_until="load")
+            v19mpage.wait_for_selector("#team-status-summary", timeout=15000)
+            v19mpage.wait_for_timeout(400)
+            v19m_team = v19mpage.evaluate(OVERFLOW_JS)
+            check(
+                "v190 · overflow @390 · AI 팀 카드(6종 상태·담당 프로젝트·권한)",
+                v19m_team["overflow"] <= 0,
+                f"overflow={v19m_team['overflow']}px" + (f" offenders={v19m_team['offenders']}" if v19m_team["overflow"] > 0 else ""),
+            )
+            try:
+                v19mpage.wait_for_function("() => document.querySelectorAll('.toast').length === 0", timeout=5000)
+            except Exception:
+                pass
+            v19mpage.evaluate("() => window.scrollTo(0, 0)")
+            v19mpage.wait_for_timeout(250)
+            v19mpage.screenshot(path=str(v19dir / "ai-office-v190-team-390.png"))
+            v19mctx.close()
+            v19ctx.close()
+
             # ── 10. desktop screenshot + console error gate ────────────────
             page.goto(f"{base}/#/dashboard")
             page.wait_for_selector(".hero h1")
@@ -4539,7 +5156,7 @@ def run(headed=False):
                 """async () => {
                     const html = await (await fetch('index.html', { cache: 'no-store' })).text();
                     const mods = {};
-                    for (const m of ['data','planner','workflow','github','claude','llm','idem','diff','keyshare','relay','locks','app']) {
+                    for (const m of ['data','planner','workflow','github','claude','llm','idem','diff','keyshare','relay','locks','notion','app']) {
                       const text = await (await fetch(`js/${m}.js`, { cache: 'no-store' })).text();
                       mods[m] = Array.from(text.matchAll(/\\?v=([0-9.]+)/g)).map((x) => x[1]);
                     }
@@ -4550,8 +5167,9 @@ def run(headed=False):
             for vs in version_report["mods"].values():
                 versions |= set(vs)
             check(
-                "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.8.0이다",
-                versions == {"1.8.0"} and len(version_report["html"]) >= 2 and set(version_report["mods"]["app"]) == {"1.8.0"},
+                "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.9.0이다",
+                versions == {"1.9.0"} and len(version_report["html"]) >= 2 and set(version_report["mods"]["app"]) == {"1.9.0"}
+                and set(version_report["mods"]["notion"]) == {"1.9.0"},
                 json.dumps({"html": version_report["html"], "versions": sorted(versions)}, ensure_ascii=False),
             )
 

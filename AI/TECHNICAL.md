@@ -9,7 +9,7 @@
 - HTML5 + CSS3 + **Vanilla JS ES modules**. 번들러·npm·서버 코드 없음. `file://`로는 동작하지 않는다(정적 서버 필요).
 - 실행: `python3 -m http.server 8080` → `http://localhost:8080`
 - 배포: GitHub Pages(`main` 루트) → `https://narcionv-dev.github.io/ai-office/`
-- 캐시: `index.html`의 `styles.css?v=`·`js/app.js?v=`와 `js/*.js`의 import `?v=`를 같은 값으로 유지한다(현재 `1.8.0`).
+- 캐시: `index.html`의 `styles.css?v=`·`js/app.js?v=`와 `js/*.js`의 import `?v=`를 같은 값으로 유지한다(현재 `1.9.0`).
 
 ## 2. 파일 구조
 
@@ -28,6 +28,7 @@ ai-office/
 │   ├── keyshare.js     PIN 키 번들(WebCrypto AES-GCM + PBKDF2) 내보내기/불러오기
 │   ├── relay.js        Cloudflare Workers 릴레이 설정(sessionStorage)·호출·worker.js 템플릿
 │   ├── locks.js        localStorage 단일 브라우저 파일 락(획득·해제·TTL·강제 해제·충돌)
+│   ├── notion.js       Notion 회의실 1단계(정적) — 안건 항목 11개·agendaMarkdown·[이름] 머리말·파일명(API·토큰 없음)
 │   ├── diff.js         순수 LCS 라인 diff(+N/-M, unified 텍스트)
 │   └── app.js          라우팅·화면 렌더링·이벤트 위임·테마·토스트/모달
 ├── tests/verify.py     헤드리스 브라우저 검증(Playwright)
@@ -38,15 +39,30 @@ ai-office/
 
 | 키 | 위치 | 내용 |
 | --- | --- | --- |
-| `ai_office_state_v1` | localStorage | `team`·`projects`·`tasks`·`plans`·`activity`·`notifications`·`docs`·`ui`·`settings`·`meta` + v1.8.0 `locks`·`approvals`. `SCHEMA_VERSION = 1` |
+| `ai_office_state_v1` | localStorage | `team`·`projects`·`tasks`·`plans`·`activity`·`notifications`·`docs`·`ui`·`settings`·`meta` + v1.8.0 `locks`·`approvals`(v1.9.0에서 `defaultState()`·`migrate()`가 `state.approvals: []`·`task.approvals: []`를 항상 보장). `SCHEMA_VERSION = 1` |
 | `ai_office_gh_pat` | sessionStorage | GitHub PAT(탭 닫으면 삭제) |
 | `ai_office_key_<memberId>` | sessionStorage | API 멤버별 키 슬롯 |
 | `ai_office_relay_url` · `ai_office_relay_pass` | sessionStorage | Cloudflare Workers 릴레이 주소·팀 패스코드(둘 다 있어야 릴레이 사용) |
 | `docs` | 상태 안 | 프로젝트별 `AI/*.md` 캐시(`content·sha·fetchedAt`) |
 
 - `loadState()` → `migrate()`: 기본 상태와 병합하고, 시드 팀·프로젝트가 없으면 채우며, 프로젝트별로 **빠진 시드 프로젝트와 빠진 `docPaths`만**, 작업은 **`id`가 없는 시드 작업만** 보충한다(사용자가 고친 메모·작업·단계 결과·문서 내용은 유지).
+- **v1.9.0 팀 merge**: `mergeSeedTeam(existing, base.team)`·`normalizeMemberFields()`가 기존 저장 팀(SEED_TEAM 6명, Pickle 1/2 포함)을 덮어쓰지 않고 **없는 id만** 더한다. 기본 팀은 9명(기존 6 + `까비(kkabi)`·`까바(kkaba)`·`키링(kiring)`; `Muse(muse)`는 이미 시드에 있어 중복 없음). 기존 멤버에는 빠진 선택 필드(`assignedProjectIds: []`, `permissions`)만 채운다.
 - 저장 실패(용량 초과)는 `false`를 돌려주고 토스트로 알린다.
 - 백업 JSON에는 상태만 들어가고 키는 들어가지 않는다.
+
+### AI 멤버 선택 필드 (v1.9.0 · Phase 1)
+
+```js
+{
+  assignedProjectIds: [], // 담당 프로젝트 id 배열 — 비어 있으면 전체 프로젝트
+  permissions: { canRead, canWrite, canReview, canCommit, canMerge: false },
+}
+```
+
+- `normalizeMemberPermissions()` — 누락 키는 기본값(읽기·작성·검수·커밋 `true`)으로 채우고 **`canMerge`는 항상 `false`로 강제**(자동 merge 금지 원칙).
+- `normalizeAssignedProjectIds()` · `memberProjects(state, member)` · `memberAssignedToProject(member, projectId)`.
+- 멤버 추가 모달(`newMemberModal`)/편집 모달(`memberModal`)에서 체크박스로 설정하고, 팀 카드에 담당 프로젝트·권한 배지를 표시한다.
+- 4인 프리셋 상수 `TEAM_PRESETS`(까비·까바·키링·Muse)와 `AI_PRESETS` 4종이 같은 지시문을 쓴다.
 
 ### 프로젝트
 
@@ -73,7 +89,7 @@ ai-office/
   phaseHistory: [{ from, to, at, source, stepIndex, actor, note }] }
 ```
 
-- `phase` — v1.8.0 12상태 머신(§4.1). `approvals`·`phaseHistory`는 migrate()가 빈 배열로 채운다(기존 저장 작업 보존).
+- `phase` — v1.8.0 12상태 머신(§4.1). `approvals`·`phaseHistory`는 migrate()가 빈 배열로 채운다(기존 저장 작업 보존). v1.9.0의 `cleanupStaleApprovals()`가 새로고침으로 모달이 사라진 `PENDING` 승인을 자동 거절로 마감한다(§4.3).
 
 - `revisions` — 단계별 피드백 재실행 이력. 재실행은 `applyRevisedResult()`가 결과만 갱신하고 **단계 순서(다음 READY)는 건드리지 않는다**
   (첫 결과면 `applyParallelResult()`가 `applyResult()`로 넘겨 다음 단계를 연다).
@@ -88,6 +104,7 @@ ai-office/
 - 9단계: 요구사항 분석 → UX 분석 → 디자인 → 개발 → QA → 모션(선택) → GitHub 저장 → 테스트 → 최종 검수.
 - 단계 상태: `WAITING · READY · WORKING · WAITING FOR INPUT · COMPLETED · FAILED · SKIPPED`.
 - `COPY PROMPT` → WORKING, `PASTE RESULT` → COMPLETED + 다음 단계 READY + 알림.
+- **AI 발언 규칙 (v1.9.0)**: `buildTaskCard()`의 `OUTPUT FORMAT` 첫 줄이 `0) 머리말 — 응답 첫 줄은 반드시 [담당 AI 이름] 로 시작합니다`를 요구한다(기존 1)~4) 형식 유지). 단계 결과·병렬/비교 결과 표시에는 `.speaker-prefix`(`[멤버이름]`)를 렌더하되 저장된 `step.result` 원문은 바꾸지 않는다.
 - `▶ API 실행`은 `connectionType: 'API'` 멤버만. Task Card 전체를 보내고 응답을 `result`에 기록, 메타(프로바이더·모델·지연·토큰)를 남긴다.
 - QA 15항목 + 판정 + 이슈 → 수정 작업 생성. 카드의 PROJECT MEMORY에는 프로젝트 `rules`와 `doNot`(하지 말 것)이 함께 들어간다.
 - **병렬/토론 실행** — `LLM.parallelCandidates()`가 키가 있는 무료 API 멤버를 앞에 두고 목록을 만든다.
@@ -133,12 +150,31 @@ ai-office/
 - 앱: `approvalConfirm()`이 확인 모달과 레코드를 함께 만들고, `closeModal()`이 결정 없이 닫히면 **거절**로 남긴다.
   적용 범위: 워크플로 커밋·PR(`wf-commit`), AI 문서 커밋(`doc-push`), 단계 건너뛰기(`skip-step`), 작업 삭제(`delete-task`).
 - 화면: 작업 상세 **승인 이력** 카드(승인/거절/대기 수 + 종류·대상·요청/결정 시각·결정자·메모).
+- **stale PENDING 정리 (v1.9.0)** — `cleanupStaleApprovals(state)`가 앱 `boot()`에서 실행되어, 승인 모달이 열린 채 새로고침돼 남은 `PENDING` 승인을 `REJECTED`(decidedBy `system`, note `승인 모달이 열린 채 새로고침되어 자동 거절(stale PENDING 정리)`)로 마감하고 `syncTaskPhase()`로 phase를 실제 기록으로 되돌린다. 활동 로그 `APPROVAL_REJECTED`도 남는다.
 
 ### 4.4 작업 로그 Markdown 내보내기 (v1.8.0 · Phase 3)
 
 - `taskLogMarkdown(task, state, {author})` — 요약 표(프로젝트·`TASK_STATUS`·phase·진행·브랜치/커밋/PR·QA) · 목표 · 요구사항 ·
   수용 기준 · 단계 표(담당·상태·시각·재실행·결과 길이) · phase 이력 · 승인 이력 · 파일 락 · 활동 타임라인 · QA 이슈.
 - `taskLogFileName(task)` → `TASK-…-log.md`. 화면의 `[Markdown 파일 저장]`은 Blob 다운로드, `[클립보드로 복사]`는 같은 문자열 복사.
+
+### 4.5 AI 상태 6종 파생 (`memberStatus()`, v1.9.0 · Phase 1)
+
+- `AI_STATUS = ONLINE | WORKING | WAITING | REVIEWING | ERROR | OFFLINE`, `AI_STATUS_LIST`(이름·tone·hint), `aiStatusMeta(key)`.
+- **저장 필드가 아니다** — `memberStatus(state, member, opts)`가 렌더 시 파생한다(`member.status`/`aiStatus` 같은 필드를 만들지 않음).
+- 우선순위: ① `enabled=false` → OFFLINE ② `apiStatus=ERROR` 또는 `apiCheck` 401/402/429 → ERROR ③ 진행 중 Task의 배정 단계 — `step.apiError`/`FAILED` → ERROR, 검수 단계(qa/test/review) WORKING·입력 대기·(READY & phase REVIEWING) → REVIEWING, WORKING → WORKING, READY·WAITING_FOR_INPUT → WAITING ④ API 멤버 호출 불가(릴레이 필요·키 없음·모델 ID 없음·미지원 엔드포인트) → OFFLINE ⑤ 그 외 → ONLINE(MANUAL은 reason에 수동 연결 명시).
+- 반환: `{ status, name, tone, hint, reason, memberId, memberName, taskId, taskTitle, stepIndex, stepName }`.
+- `app.js`의 `memberStatusOf(m)`가 `LLM.providerOf/isApiMember/getMemberKey`·`RELAY.relayConfigured`를 `opts`로 넘겨 호출하고, `#/team` 카드·상태 요약(`#team-status-summary`)과 `#/dashboard`의 AI 상태 카드(`#ai-status-card`)에 표시한다.
+
+### 4.6 AI 회의실 · Notion 안건 초안 (`#/meeting`, `js/notion.js`, v1.9.0 · Phase 2 1단계)
+
+- **1단계는 정적 구조** — Notion API 실연동·토큰 입력 없음. `NOTION_STAGE_NOTICE = '수동 복사 / 2단계 API 연동 예정'`을 화면 배지·안내문·Markdown 머리말에 명시한다.
+- `NOTION_STAGE`(roomName `🗣️ AI 공용 회의실` · boardName `💬 AI 토론방` · speakerRule) · `AGENDA_FIELD_KEYS` 11개/`AGENDA_FIELD_LABELS`.
+- `agendaFields({ task, state, opts })` — 안건명·상태(`task.phase` 또는 `deriveTaskPhase` + `taskPhaseLabel` + TASK_STATUS)·참여 AI·담당 AI(build 단계)·검수 AI(qa/test/review 단계)·우선순위·한줄 결론(`opts.conclusion` → QA 메모 → `미정 — 회의에서 결정`)·관련 Task·관련 GitHub·변경 파일·테스트 결과.
+- `agendaMarkdown({ task, state, opts })` — 첫 줄 `[작성자]`(기본 `까바`) + `# 🗣️ AI 공용 회의실 — 안건: …` + 11개 항목 표 + `## 2. AI 발언`(각 단계 결과를 `[멤버이름]` 머리말과 함께, 1600자 초과는 전문 위치 안내) + `## 3. 승인 이력`(`approvalHistory()`·`approvalTotals()` 재사용) + `## 4. 단계(phase) 이력`.
+- `agendaFileName(task)` → `AGENDA-TASK-….md`. `speakerTag(name)` · `withSpeakerPrefix(text, name)`.
+- 화면 `#/meeting`(상단 내비·드로어에 기존 10개 라우트를 유지한 채 추가): 프로젝트/Task 선택(`data-change="meeting-project"`·`meeting-task"`), 한줄 결론 입력, `[안건 초안 생성]`·`[클립보드로 복사]`(`meeting-copy`, 활동 로그 `NOTION_AGENDA`)·`[Markdown .md 저장]`(`meeting-download`), 11개 항목 카드(`#meeting-fields`), Markdown 미리보기(`#meeting-preview`). 작업 상세에서 `[💬 회의실 안건 초안]`으로 바로 열 수 있다.
+- `planner.js`의 `detectAiMentions(input, team, projects)`는 프로젝트 이름·힌트를 지운 문장에서 AI 이름을 찾는다(팀 멤버 `까비`가 `까비오피스` 안에서 잘못 감지되지 않도록).
 
 ## 5. 외부 연동
 
@@ -222,10 +258,11 @@ ai-office/
 python3 tests/verify.py     # 로컬 서버 기동 → 헤드리스 검증 → 서버 종료
 ```
 
-- 1440×900·390×844(신규 v1.5.0·v1.6.0 화면은 360×640 추가)에서 9개 라우트 가로 넘침 0px, 콘솔/페이지 오류 0건, ES 모듈 12개 로드(2026-12-19 기준 243항목).
+- 1440×900·390×844(신규 v1.5.0·v1.6.0 화면은 360×640 추가)에서 11개 라우트(`#/meeting` 포함) 가로 넘침 0px, 콘솔/페이지 오류 0건, ES 모듈 13개 로드(2026-12-19 기준 267항목).
+- v1.9.0(Phase 1 + Phase 2 1단계): 4인 프리셋·기존 시드 팀 보존 merge·담당 프로젝트/권한(canMerge 항상 false)·AI 상태 6종 파생(저장 필드 없음)·팀/대시보드 상태 표시·멤버 추가/편집 모달, `#/meeting` 라우트·내비 11개(기존 10개 유지)·Notion 안건 초안 11개 항목·phase/승인 이력 재사용·한줄 결론·클립보드 복사·`.md` 다운로드·프로젝트/Task 선택·카드 OUTPUT FORMAT `[이름]` 머리말·결과 표시 `.speaker-prefix`(저장 결과 원문 보존)·state/task `approvals` 초기화·stale PENDING 자동 거절·390px 회의실/팀 카드 넘침 0px.
 - v1.8.0(Phase 3): 12상태 정의·시드/legacy 마이그레이션, 전이표 허용/금지, 화면 변경/재계산과 이력·활동 로그,
   락 획득 4개·충돌 비탈취·강제 인수·해제, 작업 로그 MD 클립보드/다운로드, 승인 PENDING→REJECTED/APPROVED와 phase 전이,
-  승인 이력 UI, 워크플로 락 보호/강제 해제, 390px 새 카드 넘침 0px, 작업 목록 phase 배지(총 243항목).
+  승인 이력 UI, 워크플로 락 보호/강제 해제, 390px 새 카드 넘침 0px, 작업 목록 phase 배지(총 243항목 → v1.9.0에서 267항목).
 - v1.7.0: 로컬 브리지 카드(프리셋·owner.key Bearer·HTTPS 제약 안내), 프리셋 → API 멤버(모델 빈값·중복/외부 주소 거절),
   `NO_MODEL` 거절(요청 0건), Bearer·모델·작업 카드 본문·`Idempotency-Key` 헤더, 전송 중 중복 클릭 차단(요청 1건), 네트워크 끊김 → `UNCERTAIN`(결과 없음·자동 재전송 없음),
   같은 키 재시도(2회차), 비교 3명 동시 질의·500 격리·지표/요약·채택·2~4명 제한, 390 넘침(총 220항목).

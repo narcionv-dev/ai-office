@@ -11,7 +11,7 @@
  * - 이 모듈은 state만 다루고 저장( saveState )은 호출한 쪽이 한다.
  */
 
-import { uid, nowIso } from './data.js?v=1.8.0';
+import { uid, nowIso } from './data.js?v=1.9.0';
 
 export const LOCK_TTL_MS = 2 * 60 * 60 * 1000; // 2시간
 export const LOCK_TTL_OPTIONS = [

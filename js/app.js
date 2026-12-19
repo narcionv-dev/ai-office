@@ -49,16 +49,27 @@ import {
   approvalKindLabel,
   approvalStatusLabel,
   deriveTaskPhase,
-} from './data.js?v=1.8.0';
-import { planTask, PLAN_SAMPLES } from './planner.js?v=1.8.0';
-import * as W from './workflow.js?v=1.8.0';
-import * as GH from './github.js?v=1.8.0';
-import * as LLM from './llm.js?v=1.8.0';
-import * as D from './diff.js?v=1.8.0';
-import * as KEYS from './keyshare.js?v=1.8.0';
-import * as RELAY from './relay.js?v=1.8.0';
-import * as IDEM from './idem.js?v=1.8.0';
-import * as LOCKS from './locks.js?v=1.8.0';
+  AI_STATUS,
+  AI_STATUS_LIST,
+  aiStatusMeta,
+  memberStatus as deriveMemberStatus,
+  MEMBER_PERMISSIONS,
+  DEFAULT_MEMBER_PERMISSIONS,
+  normalizeMemberPermissions,
+  normalizeAssignedProjectIds,
+  memberProjects,
+  TEAM_PRESETS,
+} from './data.js?v=1.9.0';
+import { planTask, PLAN_SAMPLES } from './planner.js?v=1.9.0';
+import * as W from './workflow.js?v=1.9.0';
+import * as GH from './github.js?v=1.9.0';
+import * as LLM from './llm.js?v=1.9.0';
+import * as D from './diff.js?v=1.9.0';
+import * as KEYS from './keyshare.js?v=1.9.0';
+import * as RELAY from './relay.js?v=1.9.0';
+import * as IDEM from './idem.js?v=1.9.0';
+import * as LOCKS from './locks.js?v=1.9.0';
+import * as NOTION from './notion.js?v=1.9.0';
 
 /* ── State ───────────────────────────────────────────────────────────────── */
 
@@ -95,6 +106,9 @@ const ui = {
   pendingApproval: null, // { taskId, ids: [] }
   lockTtl: null, // 새로 락을 걸 때 쓸 TTL(ms), null이면 기본 2시간
   lastTaskLog: '', // 마지막으로 만든 작업 로그 Markdown(복사·검증용)
+  // v1.9.0 — AI 회의실(#/meeting) 선택 상태(세션 메모리)와 마지막으로 만든 안건 초안
+  meeting: null, // { projectId, taskId, conclusion }
+  lastAgenda: '', // 마지막으로 만든 안건 Markdown(복사·검증용, localStorage 아님)
 };
 
 /* ── Utilities ───────────────────────────────────────────────────────────── */
@@ -253,6 +267,46 @@ function badgePhase(phase, { short = false } = {}) {
   }</span>`;
 }
 
+/* ── v1.9.0 (Phase 1) · AI 상태 6종 · 멤버 권한/담당 프로젝트 도우미 ─────── */
+
+/** 멤버의 렌더 시 파생 상태(ONLINE/WORKING/WAITING/REVIEWING/ERROR/OFFLINE). 저장하지 않는다. */
+function memberStatusOf(m) {
+  if (!m) return {};
+  const prov = LLM.providerOf(m);
+  const isApi = LLM.isApiMember(m);
+  const hasKey = Boolean(LLM.getMemberKey(m.id));
+  const relayOnly = Boolean(prov && prov.relayOnly);
+  const relayConfigured = RELAY.relayConfigured();
+  const modelMissing = Boolean(
+    isApi && prov && (prov.localBridge || prov.id === 'local-bridge' || prov.id === 'local') && !String(LLM.resolveModel(m) || '').trim(),
+  );
+  return deriveMemberStatus(state, m, { hasKey, isApi, relayOnly, relayConfigured, modelMissing });
+}
+
+/** 6종 AI 상태 배지 — title에 파생 근거(reason)를 함께 둔다. */
+function memberStatusBadge(m, st = null) {
+  const s = st || memberStatusOf(m);
+  const title = `${s.hint || ''}${s.reason ? ` — ${s.reason}` : ''}`;
+  return `<span class="badge badge-${esc(s.tone || 'idle')}" data-member-status="${esc(s.status || '')}" title="${esc(title)}">● ${esc(s.status || 'OFFLINE')} · ${esc(s.name || '')}</span>`;
+}
+
+/** 멤버 권한 배지([읽기/작성/검수/커밋/ Merge 항상 불가]). */
+function memberPermissionsHtml(m) {
+  const perms = normalizeMemberPermissions(m && m.permissions);
+  return `<span class="permission-chips">${MEMBER_PERMISSIONS.map((p) => {
+    const on = p.key === 'canMerge' ? false : Boolean(perms[p.key]);
+    return `<span class="badge badge-${on ? 'ok' : 'skip'}" data-permission="${esc(p.key)}" data-on="${on}" title="${esc(p.hint)}">${esc(p.name)} ${on ? '✓' : '✕'}</span>`;
+  }).join('')}</span>`;
+}
+
+/** 멤버 담당 프로젝트 표시 — 비어 있으면 전체 프로젝트. */
+function memberProjectLabel(m) {
+  const list = memberProjects(state, m);
+  const ids = normalizeAssignedProjectIds(m && m.assignedProjectIds);
+  if (!ids.length) return '전체 프로젝트';
+  return list.length ? list.map((p) => p.name).join(', ') : '전체 프로젝트(지정 프로젝트 없음)';
+}
+
 /** 다른 작업이 락을 쥐고 있는 scopeFiles 수(경고 배지용). */
 function lockConflictCount(task) {
   if (!task) return 0;
@@ -385,6 +439,7 @@ const TITLES = {
   team: 'AI 팀·커넥터',
   qa: 'QA 시스템',
   github: 'GitHub·문서',
+  meeting: 'AI 회의실',
   activity: '활동 로그',
   notifications: '알림',
   settings: '설정',
@@ -422,6 +477,9 @@ function render() {
         break;
       case 'github':
         html = viewGitHub();
+        break;
+      case 'meeting':
+        html = viewMeeting();
         break;
       case 'activity':
         html = viewActivity();
@@ -468,6 +526,8 @@ function viewDashboard() {
   const projects = state.projects;
   const gh = memberById(state, 'github');
   const runningTask = active.find((t) => t.status === TASK_STATUS.RUNNING) || active[0];
+  // v1.9.0 (Phase 1) — AI 상태 6종은 저장 필드가 아니라 여기서 렌더 시 파생한다.
+  const aiStatusRows = state.team.map((m) => ({ m, st: memberStatusOf(m) }));
 
   const kpis = [
     { label: '프로젝트', value: projects.length, unit: '개', bar: 100, sub: 'GitHub 저장소 연결' },
@@ -513,10 +573,9 @@ function viewDashboard() {
         .join('')}</div>`
     : `<div class="empty"><span class="e-mark">◇</span>진행 중인 작업이 없습니다. 커맨드 센터에서 새 작업을 계획하세요.</div>`;
 
-  const teamChips = state.team
-    .map((m) => {
-      const tone = m.connectionType === 'MANUAL' ? 'manual' : m.apiStatus === API_STATUS.CONNECTED ? 'api' : 'low';
-      return `<span class="badge badge-${tone}" title="${esc(m.instructions)}">${esc(m.name)} · ${esc(m.connectionType)}</span>`;
+  const teamChips = aiStatusRows
+    .map(({ m, st }) => {
+      return `<span class="badge badge-${esc(st.tone || 'idle')}" data-member-status="${esc(st.status)}" title="${esc(`${st.hint}${st.reason ? ` — ${st.reason}` : ''} · ${m.instructions}`)}">${esc(m.name)} · ${esc(st.status)}</span>`;
     })
     .join(' ');
 
@@ -526,7 +585,7 @@ function viewDashboard() {
     <section class="hero">
       <div class="hero-top">
         <div>
-          <div class="eyebrow">AI OFFICE · v1.8</div>
+          <div class="eyebrow">AI OFFICE · v1.9</div>
           <h1>여러 AI를 한 팀처럼 굴리는 작업실</h1>
           <p>기획(ChatGPT) → 디자인(Muse) → 개발(Pickle 1) → QA(Pickle 2) → 모션(Kling) → 저장(GitHub).
           각 단계의 결과가 다음 AI의 작업 카드에 자동으로 이어집니다.</p>
@@ -592,6 +651,31 @@ function viewDashboard() {
       </div>
 
       <div class="stack">
+        <div class="card" id="ai-status-card">
+          <div class="card-head">
+            <h2>AI 상태 <span class="count">6종 · 파생</span></h2>
+            <span class="hint">저장 필드 아님 · 연결·단계·오류에서 렌더 시 계산</span>
+          </div>
+          <div class="card-body tight">
+            <div class="data-list">
+              ${aiStatusRows
+                .map(
+                  ({ m, st }) => `<div class="data-row" data-ai-status-row="${esc(m.id)}" data-status="${esc(st.status)}">
+                    <div class="dr-main">
+                      <div class="dr-title"><span class="avatar" style="background:${esc(m.accent)}">${esc(m.initials)}</span> ${esc(m.name)} ${memberStatusBadge(m, st)}</div>
+                      <div class="dr-sub"><span>${
+                        st.taskId
+                          ? `${esc(st.taskId)} · ${st.stepIndex ? `${esc(String(st.stepIndex))}단계 ` : ''}${esc(st.stepName || '')}`
+                          : esc(st.reason || st.hint)
+                      }</span></div>
+                    </div>
+                    <span class="badge badge-${esc(st.tone || 'idle')}">${esc(st.name || '')}</span>
+                  </div>`,
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>
         ${freeApiCardHtml()}
         <div class="card">
           <div class="card-head"><h2>AI 팀 커넥터</h2><a class="btn btn-sm btn-ghost" href="#/team">관리</a></div>
@@ -1011,7 +1095,7 @@ function parEntryHtml(entry, task, step, { demo, kind }) {
     }${entry.httpStatus ? ` · HTTP ${esc(entry.httpStatus)}` : ''}</div>
     ${
       ok
-        ? `<div class="par-text">${esc(clipText(entry.text, 1600))}</div>`
+        ? `<div class="speaker-prefix" data-speaker="${esc(entry.name || 'AI')}">[${esc(entry.name || 'AI')}]</div><div class="par-text">${esc(clipText(entry.text, 1600))}</div>`
         : `<div class="par-text par-err">${esc(entry.message || '실제 오류 메시지 없음')}</div>`
     }
     ${
@@ -1167,7 +1251,7 @@ function compareEntryHtml(entry, task, step, { running }) {
     <div class="cmp-metrics" data-cmp-metrics>${esc(cmpMetrics(entry))}</div>
     ${
       ok
-        ? `<div class="par-text">${esc(clipText(entry.text, 1600))}</div>`
+        ? `<div class="speaker-prefix" data-speaker="${esc(entry.name || 'AI')}">[${esc(entry.name || 'AI')}]</div><div class="par-text">${esc(clipText(entry.text, 1600))}</div>`
         : `<div class="par-text par-err">${esc(entry.message || '실제 오류 메시지 없음')}</div>`
     }
     ${entry.idempotencyKey ? `<div class="hint mono">Idempotency-Key ${esc(entry.idempotencyKey)}${entry.idempotencyHeaderSent ? ' · 헤더 전송' : ''}</div>` : ''}
@@ -1460,6 +1544,7 @@ function taskLogCard(task) {
         <div class="page-actions">
           <button class="btn btn-sm btn-primary" type="button" data-action="task-log-md" data-task="${esc(task.id)}">Markdown 파일 저장</button>
           <button class="btn btn-sm" type="button" data-action="task-log-copy" data-task="${esc(task.id)}">클립보드로 복사</button>
+          <button class="btn btn-sm btn-ghost" type="button" data-action="open-meeting" data-task="${esc(task.id)}">💬 회의실 안건 초안</button>
         </div>
         <span class="hint">파일 이름: <span class="mono">${esc(W.taskLogFileName(task))}</span> · 이 브라우저에서만 만들어지며 어디에도 자동 업로드하지 않습니다.</span>
       </div>
@@ -1643,6 +1728,7 @@ function viewTaskDetail(taskId) {
               prev
                 ? `<div>
                     <div class="section-title">이전 단계 결과 — ${prev.index}. ${esc(prev.name)} <span class="count">${esc(fmtDate(prev.completedAt))}</span></div>
+                    <div class="speaker-prefix" data-speaker="${esc(roleName(prev.role))}">[${esc(roleName(prev.role))}]</div>
                     <div class="result-box">${esc(prev.result)}</div>
                   </div>`
                 : ''
@@ -1653,6 +1739,7 @@ function viewTaskDetail(taskId) {
                     <div class="section-title">이 단계 결과 <span class="count">${esc(fmtDate(step.completedAt))}</span>${step.apiRun ? ` <span class="badge badge-api">${esc(step.apiRun.providerLabel || 'API')}</span>` : ''}${step.apiRun && step.apiRun.fallbacks && step.apiRun.fallbacks.length ? ` <span class="badge badge-work">429 폴백 ${step.apiRun.fallbacks.length}회</span>` : ''}</div>
                     ${step.apiRun ? `<div class="hint">${esc(LLM.apiRunSummary(step))}</div>` : ''}
                     ${step.apiRun && step.apiRun.fallbacks && step.apiRun.fallbacks.length ? `<div class="notice warn"><span class="n-icon">↪</span><div><strong>무료 한도(429) 폴백 이력</strong> — ${step.apiRun.fallbacks.map((f) => `${esc(f.providerLabel)}${f.status ? ` ${f.status}` : ''}`).join(' → ')} → <strong>${esc(step.apiRun.providerLabel)}</strong> 성공. 응답을 대신 만들지 않고, 실제 호출만 기록했습니다.</div></div>` : ''}
+                    <div class="speaker-prefix" data-speaker="${esc(roleName(step.role))}">[${esc(roleName(step.role))}]</div>
                     <div class="result-box" style="max-height:280px">${esc(step.result)}</div>
                     <div class="page-actions" style="margin-top:8px">
                       <button class="btn btn-sm" type="button" data-action="copy-notion" data-task="${esc(task.id)}" data-step="${step.index}" data-kind="STEP">[${esc(notionWriter())}] 노션 양식 복사</button>
@@ -1895,6 +1982,8 @@ function addLocalBridgeMember({ bridge = null, endpoint = '' } = {}) {
     webUrl: '',
     custom: true,
     localBridge: bridge ? bridge.id : 'custom',
+    assignedProjectIds: [],
+    permissions: normalizeMemberPermissions(),
   };
   state.team.push(member);
   W.activityPush(state, {
@@ -1912,19 +2001,26 @@ function addLocalBridgeMember({ bridge = null, endpoint = '' } = {}) {
 }
 
 function viewTeam() {
+  const teamStatuses = state.team.map((m) => ({ m, st: memberStatusOf(m) }));
+  const statusCounts = AI_STATUS_LIST.map((s) => ({
+    ...s,
+    count: teamStatuses.filter(({ st }) => st.status === s.key).length,
+  }));
   const cards = state.team
     .map((m) => {
       const keySet = Boolean(LLM.getMemberKey(m.id));
       const isApi = LLM.isApiMember(m);
       const prov = LLM.providerOf(m);
       const web = safeWebUrl(m.webUrl);
+      const st = memberStatusOf(m);
       const statusTone =
         m.apiStatus === API_STATUS.CONNECTED ? 'ok' : m.apiStatus === API_STATUS.ERROR ? 'fail' : 'skip';
       return `
-      <div class="card">
+      <div class="card" data-member-card="${esc(m.id)}" data-member-status="${esc(st.status)}">
         <div class="card-head">
           <h2><span class="avatar" style="background:${esc(m.accent)}">${esc(m.initials)}</span> ${esc(m.name)}</h2>
           <div class="tag-row">
+            ${memberStatusBadge(m, st)}
             <span class="badge badge-${statusTone}">${esc(m.apiStatus)}</span>
             ${apiCheckBadge(m)}
             <span class="badge badge-${m.connectionType === 'MANUAL' ? 'manual' : 'api'}">${esc(m.connectionType)}</span>
@@ -1937,6 +2033,9 @@ function viewTeam() {
         <div class="card-body stack" style="gap:10px">
           <div class="tag-row">${m.roles.map((r) => `<span class="tag">${esc(r)}</span>`).join('')}</div>
           <dl class="kv">
+            <dt>AI 상태</dt><dd><div class="tag-row">${memberStatusBadge(m, st)}<span class="small muted">${esc(st.reason || st.hint)}</span></div></dd>
+            <dt>담당 프로젝트</dt><dd data-member-projects="${esc(m.id)}">${esc(memberProjectLabel(m))}</dd>
+            <dt>권한</dt><dd>${memberPermissionsHtml(m)}</dd>
             <dt>Provider</dt><dd>${esc(m.provider)}</dd>
             <dt>Model / API</dt><dd>${esc(m.model || '—')}${isApi ? `<span class="hint"> · ${esc(prov ? prov.label : 'API')}${prov && prov.freeTier ? ' · 무료 티어' : ''}</span>` : ''}</dd>
             <dt>Endpoint</dt><dd class="mono small">${esc(m.endpoint || '— (수동)')}</dd>
@@ -1992,6 +2091,14 @@ function viewTeam() {
         <button class="btn" type="button" data-action="free-team">0원 무료 AI 팀 세팅</button>
       </div>
     </div>
+    <div class="chip-row" id="team-status-summary" style="margin-bottom:12px">
+      ${statusCounts
+        .map(
+          (s) => `<span class="badge badge-${esc(s.tone)}" data-status-count="${esc(s.key)}" title="${esc(s.hint)}">● ${esc(s.key)} · ${esc(s.name)} ${s.count}</span>`,
+        )
+        .join(' ')}
+      <span class="hint">6종 상태는 저장 필드가 아니라 연결 상태·진행 중인 단계·오류에서 렌더 시 계산합니다.</span>
+    </div>
     <div class="grid grid-2">${cards}</div>
 
     ${relayCardHtml()}
@@ -2046,6 +2153,32 @@ function memberModal(memberId) {
         <div class="field"><label>이름</label><input class="input" data-mf="name" value="${esc(m.name)}" /></div>
         <div class="field"><label>Provider</label><input class="input" data-mf="provider" value="${esc(m.provider)}" /></div>
         <div class="field span-2"><label>역할 (쉼표로 구분)</label><input class="input" data-mf="roles" value="${esc(m.roles.join(', '))}" /></div>
+        <div class="field span-2">
+          <label>담당 프로젝트 (비우면 전체 프로젝트)</label>
+          <div class="role-chips" data-mf="projects">
+            ${state.projects
+              .map(
+                (p) => `<label class="chip"><input type="checkbox" data-mf="project" value="${esc(p.id)}" ${
+                  normalizeAssignedProjectIds(m.assignedProjectIds).includes(p.id) ? 'checked' : ''
+                } />${esc(p.name)}</label>`,
+              )
+              .join('')}
+          </div>
+          <span class="hint">아무것도 고르지 않으면 전체 프로젝트를 담당합니다. 현재: <strong>${esc(memberProjectLabel(m))}</strong></span>
+        </div>
+        <div class="field span-2">
+          <label>권한</label>
+          <div class="role-chips" data-mf="perms">
+            ${MEMBER_PERMISSIONS.map((p) => {
+              if (p.key === 'canMerge') {
+                return `<label class="chip" title="${esc(p.hint)}"><input type="checkbox" data-mf="perm" data-perm="canMerge" disabled />${esc(p.name)} — 항상 불가</label>`;
+              }
+              const perms = normalizeMemberPermissions(m.permissions);
+              return `<label class="chip"><input type="checkbox" data-mf="perm" data-perm="${esc(p.key)}" ${perms[p.key] ? 'checked' : ''} />${esc(p.name)}</label>`;
+            }).join('')}
+          </div>
+          <span class="hint">canMerge는 자동 merge 금지 원칙에 따라 항상 false입니다. 커밋은 언제나 사용자 확인 모달을 거칩니다.</span>
+        </div>
         <div class="field"><label>연결 방식</label>
           <select class="select" data-mf="connectionType">
             ${CONNECTION_TYPES.map((t) => `<option value="${t}" ${t === m.connectionType ? 'selected' : ''}>${t}</option>`).join('')}
@@ -2131,6 +2264,31 @@ function newMemberModal() {
           <span class="hint">여러 개를 고를 수 있습니다. 목록에 없는 역할은 아래에 직접 적으세요.</span>
         </div>
         <div class="field span-2"><label for="nm-custom-role">추가 역할 (쉼표로 구분, 선택)</label><input class="input" id="nm-custom-role" data-nm="customRole" placeholder="예: DATA ANALYST, DOC WRITER" autocomplete="off" /></div>
+        <div class="field span-2">
+          <label>담당 프로젝트 (비우면 전체 프로젝트)</label>
+          <div class="role-chips" data-nm="projects">
+            ${state.projects
+              .map(
+                (p) => `<label class="chip"><input type="checkbox" data-nm="project" value="${esc(p.id)}" />${esc(p.name)}</label>`,
+              )
+              .join('')}
+          </div>
+          <span class="hint">아무것도 고르지 않으면 전체 프로젝트를 담당합니다.</span>
+        </div>
+        <div class="field span-2">
+          <label>권한</label>
+          <div class="role-chips" data-nm="perms">
+            ${MEMBER_PERMISSIONS.map((p) => {
+              if (p.key === 'canMerge') {
+                return `<label class="chip" title="${esc(p.hint)}"><input type="checkbox" data-nm="perm" data-perm="canMerge" disabled />${esc(p.name)} — 항상 불가</label>`;
+              }
+              return `<label class="chip"><input type="checkbox" data-nm="perm" data-perm="${esc(p.key)}" ${
+                DEFAULT_MEMBER_PERMISSIONS[p.key] ? 'checked' : ''
+              } />${esc(p.name)}</label>`;
+            }).join('')}
+          </div>
+          <span class="hint">기본값은 읽기·작성·검수·커밋 허용이며, Merge는 자동 merge 금지 원칙에 따라 항상 false입니다.</span>
+        </div>
         <div class="field"><label for="nm-connection">연결 방식</label><select class="select" id="nm-connection" data-nm="connectionType">${CONNECTION_TYPES.map((t) => `<option value="${t}">${t}</option>`).join('')}</select></div>
         <div class="field"><label for="nm-model">모델</label><input class="input" id="nm-model" data-nm="model" list="nm-model-list" placeholder="예: claude-sonnet-4-20250514" autocomplete="off" /><span class="hint">Claude를 API로 쓸 때는 모델 ID를 넣습니다.</span></div>
         <datalist id="nm-model-list">${LLM.modelOptions({ connectionType: 'API', endpoint: '' }).map((x) => `<option value="${esc(x.id)}">${esc(x.label)}</option>`).join('')}</datalist>
@@ -3586,6 +3744,115 @@ function notionMarkdown({ task, step, kind, text, memberName }) {
   ].join('\n');
 }
 
+/* ── v1.9.0 (Phase 2 1단계) · #/meeting AI 공용 회의실 ──────────────────── */
+
+/** 회의실 선택 상태(프로젝트/Task)를 보장하고 현재 목록·선택 Task를 돌려준다. */
+function meetingState() {
+  if (!ui.meeting) ui.meeting = { projectId: 'kkabi-office', taskId: '', conclusion: '' };
+  const m = ui.meeting;
+  const all = state.tasks || [];
+  const hasProject = (id) => id === 'ALL' || state.projects.some((p) => p.id === id);
+  if (!m.projectId || !hasProject(m.projectId)) {
+    m.projectId = state.projects.some((p) => p.id === 'kkabi-office') ? 'kkabi-office' : 'ALL';
+  }
+  const tasksFor = (pid) => all.filter((t) => pid === 'ALL' || t.projectId === pid);
+  let list = tasksFor(m.projectId);
+  if (!list.length && m.projectId !== 'ALL') {
+    m.projectId = 'ALL';
+    list = tasksFor('ALL');
+  }
+  if (!m.taskId || !list.some((t) => t.id === m.taskId)) m.taskId = (list[0] && list[0].id) || '';
+  return { m, list, task: list.find((t) => t.id === m.taskId) || null };
+}
+
+function viewMeeting() {
+  const { m, list, task } = meetingState();
+  const md = task ? NOTION.agendaMarkdown({ task, state, opts: { conclusion: m.conclusion } }) : '';
+  const fields = task ? NOTION.agendaFields({ task, state, opts: { conclusion: m.conclusion } }) : null;
+  const author = notionWriter();
+  const approvalCount = task ? W.approvalHistory(state, task, 200).length : 0;
+  return `
+    <div class="page-head">
+      <div style="min-width:0">
+        <div class="eyebrow">AI Meeting Room · Notion 회의실 1단계</div>
+        <h1>💬 AI 회의실</h1>
+        <div class="sub">프로젝트와 Task를 고르면 Notion 공용 회의실(${esc(NOTION.NOTION_STAGE.roomName)} → ${esc(NOTION.NOTION_STAGE.boardName)})에
+        붙일 <strong>안건 초안</strong>을 만듭니다. AI 발언은 모두 <span class="code">[멤버이름]</span> 머리말로 시작합니다.</div>
+      </div>
+      <div class="page-actions">
+        <span class="badge badge-work" data-notion-stage="1">${esc(NOTION.NOTION_STAGE_NOTICE)}</span>
+      </div>
+    </div>
+
+    <div class="notice warn" id="meeting-stage-notice">
+      <span class="n-icon">📝</span>
+      <div><strong>1단계는 정적 구조입니다 — ${esc(NOTION.NOTION_STAGE_NOTICE)}.</strong>
+      Notion API 실연동·토큰 입력은 2단계 예정이며, 이 화면은 안건을 <strong>클립보드로 복사</strong>하거나 <strong>.md 파일로 저장</strong>만 합니다(자동 전송 없음).</div>
+    </div>
+
+    <div class="grid grid-2">
+      <div class="card" id="meeting-picker">
+        <div class="card-head"><h2>안건 선택</h2><span class="hint">프로젝트 / Task</span></div>
+        <div class="card-body stack" style="gap:10px">
+          <div class="field">
+            <label for="meeting-project">프로젝트</label>
+            <select class="select" id="meeting-project" data-change="meeting-project">
+              <option value="ALL" ${m.projectId === 'ALL' ? 'selected' : ''}>전체 프로젝트</option>
+              ${state.projects
+                .map((p) => `<option value="${esc(p.id)}" ${p.id === m.projectId ? 'selected' : ''}>${esc(p.name)}</option>`)
+                .join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label for="meeting-task">Task</label>
+            <select class="select" id="meeting-task" data-change="meeting-task">
+              ${list.length
+                ? list
+                    .map((t) => `<option value="${esc(t.id)}" ${t.id === m.taskId ? 'selected' : ''}>${esc(t.id)} · ${esc(t.title)}</option>`)
+                    .join('')
+                : '<option value="">(이 프로젝트에 Task 없음)</option>'}
+            </select>
+            <span class="hint">${task
+              ? `<a href="#/tasks/${esc(task.id)}">작업 상세 열기 →</a> · phase ${esc(task.phase || '')} · 승인 이력 ${approvalCount}건`
+              : 'Task를 고르세요.'}</span>
+          </div>
+          <div class="field">
+            <label for="meeting-conclusion">한줄 결론 (선택 — 비우면 기존 QA 메모·미정)</label>
+            <input class="input" id="meeting-conclusion" data-input="meeting-conclusion" value="${esc(m.conclusion || '')}" placeholder="예: 1단계 정적 구조로 진행 — 2단계 API 연동은 별도 PR" autocomplete="off" />
+          </div>
+          <div class="page-actions">
+            <button class="btn btn-sm btn-primary" type="button" data-action="meeting-generate" ${task ? '' : 'disabled'}>안건 초안 생성</button>
+            <button class="btn btn-sm" type="button" data-action="meeting-copy" ${task ? '' : 'disabled'}>클립보드로 복사</button>
+            <button class="btn btn-sm btn-ghost" type="button" data-action="meeting-download" ${task ? '' : 'disabled'}>Markdown .md 저장</button>
+          </div>
+          <span class="hint">[이름] 머리말 규칙: 작성자 [${esc(author)}] 머리말 + 각 AI 발언 [멤버 이름] + 워크플로 카드 OUTPUT FORMAT과 같은 규칙을 씁니다.</span>
+        </div>
+      </div>
+
+      <div class="card" id="meeting-fields">
+        <div class="card-head"><h2>안건 항목 <span class="count">${NOTION.AGENDA_FIELD_KEYS.length}개</span></h2><span class="hint">Notion 안건 필드</span></div>
+        <div class="card-body">
+          ${fields
+            ? `<dl class="kv">${NOTION.AGENDA_FIELD_KEYS.map(
+                (key) => `<dt data-agenda-field-label="${esc(key)}">${esc(NOTION.AGENDA_FIELD_LABELS[key])}</dt><dd data-agenda-field="${esc(key)}">${esc(fields[key])}</dd>`,
+              ).join('')}</dl>`
+            : '<div class="empty small">고른 프로젝트에 Task가 없습니다. 다른 프로젝트를 고르거나 커맨드 센터에서 새 작업을 계획하세요.</div>'}
+        </div>
+      </div>
+    </div>
+
+    <div class="card" id="meeting-preview" style="margin-top:14px">
+      <div class="card-head">
+        <h2>안건 초안 (Notion Markdown)</h2>
+        <span class="count">${md.length.toLocaleString()}자</span>
+      </div>
+      <div class="card-body stack" style="gap:8px">
+        <div class="hint">파일 이름: <span class="mono">${task ? esc(NOTION.agendaFileName(task)) : '—'}</span> · 어디에도 자동 업로드하지 않습니다 · ${esc(NOTION.NOTION_STAGE_NOTICE)}</div>
+        <div class="prompt-box" id="meeting-preview-box"><pre id="meeting-markdown">${esc(md || '(Task를 고르면 안건 초안이 만들어집니다.)')}</pre></div>
+      </div>
+    </div>`;
+}
+
 function viewSettings() {
   const token = GH.hasToken();
   const ghM = memberById(state, 'github');
@@ -3756,12 +4023,13 @@ function viewSettings() {
         <div class="card">
           <div class="card-head"><h2>이 앱에 대해</h2></div>
           <div class="card-body stack" style="gap:10px">
-            <p class="small">AI OFFICE v1.8 — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). Claude API 연동 포함. GitHub Pages에 그대로 올릴 수 있습니다.</p>
+            <p class="small">AI OFFICE v1.9 — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). Claude API 연동 포함. GitHub Pages에 그대로 올릴 수 있습니다.</p>
             <div class="kv">
-              <dt>파일</dt><dd class="mono small">index.html · styles.css · js/data.js · js/planner.js · js/workflow.js · js/github.js · js/claude.js · js/llm.js · js/idem.js · js/app.js</dd>
+              <dt>파일</dt><dd class="mono small">index.html · styles.css · js/data.js · js/planner.js · js/workflow.js · js/github.js · js/claude.js · js/llm.js · js/idem.js · js/locks.js · js/notion.js · js/app.js</dd>
               <dt>워크플로</dt><dd>9단계 · 선택 단계 1개(모션)</dd>
               <dt>QA</dt><dd>15항목 + PASS/FAIL/WARNING + 이슈 루프</dd>
               <dt>실행</dt><dd>API 실행 · 병렬 · 토론 · 비교(Compare) · Idempotency-Key</dd>
+              <dt>v1.9.0</dt><dd>AI 멤버 담당 프로젝트·권한 · 6종 AI 상태(파생) · AI 회의실(#/meeting, 안건 초안 수동 복사 / 2단계 API 연동 예정)</dd>
             </div>
             <div class="notice"><span class="n-icon">ℹ️</span><div>MANUAL 멤버는 API로 호출하지 않습니다. 이 앱은 "AI를 대신 실행"하는 대신 "AI 사이의 핸드오프를 정확히 넘기는" 도구입니다.</div></div>
           </div>
@@ -3835,6 +4103,8 @@ function ensurePlanMembers(plan) {
         custom: true,
         addedFrom: 'command',
         createdAt: nowIso(),
+        assignedProjectIds: [],
+        permissions: normalizeMemberPermissions(),
       };
       state.team.push(m);
       added.push(m.name);
@@ -4357,6 +4627,23 @@ const actions = {
     const webUrl = safeWebUrl(webRaw);
     const accentVal = read('accent');
     const enabledEl = document.querySelector('[data-nm="enabled"]');
+    const readProjects = (scope) =>
+      Array.from(document.querySelectorAll(`[data-${scope}="project"]:checked`))
+        .map((n) => n.value)
+        .filter(Boolean);
+    const readPermissions = (scope) => {
+      const box = (key) => document.querySelector(`[data-${scope}="perm"][data-perm="${key}"]`);
+      const on = (key) => Boolean(box(key) && box(key).checked);
+      return normalizeMemberPermissions({
+        canRead: on('canRead'),
+        canWrite: on('canWrite'),
+        canReview: on('canReview'),
+        canCommit: on('canCommit'),
+        canMerge: false,
+      });
+    };
+    const assignedProjectIds = normalizeAssignedProjectIds(readProjects('nm'));
+    const permissions = readPermissions('nm');
     const member = {
       id: uniqueMemberId(state, name),
       name,
@@ -4375,6 +4662,9 @@ const actions = {
       custom: true,
       addedFrom: 'manual',
       createdAt: nowIso(),
+      // v1.9.0 (Phase 1) — 선택 필드: 담당 프로젝트·권한(canMerge 항상 false)
+      assignedProjectIds,
+      permissions,
     };
     state.team.push(member);
     W.activityPush(state, {
@@ -4476,6 +4766,19 @@ const actions = {
     m.initials = normalizeInitials(val('initials'), m.name);
     const accentVal = val('accent');
     if (/^#[0-9a-f]{6}$/i.test(accentVal)) m.accent = accentVal;
+    // v1.9.0 (Phase 1) — 담당 프로젝트·권한 저장(canMerge는 항상 false로 강제)
+    m.assignedProjectIds = normalizeAssignedProjectIds(
+      Array.from(document.querySelectorAll('[data-mf="project"]:checked')).map((n) => n.value),
+    );
+    const permBox = (key) => document.querySelector(`[data-mf="perm"][data-perm="${key}"]`);
+    const permOn = (key) => Boolean(permBox(key) && permBox(key).checked);
+    m.permissions = normalizeMemberPermissions({
+      canRead: permOn('canRead'),
+      canWrite: permOn('canWrite'),
+      canReview: permOn('canReview'),
+      canCommit: permOn('canCommit'),
+      canMerge: false,
+    });
     const webRaw = val('webUrl').trim();
     m.webUrl = safeWebUrl(webRaw);
     if (m.connectionType === 'MANUAL') {
@@ -5621,6 +5924,87 @@ const actions = {
         : '복사하지 못했습니다 — 브라우저 클립보드 권한을 확인하세요.',
       ok ? 'ok' : 'err',
     );
+  },
+  /* ── v1.9.0 (Phase 2 1단계) · AI 회의실 안건 초안 ─────────────────── */
+  'meeting-generate'() {
+    const { m, task } = meetingState();
+    const input = document.getElementById('meeting-conclusion');
+    if (input) m.conclusion = input.value;
+    if (!task) {
+      toast('안건을 만들 Task가 없습니다.', 'warn');
+      return;
+    }
+    const md = NOTION.agendaMarkdown({ task, state, opts: { conclusion: m.conclusion } });
+    ui.lastAgenda = md;
+    render();
+    toast(`안건 초안을 만들었습니다 (${md.length.toLocaleString()}자) — ${NOTION.NOTION_STAGE_NOTICE}.`);
+  },
+  async 'meeting-copy'() {
+    const { m, task } = meetingState();
+    const input = document.getElementById('meeting-conclusion');
+    if (input) m.conclusion = input.value;
+    if (!task) {
+      toast('안건을 만들 Task를 먼저 고르세요.', 'warn');
+      return;
+    }
+    const md = NOTION.agendaMarkdown({ task, state, opts: { conclusion: m.conclusion } });
+    ui.lastAgenda = md;
+    const ok = await copyText(md);
+    W.activityPush(state, {
+      type: 'NOTION_AGENDA',
+      level: 'info',
+      actor: 'user',
+      taskId: task.id,
+      message: ok
+        ? `${task.id} 안건 초안(${md.length.toLocaleString()}자)을 클립보드로 복사했습니다 — ${NOTION.NOTION_STAGE_NOTICE}.`
+        : `${task.id} 안건 초안 복사 실패 — 클립보드 권한을 확인하세요.`,
+    });
+    save();
+    render();
+    toast(
+      ok
+        ? `[${notionWriter()}] 머리말이 든 안건 초안을 복사했습니다 (${md.length.toLocaleString()}자) — ${NOTION.NOTION_STAGE_NOTICE}.`
+        : '복사하지 못했습니다 — 브라우저 클립보드 권한을 확인하세요.',
+      ok ? 'ok' : 'err',
+    );
+  },
+  'meeting-download'() {
+    const { m, task } = meetingState();
+    const input = document.getElementById('meeting-conclusion');
+    if (input) m.conclusion = input.value;
+    if (!task) {
+      toast('안건을 만들 Task를 먼저 고르세요.', 'warn');
+      return;
+    }
+    const md = NOTION.agendaMarkdown({ task, state, opts: { conclusion: m.conclusion } });
+    ui.lastAgenda = md;
+    const name = NOTION.agendaFileName(task);
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    W.activityPush(state, {
+      type: 'NOTION_AGENDA',
+      level: 'info',
+      actor: 'user',
+      taskId: task.id,
+      message: `${task.id} 안건 초안 Markdown(${name}, ${md.length.toLocaleString()}자)을 저장했습니다 — ${NOTION.NOTION_STAGE_NOTICE}.`,
+    });
+    save();
+    render();
+    toast(`${name} 파일을 만들었습니다 (${md.length.toLocaleString()}자) — ${NOTION.NOTION_STAGE_NOTICE}.`);
+  },
+  'open-meeting'(node) {
+    const task = taskById(state, node.dataset.task);
+    if (!task) return;
+    ui.meeting = { projectId: task.projectId || 'ALL', taskId: task.id, conclusion: '' };
+    ui.lastAgenda = '';
+    go('meeting');
   },
   'mark-read'(node) {
     const n = state.notifications.find((x) => x.id === node.dataset.id);
@@ -6823,6 +7207,11 @@ document.addEventListener('input', (ev) => {
     ui.commandText = t.value;
     return;
   }
+  if (t.dataset.input === 'meeting-conclusion') {
+    const ms = meetingState();
+    ms.m.conclusion = t.value;
+    return;
+  }
   if (t.dataset.input === 'plan-title' && ui.plan) {
     ui.plan.title = t.value;
     return;
@@ -7017,6 +7406,24 @@ document.addEventListener('change', (ev) => {
     toast('기본 프로젝트를 변경했습니다.');
     return;
   }
+  if (t.dataset.change === 'meeting-project') {
+    const ms = meetingState();
+    ms.m.projectId = t.value || 'ALL';
+    ms.m.taskId = '';
+    render();
+    return;
+  }
+  if (t.dataset.change === 'meeting-task') {
+    const ms = meetingState();
+    ms.m.taskId = t.value || '';
+    render();
+    return;
+  }
+  if (t.dataset.change === 'meeting-conclusion') {
+    const ms = meetingState();
+    ms.m.conclusion = t.value;
+    return;
+  }
   if (t.dataset.change === 'lock-ttl') {
     const ms = Number(t.value) || 0;
     ui.lockTtl = ms || null;
@@ -7063,6 +7470,12 @@ window.addEventListener('hashchange', () => {
 
 function boot() {
   if (!location.hash) location.hash = '#/dashboard';
+  // v1.9.0 (Phase 3 비차단 정리) — 승인 모달이 열린 채 새로고침되면 남는 stale PENDING 승인을 정리한다.
+  const staleApprovals = W.cleanupStaleApprovals(state);
+  if (staleApprovals.length) {
+    save();
+    setTimeout(() => toast(`승인 대기 ${staleApprovals.length}건을 새로고침으로 자동 거절 처리했습니다.`, 'warn'), 0);
+  }
   applyTheme();
   render();
   testGitHub(false);
@@ -7123,6 +7536,20 @@ if (!window.__AIOFFICE_BOOTED__) {
       save();
       return out;
     },
-    version: '1.8.0',
+    // v1.9.0 (Phase 1) — 6종 AI 상태·멤버 선택 필드 검증용 표면
+    aiStatuses: AI_STATUS_LIST,
+    memberStatus: (memberId) => {
+      const m = memberById(state, memberId);
+      return m ? memberStatusOf(m) : null;
+    },
+    memberStatuses: () => state.team.map((m) => ({ id: m.id, name: m.name, ...memberStatusOf(m) })),
+    teamPresets: TEAM_PRESETS,
+    memberFields: () => ({ permissions: MEMBER_PERMISSIONS, defaults: { ...DEFAULT_MEMBER_PERMISSIONS } }),
+    // v1.9.0 (Phase 2 1단계) — AI 회의실 안건 초안 검증용 표면 (Notion API 실연동 없음)
+    notion: NOTION,
+    lastAgenda: () => ui.lastAgenda,
+    meeting: () => (ui.meeting ? { ...ui.meeting } : null),
+    cleanupStaleApprovals: () => W.cleanupStaleApprovals(state),
+    version: '1.9.0',
   };
 }

@@ -120,6 +120,19 @@ export function localBridgeOfEndpoint(endpoint) {
 }
 
 /**
+ * v1.9.0 (Phase 1) — 4인 프리셋(까비·까바·키링·Muse) 지시문.
+ * AI_PRESETS(추가 모달)와 TEAM_PRESETS(시드 팀 merge)가 같은 문구를 쓴다.
+ */
+const PICKLE_KKABI_INSTRUCTIONS =
+  '주민균 님의 개인 비서 까비. 앱 구조·데이터 계층·워크플로·GitHub 연동·검증 게이트(tests/verify.py)와 PR 검수·병합·배포를 맡는다. 확인하지 못한 것은 PASS로 적지 않고, 되돌리기 어려운 결정은 사용자에게 묻는다.';
+const PICKLE_KKABA_INSTRUCTIONS =
+  '사용자가 @kkaba1로 부르는 Pickle 비서 까바. 신규 모듈·UI 구현 PR과 문서 갱신을 맡고, 결정이 필요한 것은 사용자에게 한 번에 묻는다. 모든 발언은 [까바] 머리말로 시작한다.';
+const KEYRING_INSTRUCTIONS =
+  '매장 실무·안경사 시점 검수를 맡는 키링. 확인한 것만 PASS로 적고, 현장에서 확인하지 못한 것은 확인 불가로 남긴다. 모든 발언은 [키링] 머리말로 시작한다.';
+const MUSE_PRESET_INSTRUCTIONS =
+  'UI/UX 시안, 레이아웃, 색·타이포, 컴포넌트 상태를 설계한다. 기존 프로젝트의 디자인 톤(AI/DESIGN.md, AI/UX.md)을 먼저 읽고 바뀌는 부분만 제안한다. 모든 발언은 [Muse] 머리말로 시작한다.';
+
+/**
  * One-click presets for "+ AI 멤버 추가".
  * By default a preset is added as MANUAL (AI OFFICE never pretends to call an
  * API). A preset that carries `connectionType: 'API'` + `endpoint` is added as
@@ -344,16 +357,48 @@ export const AI_PRESETS = [
     instructions: '코드 구현·수정을 맡는다. 바꾼 파일·이유·검증 방법을 결과에 남기고, 범위 밖 리팩터링은 하지 않는다.',
   },
   {
+    key: 'kkabi',
+    name: '까비',
+    provider: 'Pickle',
+    model: 'Pickle Agent (@joomingyun7)',
+    roles: ['PROJECT MANAGER', 'PLANNER', 'REVIEWER'],
+    accent: '#f59e0b',
+    webUrl: '',
+    aliases: ['까비', 'kkabi'],
+    instructions: PICKLE_KKABI_INSTRUCTIONS,
+  },
+  {
     key: 'kkaba',
-    name: '까바 피클',
+    name: '까바',
     provider: 'Pickle',
     model: 'Pickle Agent (@kkaba1)',
     roles: ['PROJECT MANAGER', 'REVIEWER'],
     accent: '#8b5cf6',
     webUrl: '',
-    aliases: ['까바 피클', '까바피클', '까바', 'kkaba'],
-    instructions:
-      '사용자가 @kkaba1로 부르는 Pickle 비서. 계획 검토와 최종 확인을 맡고, 결정이 필요한 것은 사용자에게 한 번에 묻는다.',
+    aliases: ['까바', '까바 피클', '까바피클', 'kkaba'],
+    instructions: PICKLE_KKABA_INSTRUCTIONS,
+  },
+  {
+    key: 'kiring',
+    name: '키링',
+    provider: 'Keyring',
+    model: 'Keyring (수동)',
+    roles: ['REVIEWER', 'CUSTOM'],
+    accent: '#14b8a6',
+    webUrl: '',
+    aliases: ['키링', 'kiring'],
+    instructions: KEYRING_INSTRUCTIONS,
+  },
+  {
+    key: 'muse',
+    name: 'Muse',
+    provider: 'Muse',
+    model: 'Muse 웹 (수동)',
+    roles: ['DESIGNER'],
+    accent: '#8b5cf6',
+    webUrl: '',
+    aliases: ['muse', '뮤즈'],
+    instructions: MUSE_PRESET_INSTRUCTIONS,
   },
 ];
 
@@ -484,6 +529,9 @@ export function applyFreeTeamPreset(state) {
       webUrl: preset.webUrl,
       custom: true,
       freePreset: true,
+      // v1.9.0 (Phase 1) — 선택 필드: 담당 프로젝트(빈 배열=전체)·권한(canMerge 항상 false)
+      assignedProjectIds: [],
+      permissions: normalizeMemberPermissions(),
     };
     state.team.push(member);
     added.push(member);
@@ -497,6 +545,83 @@ export const API_STATUS = {
   ERROR: 'ERROR',
   UNKNOWN: 'UNKNOWN',
 };
+
+/**
+ * v1.9.0 (Phase 1) — AI 상태 6종.
+ * 저장 필드로 두지 않고 `memberStatus(state, member)`가 렌더 시 파생한다.
+ * 연결 상태(apiStatus·apiCheck), 진행 중인 Task/Step, API 오류/429에서 계산한다.
+ */
+export const AI_STATUS = {
+  ONLINE: 'ONLINE',
+  WORKING: 'WORKING',
+  WAITING: 'WAITING',
+  REVIEWING: 'REVIEWING',
+  ERROR: 'ERROR',
+  OFFLINE: 'OFFLINE',
+};
+
+export const AI_STATUS_LIST = [
+  { key: 'ONLINE', name: '온라인', tone: 'ok', hint: '연결·사용 가능 — 지금 맡은 작업 없음' },
+  { key: 'WORKING', name: '작업 중', tone: 'work', hint: '진행 중인 Task의 작업 단계를 실행 중' },
+  { key: 'WAITING', name: '대기', tone: 'ready', hint: '작업 카드 복사·결과 입력을 기다리는 중' },
+  { key: 'REVIEWING', name: '검수 중', tone: 'input', hint: 'QA·테스트·최종 검수 단계' },
+  { key: 'ERROR', name: '오류', tone: 'fail', hint: '연결 오류(401/402/429) 또는 API 실패' },
+  { key: 'OFFLINE', name: '오프라인', tone: 'idle', hint: '중지됐거나 호출할 수 없음(키·릴레이·모델 없음)' },
+];
+
+export const aiStatusMeta = (key) => AI_STATUS_LIST.find((s) => s.key === key) || null;
+
+/**
+ * v1.9.0 (Phase 1) — 멤버 권한 모델(`member.permissions`).
+ * 선택 필드이며, 기존 멤버는 `normalizeMemberPermissions()`가 기본값으로 채운다.
+ * `canMerge`는 자동 merge 금지 원칙에 따라 항상 false로 강제한다.
+ */
+export const MEMBER_PERMISSIONS = [
+  { key: 'canRead', name: '읽기', hint: '프로젝트·문서·파일 읽기' },
+  { key: 'canWrite', name: '작성', hint: '코드·문서 수정안 작성' },
+  { key: 'canReview', name: '검수', hint: 'QA·검토·최종 검수' },
+  { key: 'canCommit', name: '커밋', hint: '브랜치 커밋 요청(항상 사용자 확인 모달 뒤)' },
+  { key: 'canMerge', name: 'Merge', hint: '자동 merge 금지 — 항상 false' },
+];
+
+export const DEFAULT_MEMBER_PERMISSIONS = Object.freeze({
+  canRead: true,
+  canWrite: true,
+  canReview: true,
+  canCommit: true,
+  canMerge: false,
+});
+
+export function normalizeMemberPermissions(input) {
+  const src = input && typeof input === 'object' ? input : {};
+  return {
+    canRead: src.canRead === undefined ? DEFAULT_MEMBER_PERMISSIONS.canRead : Boolean(src.canRead),
+    canWrite: src.canWrite === undefined ? DEFAULT_MEMBER_PERMISSIONS.canWrite : Boolean(src.canWrite),
+    canReview: src.canReview === undefined ? DEFAULT_MEMBER_PERMISSIONS.canReview : Boolean(src.canReview),
+    canCommit: src.canCommit === undefined ? DEFAULT_MEMBER_PERMISSIONS.canCommit : Boolean(src.canCommit),
+    canMerge: false,
+  };
+}
+
+/** 담당 프로젝트 id 배열 정리 — 비어 있으면 전체 프로젝트 담당. */
+export function normalizeAssignedProjectIds(list) {
+  if (!Array.isArray(list)) return [];
+  return [...new Set(list.map((x) => String(x || '').trim()).filter(Boolean))];
+}
+
+/** 멤버가 담당하는 프로젝트 목록(비어 있으면 전체). */
+export function memberProjects(state, member) {
+  const ids = normalizeAssignedProjectIds(member && member.assignedProjectIds);
+  const projects = (state && state.projects) || [];
+  if (!ids.length) return projects.slice();
+  return ids.map((id) => projects.find((p) => p.id === id)).filter(Boolean);
+}
+
+/** 이 멤버가 해당 프로젝트를 담당하는가(빈 배열이면 전체). */
+export function memberAssignedToProject(member, projectId) {
+  const ids = normalizeAssignedProjectIds(member && member.assignedProjectIds);
+  return !ids.length || ids.includes(projectId);
+}
 
 export const STEP_STATUS = {
   WAITING: 'WAITING',
@@ -1083,6 +1208,116 @@ export const SEED_TEAM = [
   },
 ];
 
+/**
+ * v1.9.0 (Phase 1) — 4인 팀 프리셋(까비·까바·키링·Muse).
+ * 기존 `SEED_TEAM`(ChatGPT·Muse·Pickle 1·Pickle 2·Kling·GitHub) 저장 데이터는
+ * 덮어쓰지 않고, `mergeSeedTeam()`이 **없는 id만** 더한다.
+ * Muse는 이미 SEED_TEAM에 id `muse`로 있으므로 중복 추가되지 않는다.
+ */
+export const TEAM_PRESETS = [
+  {
+    id: 'kkabi',
+    name: '까비',
+    provider: 'Pickle',
+    roles: ['PROJECT MANAGER', 'PLANNER', 'REVIEWER'],
+    connectionType: 'MANUAL',
+    apiStatus: API_STATUS.NOT_CONNECTED,
+    enabled: true,
+    endpoint: '',
+    model: 'Pickle Agent (@joomingyun7)',
+    instructions: PICKLE_KKABI_INSTRUCTIONS,
+    accent: '#f59e0b',
+    initials: '까비',
+    webUrl: '',
+    preset: true,
+    assignedProjectIds: [],
+    permissions: { ...DEFAULT_MEMBER_PERMISSIONS },
+  },
+  {
+    id: 'kkaba',
+    name: '까바',
+    provider: 'Pickle',
+    roles: ['PROJECT MANAGER', 'REVIEWER'],
+    connectionType: 'MANUAL',
+    apiStatus: API_STATUS.NOT_CONNECTED,
+    enabled: true,
+    endpoint: '',
+    model: 'Pickle Agent (@kkaba1)',
+    instructions: PICKLE_KKABA_INSTRUCTIONS,
+    accent: '#8b5cf6',
+    initials: '까바',
+    webUrl: '',
+    preset: true,
+    assignedProjectIds: [],
+    permissions: { ...DEFAULT_MEMBER_PERMISSIONS },
+  },
+  {
+    id: 'kiring',
+    name: '키링',
+    provider: 'Keyring',
+    roles: ['REVIEWER', 'CUSTOM'],
+    connectionType: 'MANUAL',
+    apiStatus: API_STATUS.NOT_CONNECTED,
+    enabled: true,
+    endpoint: '',
+    model: 'Keyring (수동)',
+    instructions: KEYRING_INSTRUCTIONS,
+    accent: '#14b8a6',
+    initials: '키링',
+    webUrl: '',
+    preset: true,
+    assignedProjectIds: [],
+    permissions: { ...DEFAULT_MEMBER_PERMISSIONS },
+  },
+  {
+    id: 'muse',
+    name: 'Muse',
+    provider: 'Muse',
+    roles: ['DESIGNER'],
+    connectionType: 'MANUAL',
+    apiStatus: API_STATUS.NOT_CONNECTED,
+    enabled: true,
+    endpoint: '',
+    model: 'Muse 웹 (수동)',
+    instructions: MUSE_PRESET_INSTRUCTIONS,
+    accent: '#8b5cf6',
+    initials: 'MS',
+    webUrl: '',
+    preset: true,
+    assignedProjectIds: [],
+    permissions: { ...DEFAULT_MEMBER_PERMISSIONS },
+  },
+];
+
+/** 멤버의 선택 필드(담당 프로젝트·권한·custom·webUrl)를 기존 값은 그대로 두고 채운다. */
+export function normalizeMemberFields(member) {
+  if (!member || typeof member !== 'object') return member;
+  const copy = { ...member };
+  if (!Array.isArray(copy.assignedProjectIds)) copy.assignedProjectIds = [];
+  copy.permissions = normalizeMemberPermissions(copy.permissions);
+  if (copy.custom === undefined) copy.custom = false;
+  if (copy.webUrl === undefined) copy.webUrl = '';
+  return copy;
+}
+
+/**
+ * 시드 팀 보존 + 4인 프리셋 merge.
+ * - 기존 저장 팀은 절대 덮어쓰지 않는다(이름·지시문·연결 설정·Pickle 1/2 그대로).
+ * - 없는 id만 프리셋에서 더하고, 기존 멤버에는 빠진 선택 필드만 채운다.
+ * @returns {Array<object>} merged team
+ */
+export function mergeSeedTeam(existing, presets = TEAM_PRESETS) {
+  const base = Array.isArray(existing) ? existing : [];
+  const out = base.map((m) => normalizeMemberFields(m));
+  const ids = new Set(out.map((m) => m && m.id));
+  (presets || []).forEach((preset) => {
+    if (!preset || !preset.id || ids.has(preset.id)) return;
+    out.push(normalizeMemberFields(JSON.parse(JSON.stringify(preset))));
+    ids.add(preset.id);
+  });
+  return out;
+}
+
 /* ── Seed: projects with real project memory ──────────────────────────────── */
 
 export const SEED_PROJECTS = [
@@ -1298,7 +1533,7 @@ export const SEED_PROJECTS = [
         '기존 10개 라우트·화면 구조 임의 변경 금지',
       ],
       design: ['라이트/다크 CSS 토큰, 인디고 #4f46e5 포인트, 카드·배지·9단계 스테퍼'],
-      current: 'v1.8.0 — Task 12상태 머신(task.phase·허용 전이표·자동 재계산), localStorage 단일 브라우저 파일 락(js/locks.js·TTL·강제 해제·워크플로 편집/커밋 보호), 승인 레코드(task.approvals·커밋/PR/대규모 변경/삭제/건너뛰기, 취소는 거절), 작업 로그 Markdown 내보내기. v1.7.0 로컬 AI 브리지·비교(Compare) 모드·Idempotency-Key(uncertain), v1.6.0 PIN 키 번들·무료 API 상태판·노션 양식·Worker 릴레이, v1.5.0 병렬·토론·재실행·페르소나 QA 포함. 시드 프로젝트 6개·AI 문서 6종, GitHub 워크플로(PR), LLM 8종(무료 5·유료 3), 429 폴백·0원 무료 팀.',
+      current: 'v1.9.0 — Phase 1(AI 멤버 담당 프로젝트·권한, 시드 팀 보존+까비·까바·키링·Muse 프리셋 merge, 렌더 시 파생 AI 상태 6종) + Phase 2 1단계(#/meeting AI 회의실, js/notion.js Notion 안건 초안 11항목·[이름] 머리말·복사/.md 저장 — 수동 복사/2단계 API 예정) + state/task approvals 초기화·stale PENDING 정리. v1.8.0 Task 12상태 머신(task.phase)·localStorage 단일 브라우저 락(js/locks.js)·승인 레코드·작업 로그 MD, v1.7.0 로컬 AI 브리지·비교 모드·Idempotency-Key, v1.6.0 PIN 키 번들·무료 API 상태판·노션 양식·Worker 릴레이, v1.5.0 병렬·토론·재실행·페르소나 QA 포함. 11개 라우트·시드 프로젝트 6개·AI 문서 6종, GitHub 워크플로(PR), LLM 8종(무료 5·유료 3), 429 폴백·0원 무료 팀.',
     },
     docPaths: [
       'AI/MASTER.md',
@@ -1681,7 +1916,8 @@ export function defaultState() {
       // 막히므로 기본은 끔(클라이언트 기록·중복 차단은 그대로 동작).
       idempotencyHeader: false,
     },
-    team: JSON.parse(JSON.stringify(SEED_TEAM)),
+    // v1.9.0 (Phase 1) — 기존 SEED_TEAM 6명 + 없는 4인 프리셋 id만 merge(Muse 중복 없음)
+    team: mergeSeedTeam(JSON.parse(JSON.stringify(SEED_TEAM)), TEAM_PRESETS),
     projects: JSON.parse(JSON.stringify(SEED_PROJECTS)),
     // v1.8.0 — 시드 Task에도 phase·approvals·phaseHistory를 채운다.
     tasks: JSON.parse(JSON.stringify(SEED_TASKS)).map(normalizeTask),
@@ -1691,6 +1927,8 @@ export function defaultState() {
     docs: {}, // projectId -> { path: { content, sha, fetchedAt } }
     // v1.8.0 — localStorage 단일 브라우저 파일 락: { [projectId]: { [path]: lock } }
     locks: {},
+    // v1.9.0 — 작업과 무관한(직접 워크플로) 승인 원장. 항상 배열로 보장한다.
+    approvals: [],
     meta: { createdAt: nowIso(), lastSavedAt: null, githubRateLimit: null },
   };
 }
@@ -1713,17 +1951,23 @@ function migrate(state) {
   merged.ui = { ...base.ui, ...(state.ui || {}) };
   merged.settings = { ...base.settings, ...(state.settings || {}) };
   merged.meta = { ...base.meta, ...(state.meta || {}) };
-  if (!Array.isArray(merged.team) || !merged.team.length) merged.team = base.team;
-  // Older saved states have no webUrl/custom. Fill honest defaults: seed links are
-  // restored only when the field was never set, and no link is invented.
-  merged.team = merged.team.map((m) => {
-    const seed = base.team.find((x) => x.id === m.id);
-    return {
-      ...m,
-      custom: m.custom === undefined ? false : m.custom,
-      webUrl: m.webUrl === undefined ? (seed ? seed.webUrl : '') : m.webUrl,
-    };
-  });
+  if (!Array.isArray(merged.team) || !merged.team.length) {
+    merged.team = base.team.map((m) => normalizeMemberFields(m));
+  } else {
+    // Older saved states have no webUrl/custom. Fill honest defaults: seed links are
+    // restored only when the field was never set, and no link is invented.
+    merged.team = merged.team.map((m) => {
+      const seed = base.team.find((x) => x.id === m.id);
+      return normalizeMemberFields({
+        ...m,
+        custom: m.custom === undefined ? false : m.custom,
+        webUrl: m.webUrl === undefined ? (seed ? seed.webUrl : '') : m.webUrl,
+      });
+    });
+    // v1.9.0 (Phase 1) — 기존 저장 팀(SEED_TEAM 6명·Pickle 1/2 포함)은 그대로 두고,
+    // 없는 id(까비·까바·키링·Muse 프리셋)만 더한다. 사용자가 고친 값은 덮어쓰지 않는다.
+    merged.team = mergeSeedTeam(merged.team, base.team);
+  }
   if (!Array.isArray(merged.projects) || !merged.projects.length) merged.projects = base.projects;
   else merged.projects = mergeSeedProjects(merged.projects, base.projects);
   if (!Array.isArray(merged.tasks)) merged.tasks = base.tasks;
@@ -1735,6 +1979,12 @@ function migrate(state) {
   if (!Array.isArray(merged.plans)) merged.plans = [];
   if (!merged.docs || typeof merged.docs !== 'object') merged.docs = {};
   if (!merged.locks || typeof merged.locks !== 'object' || Array.isArray(merged.locks)) merged.locks = {};
+  // v1.9.0 (Phase 3 비차단 정리) — state.approvals[]와 task.approvals[] 초기화를 빠짐없이 보장
+  if (!Array.isArray(merged.approvals)) merged.approvals = [];
+  merged.tasks = merged.tasks.map((t) => {
+    if (t && typeof t === 'object' && !Array.isArray(t.approvals)) t.approvals = [];
+    return t;
+  });
   merged.version = SCHEMA_VERSION;
   return merged;
 }
@@ -1827,4 +2077,148 @@ export function taskById(state, id) {
 export function roleLabel(state, memberId) {
   const m = memberById(state, memberId);
   return m ? m.name : memberId;
+}
+
+/* ── v1.9.0 (Phase 1) · AI 상태 6종 파생 ─────────────────────────────────── */
+
+const REVIEW_STEP_KEYS = ['qa', 'test', 'review'];
+
+function isReviewStep(step) {
+  if (!step) return false;
+  return REVIEW_STEP_KEYS.includes(step.key) || /(qa|검수|테스트|리뷰)/i.test(String(step.name || ''));
+}
+
+/** 멤버에게 배정된 진행 중 Task의 현재 단계(WORKING → 입력 대기 → READY → FAILED 순). */
+function activeMemberStep(state, memberId) {
+  const tasks = (state && state.tasks) || [];
+  const candidates = [];
+  for (const task of tasks) {
+    if (!task || task.status === TASK_STATUS.DONE || task.status === TASK_STATUS.CANCELLED) continue;
+    const steps = Array.isArray(task.steps) ? task.steps : [];
+    for (const step of steps) {
+      if (!step || step.role !== memberId) continue;
+      const s = step.status;
+      if (s === STEP_STATUS.WORKING || s === STEP_STATUS.WAITING_FOR_INPUT || s === STEP_STATUS.READY || s === STEP_STATUS.FAILED) {
+        candidates.push({ task, step });
+      }
+    }
+  }
+  const rank = {
+    [STEP_STATUS.WORKING]: 0,
+    [STEP_STATUS.WAITING_FOR_INPUT]: 1,
+    [STEP_STATUS.READY]: 2,
+    [STEP_STATUS.FAILED]: 3,
+  };
+  candidates.sort((a, b) => (rank[a.step.status] === undefined ? 9 : rank[a.step.status]) - (rank[b.step.status] === undefined ? 9 : rank[b.step.status]));
+  return candidates[0] || null;
+}
+
+function memberStatusResult(status, member, base = {}, patch = {}) {
+  const meta = aiStatusMeta(status) || aiStatusMeta(AI_STATUS.OFFLINE);
+  return {
+    status: meta.key,
+    name: meta.name,
+    tone: meta.tone,
+    hint: meta.hint,
+    reason: '',
+    memberId: member ? member.id : '',
+    memberName: member ? member.name : '',
+    taskId: null,
+    taskTitle: '',
+    stepIndex: null,
+    stepName: '',
+    ...base,
+    ...patch,
+  };
+}
+
+/**
+ * v1.9.0 (Phase 1) — 렌더 시 파생하는 AI 상태 6종(ONLINE/WORKING/WAITING/REVIEWING/ERROR/OFFLINE).
+ * 저장 필드가 아니다. 우선순위:
+ *   ① 중지(enabled=false) → OFFLINE
+ *   ② 연결 상태 ERROR · apiCheck 401/402/429 → ERROR
+ *   ③ 진행 중 Task의 단계 — API 오류/실패 → ERROR, 검수 단계 → REVIEWING,
+ *      WORKING → WORKING, READY·입력 대기 → WAITING
+ *   ④ 호출 불가(릴레이 필요·키 없음·모델 ID 없음·미지원 엔드포인트) → OFFLINE
+ *   ⑤ 그 외 → ONLINE (MANUAL은 수동 연결임을 reason에 명시)
+ * @param {object} state
+ * @param {object} member
+ * @param {{hasKey?:boolean, isApi?:boolean, relayOnly?:boolean, relayConfigured?:boolean, modelMissing?:boolean}} opts
+ */
+export function memberStatus(state, member, opts = {}) {
+  if (!member) return memberStatusResult(AI_STATUS.OFFLINE, null, {}, { reason: '멤버 없음' });
+  const withStep = (status, cur, patch = {}) =>
+    memberStatusResult(
+      status,
+      member,
+      {
+        taskId: cur && cur.task ? cur.task.id : null,
+        taskTitle: cur && cur.task ? cur.task.title : '',
+        stepIndex: cur && cur.step ? cur.step.index : null,
+        stepName: cur && cur.step ? cur.step.name : '',
+      },
+      patch,
+    );
+
+  if (member.enabled === false) return memberStatusResult(AI_STATUS.OFFLINE, member, {}, { reason: '중지된 멤버(enabled=false)' });
+
+  if (member.apiStatus === API_STATUS.ERROR) {
+    return memberStatusResult(AI_STATUS.ERROR, member, {}, { reason: '연결 상태 ERROR' });
+  }
+  const check = member.apiCheck;
+  if (check && (check.tone === 'err' || ['401', '402', '429'].includes(String(check.badge)))) {
+    return memberStatusResult(AI_STATUS.ERROR, member, {}, {
+      reason: `마지막 연결 확인 ${check.badge || 'ERR'} — ${check.short || check.label || '오류'}`,
+    });
+  }
+
+  const cur = activeMemberStep(state, member.id);
+  if (cur) {
+    const { task, step } = cur;
+    if (step.apiError && String(step.apiError.message || '').trim()) {
+      return withStep(AI_STATUS.ERROR, cur, {
+        reason: `${step.index}단계 API 오류 (${step.apiError.code || 'ERROR'}) — ${String(step.apiError.message).slice(0, 80)}`,
+      });
+    }
+    if (step.status === STEP_STATUS.FAILED) {
+      return withStep(AI_STATUS.ERROR, cur, {
+        reason: `${step.index}단계 실패 — ${String(step.failedReason || '사유 미기록').slice(0, 80)}`,
+      });
+    }
+    const taskPhase = task.phase || deriveTaskPhase(task);
+    if (
+      isReviewStep(step) &&
+      (step.status === STEP_STATUS.WORKING ||
+        step.status === STEP_STATUS.WAITING_FOR_INPUT ||
+        (step.status === STEP_STATUS.READY && taskPhase === TASK_PHASE.REVIEWING))
+    ) {
+      return withStep(AI_STATUS.REVIEWING, cur, { reason: `${step.index}단계 ${step.name} · ${task.id}` });
+    }
+    if (step.status === STEP_STATUS.WORKING) {
+      return withStep(AI_STATUS.WORKING, cur, { reason: `${step.index}단계 ${step.name} 작업 중 · ${task.id}` });
+    }
+    return withStep(AI_STATUS.WAITING, cur, {
+      reason: `${step.index}단계 ${step.name} ${step.status === STEP_STATUS.WAITING_FOR_INPUT ? '입력 대기' : '작업 카드 대기'} · ${task.id}`,
+    });
+  }
+
+  if (member.connectionType === 'API' && member.provider !== 'GitHub' && member.id !== 'github') {
+    if (opts.relayOnly && opts.relayConfigured === false) {
+      return memberStatusResult(AI_STATUS.OFFLINE, member, {}, { reason: '릴레이 필요 — 브라우저 직접 호출 CORS 차단' });
+    }
+    if (opts.isApi === false && !opts.relayOnly) {
+      return memberStatusResult(AI_STATUS.OFFLINE, member, {}, { reason: '지원하지 않는 엔드포인트 — API 호출 대상 아님' });
+    }
+    if (opts.hasKey === false) {
+      return memberStatusResult(AI_STATUS.OFFLINE, member, {}, { reason: 'API 키 없음 — sessionStorage에 키를 넣으면 호출됩니다' });
+    }
+    if (opts.modelMissing) {
+      return memberStatusResult(AI_STATUS.OFFLINE, member, {}, { reason: '모델 ID 없음 — 브리지에서 확인해 직접 넣어야 호출됩니다' });
+    }
+  }
+
+  const manual = member.connectionType === 'MANUAL';
+  return memberStatusResult(AI_STATUS.ONLINE, member, {}, {
+    reason: manual ? '수동(MANUAL) — 카드 복사 방식, 맡은 단계 없음' : '온라인 — 맡은 단계 없음',
+  });
 }

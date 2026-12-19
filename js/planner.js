@@ -5,7 +5,7 @@
  * Deterministic, rule-based, no network. The plan is editable before START.
  */
 
-import { WORKFLOW_STEPS, PRIORITY, uid, nowIso, uniqueTaskId, AI_PRESETS } from './data.js?v=1.8.0';
+import { WORKFLOW_STEPS, PRIORITY, uid, nowIso, uniqueTaskId, AI_PRESETS } from './data.js?v=1.9.0';
 
 /* ── Keyword tables ───────────────────────────────────────────────────────── */
 
@@ -162,12 +162,37 @@ function pickStep(clause, candidate) {
  *
  * @returns {Array} [{key,name,provider,roles,model,instructions,accent,webUrl,existingId,stepIndex,stepName,clause}]
  */
-export function detectAiMentions(input, team = []) {
+/**
+ * 프로젝트 이름·힌트를 지운 문장을 만든다(이름 충돌 방지).
+ * 예: 팀 멤버 "까비"가 프로젝트 이름 "까비오피스" 안의 글자와 매칭되어
+ * 잘못 감지되지 않도록 프로젝트 이름/힌트를 공백으로 바꿔 둔다.
+ */
+function maskProjectWords(text, projects = []) {
+  let out = String(text || '').toLowerCase();
+  const masks = new Set();
+  (projects || []).forEach((p) => {
+    if (!p) return;
+    if (p.name) masks.add(String(p.name).toLowerCase());
+    if (p.repo) masks.add(String(p.repo).toLowerCase());
+    const hints = PROJECT_HINTS[p.id];
+    if (Array.isArray(hints)) hints.forEach((h) => masks.add(String(h || '').toLowerCase()));
+  });
+  [...masks]
+    .filter((w) => w && w.length >= 2)
+    .sort((a, b) => b.length - a.length)
+    .forEach((w) => {
+      out = out.split(w).join(' ');
+    });
+  return out;
+}
+
+export function detectAiMentions(input, team = [], projects = []) {
   const raw = tidy(input);
   if (!raw) return [];
   const candidates = [];
   (team || []).forEach((m) => {
     if (!m || !m.name) return;
+    const preset = AI_PRESETS.find((p) => p.key === m.id || String(p.name).toLowerCase() === String(m.name).toLowerCase());
     candidates.push({
       key: m.id,
       name: m.name,
@@ -178,7 +203,7 @@ export function detectAiMentions(input, team = []) {
       accent: m.accent || '',
       webUrl: m.webUrl || '',
       existingId: m.id,
-      aliases: m.id === 'chatgpt' ? ['chatgpt', 'gpt'] : [],
+      aliases: [...new Set([...(m.id === 'chatgpt' ? ['chatgpt', 'gpt'] : []), ...((preset && preset.aliases) || [])])],
     });
   });
   AI_PRESETS.forEach((p) => {
@@ -188,7 +213,8 @@ export function detectAiMentions(input, team = []) {
 
   const found = [];
   splitClauses(raw).forEach((clause) => {
-    const lower = clause.toLowerCase();
+    // v1.9.0 — 프로젝트 이름(예: 까비오피스)을 지운 문장에서 AI 이름을 찾는다.
+    const lower = maskProjectWords(clause, projects);
     candidates
       .slice()
       .sort((a, b) => b.name.length - a.name.length)
@@ -298,9 +324,9 @@ export function planTask(input, ctx = {}) {
     throw new Error('요청 내용이 비어 있습니다.');
   }
 
-  // AI names the user called by name (Claude, Gemini, 까바 피클 …) — used for the
+  // AI names the user called by name (Claude, Gemini, 까비, 까바 …) — used for the
   // title and for assigning steps before the task starts.
-  const aiMentions = detectAiMentions(raw, ctx.team || []);
+  const aiMentions = detectAiMentions(raw, ctx.team || [], projects);
 
   /* 1. Which project? */
   const scored = projects.map((p) => {

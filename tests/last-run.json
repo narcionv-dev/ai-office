@@ -1,21 +1,21 @@
 {
-  "at": "2026-12-19T09:50:07",
+  "at": "2026-12-19T10:34:15",
   "ok": true,
   "results": [
     {
       "name": "app boots and modules load",
       "ok": true,
-      "detail": "window.AIOffice.version=1.8.0"
+      "detail": "window.AIOffice.version=1.9.0"
     },
     {
-      "name": "all 12 ES modules import cleanly",
+      "name": "all 13 ES modules import cleanly",
       "ok": true,
-      "detail": "data/planner/workflow/github/claude/llm/idem/diff/keyshare/relay/locks/app"
+      "detail": "data/planner/workflow/github/claude/llm/idem/diff/keyshare/relay/locks/notion/app"
     },
     {
-      "name": "seed: 6 AI members with connector schema",
+      "name": "seed: 9 AI members — 기존 6명(Pickle 1/2 포함) + 4인 프리셋 중 없는 까비·까바·키링(Muse 중복 없음)",
       "ok": true,
-      "detail": "ChatGPT:MANUAL, Muse:MANUAL, Pickle 1:MANUAL, Pickle 2:MANUAL, Kling:MANUAL, GitHub:API"
+      "detail": "ChatGPT:MANUAL, Muse:MANUAL, Pickle 1:MANUAL, Pickle 2:MANUAL, Kling:MANUAL, GitHub:API, 까비:MANUAL, 까바:MANUAL, 키링:MANUAL"
     },
     {
       "name": "seed: 6 real projects (kkabi-office 7 docs incl. MARK_COLLECTION)",
@@ -40,7 +40,7 @@
     {
       "name": "seed members carry their official web links (ChatGPT·Kling·GitHub)",
       "ok": true,
-      "detail": "{\"chatgpt\": \"https://chatgpt.com\", \"muse\": \"\", \"pickle1\": \"\", \"pickle2\": \"\", \"kling\": \"https://app.klingai.com\", \"github\": \"https://github.com\"}"
+      "detail": "{\"chatgpt\": \"https://chatgpt.com\", \"muse\": \"\", \"pickle1\": \"\", \"pickle2\": \"\", \"kling\": \"https://app.klingai.com\", \"github\": \"https://github.com\", \"kkabi\": \"\", \"kkaba\": \"\", \"kiring\": \"\"}"
     },
     {
       "name": "무료 API CORS/인증 제약 안내 4장 (NVIDIA·HASA·Cloudflare·SambaNova) + 이유·키 링크",
@@ -65,12 +65,12 @@
     {
       "name": "0원 무료 AI 팀 세팅: 5명 추가 · 기존 멤버 유지 · 프로바이더 중복 없음 · 키는 여전히 비어 있음",
       "ok": true,
-      "detail": "{\"count\": 11, \"members\": [{\"name\": \"Gemini (무료 리드)\", \"ep\": \"https://generativelanguage.googleapis.com/v1beta\", \"model\": \"gemini-2.5-flash\", \"roles\": [\"PROJECT MANAGER\", \"PLANNER\"], \"keyed\": false}, {\"name\": \"Groq GPT-OSS (무료 개발)\", \"ep\": \"https://api.groq.com/openai/v1/chat/completions\", \"model\": \"openai/gpt-oss-120b\", "
+      "detail": "{\"count\": 14, \"members\": [{\"name\": \"Gemini (무료 리드)\", \"ep\": \"https://generativelanguage.googleapis.com/v1beta\", \"model\": \"gemini-2.5-flash\", \"roles\": [\"PROJECT MANAGER\", \"PLANNER\"], \"keyed\": false}, {\"name\": \"Groq GPT-OSS (무료 개발)\", \"ep\": \"https://api.groq.com/openai/v1/chat/completions\", \"model\": \"openai/gpt-oss-120b\", "
     },
     {
       "name": "무료 팀 세팅을 다시 눌러도 추가되는 멤버가 없다(중복 방지)",
       "ok": true,
-      "detail": "team=11"
+      "detail": "team=14"
     },
     {
       "name": "js/diff.js: LCS 라인 diff가 추가/삭제/유지를 구분",
@@ -114,6 +114,11 @@
     },
     {
       "name": "390/1440 overflow @1440 · github",
+      "ok": true,
+      "detail": "overflow=0px scroll=1440/1440"
+    },
+    {
+      "name": "390/1440 overflow @1440 · meeting",
       "ok": true,
       "detail": "overflow=0px scroll=1440/1440"
     },
@@ -165,7 +170,7 @@
     {
       "name": "COPY PROMPT puts the full structured card on the clipboard",
       "ok": true,
-      "detail": "3401 chars, starts: '# AI OFFICE · TASK CARD (v1.0)\\n> 단계 1/9 — 요구사항 분'"
+      "detail": "3463 chars, starts: '# AI OFFICE · TASK CARD (v1.0)\\n> 단계 1/9 — 요구사항 분'"
     },
     {
       "name": "copying moves the step to WORKING",
@@ -180,22 +185,22 @@
     {
       "name": "step 2 (ChatGPT UX) card carries step 1's result",
       "ok": true,
-      "detail": "3616 chars"
+      "detail": "3678 chars"
     },
     {
       "name": "Task Detail renders the injected card in the UI",
       "ok": true,
-      "detail": "3616 chars"
+      "detail": "3678 chars"
     },
     {
       "name": "Muse card (step 3) includes both previous results",
       "ok": true,
-      "detail": "3632 chars"
+      "detail": "3691 chars"
     },
     {
       "name": "step 4 (Pickle 1) card receives Muse's result",
       "ok": true,
-      "detail": "3729 chars"
+      "detail": "3792 chars"
     },
     {
       "name": "activity log + notifications recorded the handoffs",
@@ -245,7 +250,7 @@
     {
       "name": "a v1.0 saved state gains the seed web links on load (never-set only)",
       "ok": true,
-      "detail": "{\"chatgpt\": \"https://chatgpt.com\", \"muse\": \"\", \"pickle1\": \"\", \"pickle2\": \"\", \"kling\": \"https://app.klingai.com\", \"github\": \"https://github.com\", \"ai-gemini\": \"\", \"ai-groq-gpt-oss\": \"\", \"ai-openrouter-free\": \"\", \"ai-z-ai-glm-flash\": \"\", \"ai-cohere-command-a-trial\": \"\"}"
+      "detail": "{\"chatgpt\": \"https://chatgpt.com\", \"muse\": \"\", \"pickle1\": \"\", \"pickle2\": \"\", \"kling\": \"https://app.klingai.com\", \"github\": \"https://github.com\", \"kkabi\": \"\", \"kkaba\": \"\", \"kiring\": \"\", \"ai-gemini\": \"\", \"ai-groq-gpt-oss\": \"\", \"ai-openrouter-free\": \"\", \"ai-z-ai-glm-flash\": \"\", \"ai-cohere-command-a-trial\": \"\"}"
     },
     {
       "name": "an old saved state gains the new seed projects + AI docPaths on load",
@@ -290,12 +295,12 @@
     {
       "name": "담당 AI selector offers every team member and reassigns the step",
       "ok": true,
-      "detail": "options=12, step4 role=ai-member"
+      "detail": "options=15, step4 role=ai-member"
     },
     {
       "name": "COPY PROMPT carries the reassigned AI's name, roles, model and instructions",
       "ok": true,
-      "detail": "3453 chars"
+      "detail": "3513 chars"
     },
     {
       "name": "PASTE RESULT from the custom AI completes the step and readies the next one",
@@ -315,7 +320,7 @@
     {
       "name": "deleting a custom AI asks first, reassigns its steps and keeps task history",
       "ok": true,
-      "detail": "{\"team\": 11, \"exists\": false, \"teamIds\": [\"chatgpt\", \"muse\", \"pickle1\", \"pickle2\", \"kling\", \"github\", \"ai-gemini\", \"ai-groq-gpt-oss\", \"ai-openrouter-free\", \"ai-z-ai-glm-flash\", \"ai-cohere-command-a-trial\"], \"role\": \"chatgpt\", \"has\": true}"
+      "detail": "{\"team\": 14, \"exists\": false, \"teamIds\": [\"chatgpt\", \"muse\", \"pickle1\", \"pickle2\", \"kling\", \"github\", \"kkabi\", \"kkaba\", \"kiring\", \"ai-gemini\", \"ai-groq-gpt-oss\", \"ai-openrouter-free\", \"ai-z-ai-glm-flash\", \"ai-cohere-command-a-trial\"], \"role\": \"chatgpt\", \"has\": true}"
     },
     {
       "name": "Claude preset fills name · provider · roles · model · webUrl",
@@ -370,7 +375,7 @@
     {
       "name": "[복사 후 열기 ↗] copies the Claude card and opens its link",
       "ok": true,
-      "detail": "opened=['https://claude.ai/'], step=WORKING, 3158 chars"
+      "detail": "opened=['https://claude.ai/'], step=WORKING, 3219 chars"
     },
     {
       "name": "step whose AI has no link shows no open button",
@@ -450,7 +455,7 @@
     {
       "name": "API 응답에 프로바이더·모델·토큰 메타가 기록된다",
       "ok": true,
-      "detail": "[{\"provider\": \"anthropic\", \"providerLabel\": \"Anthropic (Claude)\", \"memberId\": \"ai-claude-api\", \"memberName\": \"Claude (API)\", \"model\": \"claude-sonnet-4-20250514\", \"requestedModel\": \"claude-sonnet-4-20250514\", \"latencyMs\": 22, \"at\": \"2026-12-19T00:47:30.852Z\", \"stopReason\": \"end_turn\", \"inputTokens\": "
+      "detail": "[{\"provider\": \"anthropic\", \"providerLabel\": \"Anthropic (Claude)\", \"memberId\": \"ai-claude-api\", \"memberName\": \"Claude (API)\", \"model\": \"claude-sonnet-4-20250514\", \"requestedModel\": \"claude-sonnet-4-20250514\", \"latencyMs\": 18, \"at\": \"2026-12-19T01:31:18.317Z\", \"stopReason\": \"end_turn\", \"inputTokens\": "
     },
     {
       "name": "작업 화면에 API 응답 결과와 프로바이더/모델 메타가 보인다",
@@ -460,7 +465,7 @@
     {
       "name": "6개 키를 넣어도 localStorage에는 키 값이 없다",
       "ok": true,
-      "detail": "137561 chars"
+      "detail": "142265 chars"
     },
     {
       "name": "Cohere v2 실제 요청 형식(모델·messages·max_tokens·Bearer)으로 연결 테스트",
@@ -500,7 +505,7 @@
     {
       "name": "429 자동 폴백: Gemini 한도 → Groq로 이어서 성공, 결과 저장",
       "ok": true,
-      "detail": "{\"calls\": [\"gemini\", \"groq\"], \"run\": {\"provider\": \"groq\", \"providerLabel\": \"Groq\", \"memberId\": \"ai-groq-gpt-oss\", \"memberName\": \"Groq GPT-OSS (무료 개발)\", \"model\": \"openai/gpt-oss-120b\", \"requestedModel\": \"openai/gpt-oss-120b\", \"latencyMs\": 20, \"at\": \"2026-12-19T00:47:36.522Z\", \"stopReason\": \"stop\", \"inputTokens\": 9, \"out"
+      "detail": "{\"calls\": [\"gemini\", \"groq\"], \"run\": {\"provider\": \"groq\", \"providerLabel\": \"Groq\", \"memberId\": \"ai-groq-gpt-oss\", \"memberName\": \"Groq GPT-OSS (무료 개발)\", \"model\": \"openai/gpt-oss-120b\", \"requestedModel\": \"openai/gpt-oss-120b\", \"latencyMs\": 20, \"at\": \"2026-12-19T01:31:24.026Z\", \"stopReason\": \"stop\", \"inputTokens\": 9, \"out"
     },
     {
       "name": "폴백 이력이 응답 메타·활동 로그·화면에 남는다",
@@ -580,12 +585,12 @@
     {
       "name": "수정안 입력 → diff +2 / -1 즉시 갱신(색상 라인·단계 표시)",
       "ok": true,
-      "detail": "{\"stats\": [\"+2\", \"-1\"], \"add\": 2, \"del\": 1, \"stages\": [true, true, true, false], \"commitDisabled\": false, \"branch\": \"feature/update-app-20261219-0947\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
+      "detail": "{\"stats\": [\"+2\", \"-1\"], \"add\": 2, \"del\": 1, \"stages\": [true, true, true, false], \"commitDisabled\": false, \"branch\": \"feature/update-app-20261219-1031\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
     },
     {
       "name": "새 브랜치·커밋 메시지·PR 제목 자동 제안",
       "ok": true,
-      "detail": "{\"branch\": \"feature/update-app-20261219-0947\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
+      "detail": "{\"branch\": \"feature/update-app-20261219-1031\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
     },
     {
       "name": "원본 복원 → '변경 없음' + 커밋 비활성",
@@ -660,7 +665,7 @@
     {
       "name": "파일을 고르면 작업 결과가 수정안(diff)으로 들어가고 브랜치·PR 제목이 작업 기준으로 채워진다",
       "ok": true,
-      "detail": "{\"branch\": \"feature/app-task-20261210-001-20261219-0948\", \"title\": \"[TASK-20261210-001] 렌즈 설계 탭 DBL 슬라이더 마감 — 요구사항 분석\", \"diffRows\": 22}"
+      "detail": "{\"branch\": \"feature/app-task-20261210-001-20261219-1031\", \"title\": \"[TASK-20261210-001] 렌즈 설계 탭 DBL 슬라이더 마감 — 요구사항 분석\", \"diffRows\": 22}"
     },
     {
       "name": "overflow @390 · GitHub 워크플로(파일·에디터·diff)",
@@ -705,7 +710,7 @@
     {
       "name": "v150 · 단계별 피드백 재실행(API): 지시 + 직전 결과를 프롬프트에 넣고 실제 호출로 결과 갱신",
       "ok": true,
-      "detail": "{\"rev\": {\"attempt\": 3, \"at\": \"2026-12-19T00:48:21.087Z\", \"comment\": \"REVISION-COMMENT: 390px에서 카드 간격을 12px로 줄여줘\", \"source\": \"API_REVISION\", \"providerLabel\": \"Google Gemini\", \"model\": \"gemini-2.5-flash\", \"previousLength\": 15, \"length\": 14}, \"after\": \"WAITING\"}"
+      "detail": "{\"rev\": {\"attempt\": 3, \"at\": \"2026-12-19T01:32:07.960Z\", \"comment\": \"REVISION-COMMENT: 390px에서 카드 간격을 12px로 줄여줘\", \"source\": \"API_REVISION\", \"providerLabel\": \"Google Gemini\", \"model\": \"gemini-2.5-flash\", \"previousLength\": 15, \"length\": 14}, \"after\": \"WAITING\"}"
     },
     {
       "name": "v150 · 단계별 피드백 재실행(MANUAL): 수정 카드 복사·붙여넣기로 결과 갱신",
@@ -735,7 +740,7 @@
     {
       "name": "v150 · Create Fix Task: 재현 경로와 테스트 기준이 작업 설명·단계·카드로 넘어간다",
       "ok": true,
-      "detail": "{\"id\": \"TASK-20261219-007\", \"steps\": 4, \"reqRepro\": true, \"reqTest\": true, \"focus\": \"이슈의 재현 경로(Steps to Reproduce)를 그대로 따라가 원\", \"digest\": true, \"repro\": true, \"cardRepro\": true, \"cardTest\": true, \"cardLen\": 3433}"
+      "detail": "{\"id\": \"TASK-20261219-007\", \"steps\": 4, \"reqRepro\": true, \"reqTest\": true, \"focus\": \"이슈의 재현 경로(Steps to Reproduce)를 그대로 따라가 원\", \"digest\": true, \"repro\": true, \"cardRepro\": true, \"cardTest\": true, \"cardLen\": 3495}"
     },
     {
       "name": "v150 · overflow @390 · 병렬·토론 결과 + 재실행 폼",
@@ -775,7 +780,7 @@
     {
       "name": "v160 · PIN으로 API 키를 AIOFFICE-KEY:1: 1줄로 내보낸다(형식·길이)",
       "ok": true,
-      "detail": "434자 · AIOFFICE-KEY:1:0X-53Pn479CTiiFq9I5…"
+      "detail": "434자 · AIOFFICE-KEY:1:eJUXffGgTIfeXX5U202…"
     },
     {
       "name": "v160 · 번들에는 평문 키가 없고, localStorage·백업 JSON에도 키가 들어가지 않는다",
@@ -790,7 +795,7 @@
     {
       "name": "v160 · 올바른 PIN으로 불러오면 키가 sessionStorage에만 복원된다",
       "ok": true,
-      "detail": "{\"tone\": \"ok\", \"text\": \"✓\\n키 2개를 sessionStorage에 불러왔습니다 (번들 2026.12.19 09:48).\\n키 저장\\nGemini (무료 API)\\nGemini\\n키 저장\\nGroq (무료 API)\\nGroq\"}"
+      "detail": "{\"tone\": \"ok\", \"text\": \"✓\\n키 2개를 sessionStorage에 불러왔습니다 (번들 2026.12.19 10:32).\\n키 저장\\nGemini (무료 API)\\nGemini\\n키 저장\\nGroq (무료 API)\\nGroq\"}"
     },
     {
       "name": "v160 · #/dashboard 오늘의 무료 API 상태판: 무료 프로바이더별 연결됨/키 있음/폴백 가능",
@@ -818,7 +823,7 @@
       "detail": [
         "[까바]",
         "## TASK-20261219-006 · 1단계 요구사항 분석 — 단계 결과",
-        "> AI OFFICE · 까비오피스 · 작성 까바 · 2026.12.19 09:48"
+        "> AI OFFICE · 까비오피스 · 작성 까바 · 2026.12.19 10:32"
       ]
     },
     {
@@ -872,7 +877,7 @@
     {
       "name": "v160 · 릴레이를 저장하면 CORS 제한 멤버가 API 멤버로 켜진다([연결 테스트]·[API 실행])",
       "ok": true,
-      "detail": "{\"api\": true, \"card\": \"NN\\nNVIDIA NIM\\nUNKNOWN\\nAPI\\nNVIDIA · API\\n릴레이 API\\n직접 추가\\nPLANNER\\nProvider\\nNVIDIA\\nMod\"}"
+      "detail": "{\"api\": true, \"card\": \"NN\\nNVIDIA NIM\\n● ONLINE · 온라인\\nUNKNOWN\\nAPI\\nNVIDIA · API\\n릴레이 API\\n직접 추가\\nPLANNER\\nAI 상\"}"
     },
     {
       "name": "v160 · 릴레이 설정 시 CORS 제한 API(NVIDIA NIM)가 Worker를 거쳐 실행된다(직접 호출 0)",
@@ -947,12 +952,12 @@
     {
       "name": "v170 · ① 로컬 브리지 호출 — Bearer owner.key · 모델 ID · 작업 카드 본문 · Idempotency-Key 헤더",
       "ok": true,
-      "detail": "{\"state\": \"DONE\", \"hdr\": \"aioffice-step-90d1f594-182c-4065-8e40-57\", \"model\": \"probe-model\"}"
+      "detail": "{\"state\": \"DONE\", \"hdr\": \"aioffice-step-a8f322df-1332-4cd6-8ff4-c7\", \"model\": \"probe-model\"}"
     },
     {
       "name": "v170 · ③ 결과 화면에 Idempotency-Key와 '헤더로 보냄' 표시가 남는다",
       "ok": true,
-      "detail": "aioffice-step-90d1f594-182c-4065-8e40-5778695a"
+      "detail": "aioffice-step-a8f322df-1332-4cd6-8ff4-c7a6e05a"
     },
     {
       "name": "v170 · ③ 전송 중에는 버튼이 잠기고, 한 번 더 눌러도 같은 카드를 두 번 보내지 않는다",
@@ -987,12 +992,12 @@
     {
       "name": "v170 · ③ 비교 실행도 멤버별 Idempotency-Key를 쓰고, 로컬 브리지에만 헤더로 보낸다",
       "ok": true,
-      "detail": "{\"local\": \"aioffice-compare-4fa45539-\", \"gem\": \"-\"}"
+      "detail": "{\"local\": \"aioffice-compare-2304c621-\", \"gem\": \"-\"}"
     },
     {
       "name": "v170 · ② [이 답변 채택] — 고른 답변이 단계 결과가 되고 어느 멤버를 채택했는지 남는다",
       "ok": true,
-      "detail": "{\"applied\": {\"memberId\": \"ai-gemini-api\", \"name\": \"Gemini (무료 API)\", \"at\": \"2026-12-19T00:49:29.619Z\", \"applied\": \"RESULT\", \"key\": \"aioffice-compare-4fa45539-2761-4d3e-adf9-af3cc33025e1:1\"}, \"result\":"
+      "detail": "{\"applied\": {\"memberId\": \"ai-gemini-api\", \"name\": \"Gemini (무료 API)\", \"at\": \"2026-12-19T01:33:20.122Z\", \"applied\": \"RESULT\", \"key\": \"aioffice-compare-2304c621-b2f4-4569-b9f5-ce03be663507:1\"}, \"result\":"
     },
     {
       "name": "v170 · ② 비교 모드는 2~4명만 — 5번째 선택은 막히고, 1명이면 실행 버튼이 잠긴다",
@@ -1072,7 +1077,7 @@
     {
       "name": "v180 · 커밋 확인 모달이 승인 레코드(PENDING·COMMIT·PR·대상)를 남기고 phase를 승인 대기로 옮긴다",
       "ok": true,
-      "detail": "{\"count\": 2, \"kinds\": [\"COMMIT\", \"PR\"], \"kind\": \"PR\", \"status\": \"PENDING\", \"target\": \"narcionv-dev/kkabi-office · js/app.js · 새 브랜치 feature/app-task-20261210-001-20261219-0949 → main\", \"phase\": \"WAITING_APPROVAL\", \"modal\": \"ℹ️\\nnarcionv-dev/kkabi-office · js/app.js · 새 브랜치 feature/app-task-20261210-"
+      "detail": "{\"count\": 2, \"kinds\": [\"COMMIT\", \"PR\"], \"kind\": \"PR\", \"status\": \"PENDING\", \"target\": \"narcionv-dev/kkabi-office · js/app.js · 새 브랜치 feature/app-task-20261210-001-20261219-1033 → main\", \"phase\": \"WAITING_APPROVAL\", \"modal\": \"ℹ️\\nnarcionv-dev/kkabi-office · js/app.js · 새 브랜치 feature/app-task-20261210-"
     },
     {
       "name": "v180 · 확인 모달을 취소하면 승인이 '거절'로 기록되고 phase가 실제 상태로 돌아온다",
@@ -1115,6 +1120,116 @@
       "detail": "{\"rows\": 5, \"phases\": 5}"
     },
     {
+      "name": "v190 · Phase 1 ① 4인 프리셋(까비·까바·키링·Muse) + 기존 시드 팀 보존 merge · 선택 필드(assignedProjectIds·permissions:canMerge false)",
+      "ok": true,
+      "detail": "{\"ids\": [\"kkabi\", \"kkaba\", \"kiring\", \"muse\"], \"team\": [\"chatgpt\", \"muse\", \"pickle1\", \"pickle2\", \"kling\", \"github\", \"kkabi\", \"kkaba\", \"kiring\"]}"
+    },
+    {
+      "name": "v190 · Phase 1 ① AI 상태 6종 정의(ONLINE·WORKING·WAITING·REVIEWING·ERROR·OFFLINE) · 상태 메타",
+      "ok": true,
+      "detail": "[{\"key\": \"ONLINE\", \"tone\": \"ok\"}, {\"key\": \"WORKING\", \"tone\": \"work\"}, {\"key\": \"WAITING\", \"tone\": \"ready\"}, {\"key\": \"REVIEWING\", \"tone\": \"input\"}, {\"key\": \"ERROR\", \"tone\": \"fail\"}, {\"key\": \"OFFLINE\", \"tone\": \"idle\"}]"
+    },
+    {
+      "name": "v190 · Phase 1 ① memberStatus() 렌더 시 파생 — 6종 전부(작업·대기·검수·오류·429·오프라인) · 저장 필드 없음",
+      "ok": true,
+      "detail": "{\"offline\": \"OFFLINE\", \"online\": \"ONLINE\", \"working\": \"WORKING\", \"waiting\": \"WAITING\", \"reviewing\": \"REVIEWING\", \"reviewingWork\": \"REVIEWING\", \"errorConnect\": \"ERROR\", \"error429\": \"ERROR\", \"apiNoKey\": \"OFFLINE\", \"apiKeyed\": \"ONLINE\", \"relayBlocked\": \"OFFLINE\", \"stored\": false, \"resultHasNoStoredMutation\": true, \"reasonHasTask\": \"T1\"}"
+    },
+    {
+      "name": "v190 · Phase 1 ① 시드 상태 파생 — Pickle 2 검수 중(REVIEWING) · ChatGPT 작업 대기(WAITING) · Muse 온라인(ONLINE)",
+      "ok": true,
+      "detail": "{\"chatgpt\": \"WAITING\", \"muse\": \"ONLINE\", \"pickle1\": \"ONLINE\", \"pickle2\": \"REVIEWING\", \"kling\": \"ONLINE\", \"github\": \"ONLINE\", \"kkabi\": \"ONLINE\", \"kkaba\": \"ONLINE\", \"kiring\": \"ONLINE\"}"
+    },
+    {
+      "name": "v190 · Phase 1 ① 팀 카드에 6종 AI 상태·담당 프로젝트·권한 표시 + 상태 요약 6종",
+      "ok": true,
+      "detail": "{\"cards\": 9, \"summary\": [{\"key\": \"ONLINE\", \"text\": \"● ONLINE · 온라인 7\"}, {\"key\": \"WORKING\", \"text\": \"● WORKING · 작업 중 0\"}, {\"key\": \"WAITING\", \"text\": \"● WAITING · 대기 1\"}, {\"key\": \"REVIEWING\", \"text\": \"● REVIEWING · 검수 중 1\"}, {\"key\": \"ERROR\", \"text\": \"● ERROR · 오류 0\"}, {\"key\": \"OFFLINE\", \"text\": \"● OF"
+    },
+    {
+      "name": "v190 · Phase 1 ① 멤버 추가 모달 — 담당 프로젝트 6개·권한 5종(canMerge는 비활성·항상 false)",
+      "ok": true,
+      "detail": "{\"projects\": 6, \"perms\": 5, \"mergeDisabled\": true, \"mergeChecked\": false, \"defaults\": [{\"k\": \"canRead\", \"checked\": true}, {\"k\": \"canWrite\", \"checked\": true}, {\"k\": \"canReview\", \"checked\": true}, {\"k\": \"canCommit\", \"checked\": true}, {\"k\": \"canMerge\", \"checked\": false}]}"
+    },
+    {
+      "name": "v190 · Phase 1 ① 새 멤버의 담당 프로젝트·권한이 저장되고 카드에 표시된다(canMerge는 강제 false)",
+      "ok": true,
+      "detail": "{\"id\": \"ai-19\", \"projects\": [\"k-meme\"], \"perms\": {\"canRead\": true, \"canWrite\": false, \"canReview\": true, \"canCommit\": true, \"canMerge\": false}, \"cardText\": \"검멤1\\n검증 멤버 19\\n● ONLINE · 온라인\\nNOT_CONNECTED\\nMANUAL\\n직접 추가\\nPLANNER\\nAI 상태\\n● ONLINE · 온라인\\n수동(MANUAL) — 카드 복사 방식, 맡은 단계 없음\\n담당 프로젝트\\n밈 키보드\\n권한\\n읽기 ✓\\n작성 ✕\\n검수 ✓\\"
+    },
+    {
+      "name": "v190 · Phase 1 ① 멤버 편집 모달에서 담당 프로젝트·권한을 바꾸면 저장·카드에 반영(canMerge 항상 false)",
+      "ok": true,
+      "detail": "{\"before\": {\"checkedProjects\": [\"k-meme\"], \"perms\": {\"canRead\": {\"checked\": true, \"disabled\": false}, \"canWrite\": {\"checked\": false, \"disabled\": false}, \"canReview\": {\"checked\": true, \"disabled\": false}, \"canCommit\": {\"checked\": true, \"disabled\": false}, \"canMerge\": {\"checked\": false, \"disabled\": true}}}, \"after\": {\"projects\": [\"kkabi-office\"], \"perms\": {\"ca"
+    },
+    {
+      "name": "v190 · Phase 1 ① 대시보드 AI 상태 카드에 9명 6종 파생 상태와 현재 Task가 보인다",
+      "ok": true,
+      "detail": "{\"rows\": 9, \"statuses\": [\"WAITING\", \"ONLINE\", \"ONLINE\", \"REVIEWING\", \"ONLINE\", \"ONLINE\", \"ONLINE\", \"ONLINE\", \"ONLINE\"]}"
+    },
+    {
+      "name": "v190 · Phase 2 1단계 상단 내비에 기존 10개 라우트 유지 + 💬 AI 회의실(#/meeting) 추가(드로어 포함) · footer v1.9",
+      "ok": true,
+      "detail": "[{\"route\": \"dashboard\", \"href\": \"#/dashboard\", \"text\": \"대시보드\"}, {\"route\": \"command\", \"href\": \"#/command\", \"text\": \"커맨드 센터\"}, {\"route\": \"projects\", \"href\": \"#/projects\", \"text\": \"프로젝트\"}, {\"route\": \"tasks\", \"href\": \"#/tasks\", \"text\": \"작업·파이프라인\"}, {\"route\": \"team"
+    },
+    {
+      "name": "v190 · Phase 3 비차단 정리 — defaultState/migrate가 state.approvals[]와 task.approvals[] 초기화를 보장",
+      "ok": true,
+      "detail": "{\"before\": {\"stateApprovals\": true, \"taskApprovals\": true}, \"after\": {\"stateApprovals\": true, \"taskApprovals\": true, \"approvalsLens\": [0, 0, 0, 0]}}"
+    },
+    {
+      "name": "v190 · Phase 3 비차단 정리 — 승인 모달이 열린 채 새로고침되면 stale PENDING을 자동 거절하고 phase를 되돌린다",
+      "ok": true,
+      "detail": "{\"pending\": {\"status\": \"PENDING\", \"kind\": \"STEP_SKIP\", \"phase\": \"WAITING_APPROVAL\", \"modal\": true}, \"stale\": {\"status\": \"REJECTED\", \"decidedBy\": \"system\", \"note\": \"승인 모달이 열린 채 새로고침되어 자동 거절(stale PENDING 정리)\", \"phase\": \"REVIEWING\", \"derived\": \"REVIEWING\", \"pending\": 0, \"acts\": 1, \"step5\": \"READY\", \"modal\": false}}"
+    },
+    {
+      "name": "v190 · Phase 2 1단계 #/meeting — 수동 복사/2단계 API 예정 안내(토큰 입력 없음) + Notion 안건 11개 항목 + 복사·.md 버튼",
+      "ok": true,
+      "detail": "{\"notice\": \"📝\\n1단계는 정적 구조입니다 — 수동 복사 / 2단계 API 연동 예정. Notion API 실연동·토큰 입력은 2단계 예정이며, 이 화면은 안\", \"labels\": [\"안건명\", \"상태\", \"참여 AI\", \"담당 AI\", \"검수 AI\", \"우선순위\", \"한줄 결론\", \"관련 Task\", \"관련 GitHub\", \"변경 파일\", \"테스트 결과\"]}"
+    },
+    {
+      "name": "v190 · Phase 2 1단계 안건 초안 — [까바] 머리말 + 단계(phase REVIEWING)·승인 이력·11개 항목·[멤버이름] 발언 머리말",
+      "ok": true,
+      "detail": "{\"len\": 2647, \"head\": \"[까바]\\n# 🗣️ AI 공용 회의실 — 안건: 렌즈 설계 탭 DBL 슬라이더 마감\\n> AI OFFICE · \", \"fields\": {\"title\": \"렌즈 설계 탭 DBL 슬라이더 마감\", \"status\": \"검수 중 (REVIEWING) · 6/12 · TASK_STATUS RUNNING\", \"participants\": \"[ChatGPT], [Muse], [Pickle 1], [Pickle 2], [Kling], [GitHub]\", \"assignee\": \"[Pickle 1]\", \"reviewer\": \"[Pickle 2], [ChatGPT]\", \"priority\": \"HIGH\", \"conclusion\": \"미정 — 회의에서 결정\", \"task\": \"TASK-20261210-001 · 렌즈 설계 탭 "
+    },
+    {
+      "name": "v190 · Phase 2 1단계 한줄 결론 반영 + [클립보드로 복사] — [까바] 머리말·Notion 형식·승인 이력·2단계 예정 안내",
+      "ok": true,
+      "detail": "{\"len\": 2660, \"conclusion\": \"1단계 정적 구조로 진행 — 2단계 API 연동 예정\", \"acts\": 1}"
+    },
+    {
+      "name": "v190 · Phase 2 1단계 [.md 저장] — AGENDA-TASK-20261210-001.md 파일명과 [까바] 안건 초안 내용",
+      "ok": true,
+      "detail": "AGENDA-TASK-20261210-001.md · 2660 chars"
+    },
+    {
+      "name": "v190 · Phase 2 1단계 프로젝트/Task 선택 변경 → 해당 Task의 안건 초안·phase로 다시 생성",
+      "ok": true,
+      "detail": "{\"sel1\": {\"task\": \"TASK-20261212-001\", \"title\": \"밈 키보드 검색 결과 정렬 개선\"}, \"sel2\": {\"status\": \"회의·분석 (MEETING) · 2/12 · TASK_STATUS RUNNING\"}}"
+    },
+    {
+      "name": "v190 · Phase 2 1단계 워크플로 카드 OUTPUT FORMAT에 [멤버이름] 머리말 규칙(기존 1)~4) 형식 유지)",
+      "ok": true,
+      "detail": "{\"c1\": \"OUTPUT FORMAT\\n한국어로 답하세요. 아래 형식을 지켜 주세요.\\n0) 머리말 — 응답 첫 줄은 반드시 [ChatGPT] 로 시작합니다 (AI 발언 규칙: [멤버이름] 머리말)\\n1) 요약 — 3줄 이내\\n2) 작업 내용 — 항목별로 무엇을 왜 했는지\\n3) 검증 — 실제로 확인한 것과 확인하지 못한 것을 구분\\n4) NE\", \"old\": true}"
+    },
+    {
+      "name": "v190 · Phase 2 1단계 단계 결과 표시에 [ChatGPT]·[Muse] 머리말 렌더 · 저장 결과는 원문 그대로(회귀 없음)",
+      "ok": true,
+      "detail": "{\"p1\": [{\"text\": \"[ChatGPT]\", \"speaker\": \"ChatGPT\"}], \"p3\": [\"[ChatGPT]\", \"[Muse]\"], \"raw\": \"[요구사항 분석 · ChatGPT]\\n\\n목표: /fx/ 「렌즈 설계」 탭에\"}"
+    },
+    {
+      "name": "v190 · Phase 1 ① 기존 SEED_TEAM(Pickle 1/2 포함) 저장 데이터는 그대로 두고 없는 프리셋 id(까비·까바·키링)만 merge · Muse 중복 없음",
+      "ok": true,
+      "detail": "{\"len\": 9, \"p1\": \"Pickle 1 (사용자 수정)\", \"p1model\": \"Pickle Code Agent 사용자값\", \"added\": [\"까비\", \"까바\", \"키링\"]}"
+    },
+    {
+      "name": "v190 · overflow @390 · AI 회의실(#/meeting) 안건 선택·11개 항목·미리보기",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "v190 · overflow @390 · AI 팀 카드(6종 상태·담당 프로젝트·권한)",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
       "name": "overflow @390 · dashboard",
       "ok": true,
       "detail": "overflow=0px"
@@ -1146,6 +1261,11 @@
     },
     {
       "name": "overflow @390 · github",
+      "ok": true,
+      "detail": "overflow=0px"
+    },
+    {
+      "name": "overflow @390 · meeting",
       "ok": true,
       "detail": "overflow=0px"
     },
@@ -1210,14 +1330,14 @@
       "detail": "overflow=0px"
     },
     {
-      "name": "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.8.0이다",
+      "name": "?v= 캐시 버전이 index.html·styles.css·js/*.js에서 모두 같은 1.9.0이다",
       "ok": true,
-      "detail": "{\"html\": [\"1.8.0\", \"1.8.0\"], \"versions\": [\"1.8.0\"]}"
+      "detail": "{\"html\": [\"1.9.0\", \"1.9.0\"], \"versions\": [\"1.9.0\"]}"
     },
     {
       "name": "localStorage holds no token-like secret",
       "ok": true,
-      "detail": "278831 chars"
+      "detail": "285280 chars"
     },
     {
       "name": "sessionStorage only holds optional key slots (empty here)",

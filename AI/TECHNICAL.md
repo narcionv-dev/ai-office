@@ -186,6 +186,7 @@ ai-office/
 - **호출 (`llm.js` `callCodeEditRequest`)** — `providerOf`·`getMemberKey`·`resolveModel`로 API 멤버를 호출하고 시스템 지시문에 `CODE_EDIT_SYSTEM_RULE`을 붙인다. 키 없음·미지원 엔드포인트는 실제 오류로 표시하며 가짜 수정안을 만들지 않는다. `IDEM.newRunKey('codeedit')` 키를 `wf.ai.idemKey`·활동 로그에 남긴다.
 - **`[코드 작업 결과]` 템플릿** — `CODE_WORK_RESULT_TAG`·`CODE_WORK_RESULT_FIELDS`(요약·수정 파일·변경 이유·전체 수정 코드 또는 패치·테스트/검증 포인트)·`CODE_WORK_RESULT_FORMAT`. `parseCodeWorkResult(text)`가 `[담당 AI]`·`[Task]`·`[수정 파일]` 헤더와 1)~5) 섹션을 파싱하고, 4) 섹션(없으면 응답 전체)의 코드 펜스를 추출해 `codeKind`를 `file`(전체 코드) 또는 `patch`(통합 diff)로 구분한다. 템플릿이 아니면 `structured:false`로 정직하게 원문을 표시한다.
 - **편집기·Diff 자동 채움** — `parsed.codeKind === 'file'`이면 `matchFileEnding()`으로 원본의 줄바꿈 끝맺음에 맞춰 `wf.draft`에 채우고 기존 LCS Diff(`js/diff.js`)를 즉시 다시 그린다. `patch`는 자동으로 덮어쓰지 않고 패치 표시·복사만 한다(`[수정안에 넣기]` 비활성). 커밋은 자동으로 하지 않는다.
+  **검수 보강** — `codeWorkSections()`는 코드 펜스(```·~~~) 안의 `1) …` 번호 줄을 섹션 경계로 보지 않는다(문서·코드 안 번호 목록 때문에 전체 코드가 잘려 자동 채워지는 것을 방지). `wf-ai-request` 응답 대기 중 다른 파일로 전환하면(`ui.wf !== wf || wf.file !== requestFile`) 이전 파일의 응답을 현재 파일 `wf.draft`에 반영하지 않고 `CODE_EDIT_DONE`(미반영)으로만 기록한다.
 - **`scopeFiles` 밖 파일 경고** — `workflowScopeCheck(task, file)`이 정확 일치·디렉터리(`/`로 끝)·`*` 와일드카드로 범위를 판정하고 `outOfScope`·`label:'scopeFiles 외 파일'`을 돌려준다. 화면은 편집기 헤더·커밋 카드·AI 카드의 `.wf-scope-badge[data-scope-out]` 배지와 `.wf-scope-warn[data-scope-warning]` 공지로 표시하지만 **차단하지 않는다**. 커밋 확인 모달 문구·승인 레코드 summary에도 `scopeFiles 외 파일`을 넣어 한 번 더 확인한다.
 - **권한·담당 프로젝트 가드 (PR #8 메모 ④)** — `codeEditGuard(state, member, projectId, action)`:
   - `request`: `enabled`·`memberAssignedToProject()`·`canRead`·`canWrite`
@@ -276,11 +277,12 @@ ai-office/
 python3 tests/verify.py     # 로컬 서버 기동 → 헤드리스 검증 → 서버 종료
 ```
 
-- 1440×900·390×844(신규 v1.5.0·v1.6.0 화면은 360×640 추가)에서 11개 라우트(`#/meeting` 포함) 가로 넘침 0px, 콘솔/페이지 오류 0건, ES 모듈 13개 로드(2026-12-19 기준 287항목).
+- 1440×900·390×844(신규 v1.5.0·v1.6.0 화면은 360×640 추가)에서 11개 라우트(`#/meeting` 포함) 가로 넘침 0px, 콘솔/페이지 오류 0건, ES 모듈 13개 로드(2026-12-19 기준 291항목).
 - v1.10.0(Phase 6 + PR #8 메모 4건): `[코드 작업 결과]` 파서(전체 코드/패치)·scopeFiles 판정·`codeEditGuard`(canWrite/canReview/canCommit/담당 프로젝트/canMerge false)·`memberStatus` 오류 우선·`kkabi` 별칭 감지,
   워크플로 AI 수정 요청 카드·맥락 칩·`scopeFiles 외 파일` 경고 배지·화면 권한/커밋 가드, 모킹된 OpenAI 수정 요청 1건(원문·AI/MASTER.md 캐시·요구사항·LOCKED FILES·추가 지시·템플릿·Idempotency-Key),
   구조화 결과·편집기/Diff 자동 채움(+1/-1)·파일 링크·패치 미자동 적용, 확인 모달 경고·취소 거절·확인 후에만 브랜치/커밋/PR(merge 없음), 삭제한 시드 멤버 재추가 방지·legacy 1회 merge,
   병렬/비교 `.speaker-prefix` 중복 제거, 1440·390 AI 카드/결과 넘침 0px(총 267항목 → 287항목).
+- v1.10.0 검수 보강(까비): 파서 코드 펜스 안 `1) …` 번호 줄 오인 방지, XSS 이스케이프(응답 HTML·스크립트 미실행), 401 실패 경로(가짜 수정안 없음·draft 유지·키 마스킹·`CODE_EDIT_ERROR`), 응답 대기 중 파일 전환 경합(이전 응답 미반영), `codeEditGuard` canRead 검사 → 총 291항목.
 - v1.9.0(Phase 1 + Phase 2 1단계): 4인 프리셋·기존 시드 팀 보존 merge·담당 프로젝트/권한(canMerge 항상 false)·AI 상태 6종 파생(저장 필드 없음)·팀/대시보드 상태 표시·멤버 추가/편집 모달, `#/meeting` 라우트·내비 11개(기존 10개 유지)·Notion 안건 초안 11개 항목·phase/승인 이력 재사용·한줄 결론·클립보드 복사·`.md` 다운로드·프로젝트/Task 선택·카드 OUTPUT FORMAT `[이름]` 머리말·결과 표시 `.speaker-prefix`(저장 결과 원문 보존)·state/task `approvals` 초기화·stale PENDING 자동 거절·390px 회의실/팀 카드 넘침 0px.
 - v1.8.0(Phase 3): 12상태 정의·시드/legacy 마이그레이션, 전이표 허용/금지, 화면 변경/재계산과 이력·활동 로그,
   락 획득 4개·충돌 비탈취·강제 인수·해제, 작업 로그 MD 클립보드/다운로드, 승인 PENDING→REJECTED/APPROVED와 phase 전이,

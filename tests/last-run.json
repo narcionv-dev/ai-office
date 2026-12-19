@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-19T12:22:26",
+  "at": "2026-12-19T12:35:37",
   "ok": true,
   "results": [
     {
@@ -455,7 +455,7 @@
     {
       "name": "API 응답에 프로바이더·모델·토큰 메타가 기록된다",
       "ok": true,
-      "detail": "[{\"provider\": \"anthropic\", \"providerLabel\": \"Anthropic (Claude)\", \"memberId\": \"ai-claude-api\", \"memberName\": \"Claude (API)\", \"model\": \"claude-sonnet-4-20250514\", \"requestedModel\": \"claude-sonnet-4-20250514\", \"latencyMs\": 22, \"at\": \"2026-12-19T03:19:12.563Z\", \"stopReason\": \"end_turn\", \"inputTokens\": "
+      "detail": "[{\"provider\": \"anthropic\", \"providerLabel\": \"Anthropic (Claude)\", \"memberId\": \"ai-claude-api\", \"memberName\": \"Claude (API)\", \"model\": \"claude-sonnet-4-20250514\", \"requestedModel\": \"claude-sonnet-4-20250514\", \"latencyMs\": 18, \"at\": \"2026-12-19T03:32:21.684Z\", \"stopReason\": \"end_turn\", \"inputTokens\": "
     },
     {
       "name": "작업 화면에 API 응답 결과와 프로바이더/모델 메타가 보인다",
@@ -505,7 +505,7 @@
     {
       "name": "429 자동 폴백: Gemini 한도 → Groq로 이어서 성공, 결과 저장",
       "ok": true,
-      "detail": "{\"calls\": [\"gemini\", \"groq\"], \"run\": {\"provider\": \"groq\", \"providerLabel\": \"Groq\", \"memberId\": \"ai-groq-gpt-oss\", \"memberName\": \"Groq GPT-OSS (무료 개발)\", \"model\": \"openai/gpt-oss-120b\", \"requestedModel\": \"openai/gpt-oss-120b\", \"latencyMs\": 21, \"at\": \"2026-12-19T03:19:18.375Z\", \"stopReason\": \"stop\", \"inputTokens\": 9, \"out"
+      "detail": "{\"calls\": [\"gemini\", \"groq\"], \"run\": {\"provider\": \"groq\", \"providerLabel\": \"Groq\", \"memberId\": \"ai-groq-gpt-oss\", \"memberName\": \"Groq GPT-OSS (무료 개발)\", \"model\": \"openai/gpt-oss-120b\", \"requestedModel\": \"openai/gpt-oss-120b\", \"latencyMs\": 20, \"at\": \"2026-12-19T03:32:27.324Z\", \"stopReason\": \"stop\", \"inputTokens\": 9, \"out"
     },
     {
       "name": "폴백 이력이 응답 메타·활동 로그·화면에 남는다",
@@ -585,12 +585,12 @@
     {
       "name": "수정안 입력 → diff +2 / -1 즉시 갱신(색상 라인·단계 표시)",
       "ok": true,
-      "detail": "{\"stats\": [\"+2\", \"-1\"], \"add\": 2, \"del\": 1, \"stages\": [true, true, true, false], \"commitDisabled\": false, \"branch\": \"feature/update-app-20261219-1219\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
+      "detail": "{\"stats\": [\"+2\", \"-1\"], \"add\": 2, \"del\": 1, \"stages\": [true, true, true, false], \"commitDisabled\": false, \"branch\": \"feature/update-app-20261219-1232\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
     },
     {
       "name": "새 브랜치·커밋 메시지·PR 제목 자동 제안",
       "ok": true,
-      "detail": "{\"branch\": \"feature/update-app-20261219-1219\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
+      "detail": "{\"branch\": \"feature/update-app-20261219-1232\", \"message\": \"feat: app.js 업데이트 (AI OFFICE)\", \"title\": \"[AI OFFICE] app.js 업데이트\"}"
     },
     {
       "name": "원본 복원 → '변경 없음' + 커밋 비활성",
@@ -665,7 +665,7 @@
     {
       "name": "파일을 고르면 작업 결과가 수정안(diff)으로 들어가고 브랜치·PR 제목이 작업 기준으로 채워진다",
       "ok": true,
-      "detail": "{\"branch\": \"feature/app-task-20261210-001-20261219-1219\", \"title\": \"[TASK-20261210-001] 렌즈 설계 탭 DBL 슬라이더 마감 — 요구사항 분석\", \"diffRows\": 22}"
+      "detail": "{\"branch\": \"feature/app-task-20261210-001-20261219-1232\", \"title\": \"[TASK-20261210-001] 렌즈 설계 탭 DBL 슬라이더 마감 — 요구사항 분석\", \"diffRows\": 22}"
     },
     {
       "name": "overflow @390 · GitHub 워크플로(파일·에디터·diff)",
@@ -710,7 +710,7 @@
     {
       "name": "v150 · 단계별 피드백 재실행(API): 지시 + 직전 결과를 프롬프트에 넣고 실제 호출로 결과 갱신",
       "ok": true,
-      "detail": "{\"rev\": {\"attempt\": 3, \"at\": \"2026-12-19T03:20:02.558Z\", \"comment\": \"REVISION-COMMENT: 390px에서 카드 간격을 12px로 줄여줘\", \"source\": \"API_REVISION\", \"providerLabel\": \"Google Gemini\", \"model\": \"gemini-2.5-flash\", \"previousLength\": 15, \"length\": 14}, \"after\": \"WAITING\"}"
+      "detail": "{\"rev\": {\"attempt\": 3, \"at\": \"2026-12-19T03:33:12.320Z\", \"comment\": \"REVISION-COMMENT: 390px에서 카드 간격을 12px로 줄여줘\", \"source\": \"API_REVISION\", \"providerLabel\": \"Google Gemini\", \"model\": \"gemini-2.5-flash\", \"previousLength\": 15, \"length\": 14}, \"after\": \"WAITING\"}"
     },
     {
       "name": "v150 · 단계별 피드백 재실행(MANUAL): 수정 카드 복사·붙여넣기로 결과 갱신",
@@ -780,7 +780,7 @@
     {
       "name": "v160 · PIN으로 API 키를 AIOFFICE-KEY:1: 1줄로 내보낸다(형식·길이)",
       "ok": true,
-      "detail": "434자 · AIOFFICE-KEY:1:KGcF2_cpDvGGeHdNZN5…"
+      "detail": "434자 · AIOFFICE-KEY:1:Q-nARsI_BMsuL0U2ivW…"
     },
     {
       "name": "v160 · 번들에는 평문 키가 없고, localStorage·백업 JSON에도 키가 들어가지 않는다",
@@ -795,7 +795,7 @@
     {
       "name": "v160 · 올바른 PIN으로 불러오면 키가 sessionStorage에만 복원된다",
       "ok": true,
-      "detail": "{\"tone\": \"ok\", \"text\": \"✓\\n키 2개를 sessionStorage에 불러왔습니다 (번들 2026.12.19 12:20).\\n키 저장\\nGemini (무료 API)\\nGemini\\n키 저장\\nGroq (무료 API)\\nGroq\"}"
+      "detail": "{\"tone\": \"ok\", \"text\": \"✓\\n키 2개를 sessionStorage에 불러왔습니다 (번들 2026.12.19 12:33).\\n키 저장\\nGemini (무료 API)\\nGemini\\n키 저장\\nGroq (무료 API)\\nGroq\"}"
     },
     {
       "name": "v160 · #/dashboard 오늘의 무료 API 상태판: 무료 프로바이더별 연결됨/키 있음/폴백 가능",
@@ -823,7 +823,7 @@
       "detail": [
         "[까바]",
         "## TASK-20261219-006 · 1단계 요구사항 분석 — 단계 결과",
-        "> AI OFFICE · 까비오피스 · 작성 까바 · 2026.12.19 12:20"
+        "> AI OFFICE · 까비오피스 · 작성 까바 · 2026.12.19 12:33"
       ]
     },
     {
@@ -952,12 +952,12 @@
     {
       "name": "v170 · ① 로컬 브리지 호출 — Bearer owner.key · 모델 ID · 작업 카드 본문 · Idempotency-Key 헤더",
       "ok": true,
-      "detail": "{\"state\": \"DONE\", \"hdr\": \"aioffice-step-805d8d52-9cb4-4470-9373-4a\", \"model\": \"probe-model\"}"
+      "detail": "{\"state\": \"DONE\", \"hdr\": \"aioffice-step-9615d2cc-a17b-4ac3-af70-07\", \"model\": \"probe-model\"}"
     },
     {
       "name": "v170 · ③ 결과 화면에 Idempotency-Key와 '헤더로 보냄' 표시가 남는다",
       "ok": true,
-      "detail": "aioffice-step-805d8d52-9cb4-4470-9373-4abab74d"
+      "detail": "aioffice-step-9615d2cc-a17b-4ac3-af70-07832ece"
     },
     {
       "name": "v170 · ③ 전송 중에는 버튼이 잠기고, 한 번 더 눌러도 같은 카드를 두 번 보내지 않는다",
@@ -987,17 +987,17 @@
     {
       "name": "v170 · ② 비교 표에 지연·길이 지표와 '가장 빠름/가장 긴 답변' 요약이 실제 응답 값으로 붙는다",
       "ok": true,
-      "detail": "[\"0.0s · 120자 · HTTP 200\", \"— · — · HTTP 500\", \"0.0s · 14자 · HTTP 200\"] | 응답 2/3 · 오류 1\n가장 빠름 Picklimation (로컬) 0.0s\n가장 긴 답변 Gemini (무료 API) 120자\n아직 채택한 답변이 없습니다"
+      "detail": "[\"0.0s · 120자 · HTTP 200\", \"— · — · HTTP 500\", \"0.0s · 14자 · HTTP 200\"] | 응답 2/3 · 오류 1\n가장 빠름 Gemini (무료 API) 0.0s\n가장 긴 답변 Gemini (무료 API) 120자\n아직 채택한 답변이 없습니다"
     },
     {
       "name": "v170 · ③ 비교 실행도 멤버별 Idempotency-Key를 쓰고, 로컬 브리지에만 헤더로 보낸다",
       "ok": true,
-      "detail": "{\"local\": \"aioffice-compare-a9147c33-\", \"gem\": \"-\"}"
+      "detail": "{\"local\": \"aioffice-compare-d4345963-\", \"gem\": \"-\"}"
     },
     {
       "name": "v170 · ② [이 답변 채택] — 고른 답변이 단계 결과가 되고 어느 멤버를 채택했는지 남는다",
       "ok": true,
-      "detail": "{\"applied\": {\"memberId\": \"ai-gemini-api\", \"name\": \"Gemini (무료 API)\", \"at\": \"2026-12-19T03:21:13.545Z\", \"applied\": \"RESULT\", \"key\": \"aioffice-compare-a9147c33-2cc2-4117-b941-72b57b254333:1\"}, \"result\":"
+      "detail": "{\"applied\": {\"memberId\": \"ai-gemini-api\", \"name\": \"Gemini (무료 API)\", \"at\": \"2026-12-19T03:34:20.890Z\", \"applied\": \"RESULT\", \"key\": \"aioffice-compare-d4345963-3ce2-451c-ad94-da1a89a92d0b:1\"}, \"result\":"
     },
     {
       "name": "v170 · ② 비교 모드는 2~4명만 — 5번째 선택은 막히고, 1명이면 실행 버튼이 잠긴다",
@@ -1077,7 +1077,7 @@
     {
       "name": "v180 · 커밋 확인 모달이 승인 레코드(PENDING·COMMIT·PR·대상)를 남기고 phase를 승인 대기로 옮긴다",
       "ok": true,
-      "detail": "{\"count\": 2, \"kinds\": [\"COMMIT\", \"PR\"], \"kind\": \"PR\", \"status\": \"PENDING\", \"target\": \"narcionv-dev/kkabi-office · js/app.js · 새 브랜치 feature/app-task-20261210-001-20261219-1221 → main\", \"phase\": \"WAITING_APPROVAL\", \"modal\": \"ℹ️\\nnarcionv-dev/kkabi-office · js/app.js · 새 브랜치 feature/app-task-20261210-"
+      "detail": "{\"count\": 2, \"kinds\": [\"COMMIT\", \"PR\"], \"kind\": \"PR\", \"status\": \"PENDING\", \"target\": \"narcionv-dev/kkabi-office · js/app.js · 새 브랜치 feature/app-task-20261210-001-20261219-1234 → main\", \"phase\": \"WAITING_APPROVAL\", \"modal\": \"ℹ️\\nnarcionv-dev/kkabi-office · js/app.js · 새 브랜치 feature/app-task-20261210-"
     },
     {
       "name": "v180 · 확인 모달을 취소하면 승인이 '거절'로 기록되고 phase가 실제 상태로 돌아온다",
@@ -1240,9 +1240,14 @@
       "detail": "{\"out\": {\"linked\": true, \"inScope\": false, \"outOfScope\": true, \"label\": \"scopeFiles 외 파일\", \"scopeFiles\": [\"fx/index.html\", \"fx/index.css\", \"fx/lens-design.js\", \"sw.js\"]}, \"in\": true}"
     },
     {
-      "name": "v1100 · PR #8 메모 ④ codeEditGuard — canWrite/canReview/canCommit/담당 프로젝트 가드 + canMerge 항상 false",
+      "name": "v1100 · PR #8 메모 ④ codeEditGuard — canRead/canWrite/canReview/canCommit/담당 프로젝트 가드 + canMerge 항상 false",
       "ok": true,
-      "detail": "{\"noWrite\": \"NO_WRITE_PERMISSION\", \"assign\": \"PROJECT_NOT_ASSIGNED\", \"ok\": true}"
+      "detail": "{\"noWrite\": \"NO_WRITE_PERMISSION\", \"noRead\": \"NO_READ_PERMISSION\", \"assign\": \"PROJECT_NOT_ASSIGNED\", \"ok\": true}"
+    },
+    {
+      "name": "v1100 · Phase 6 [코드 작업 결과] 파서 경계 — 코드 블록 안의 '1) …' 번호 줄을 섹션으로 오인하지 않고 전체 코드를 그대로 추출",
+      "ok": true,
+      "detail": "{\"kind\": \"file\", \"code\": \"# 제목\\n1) 첫 항목\\n2) 둘째 항목\", \"tests\": \"전체 코드 유지\"}"
     },
     {
       "name": "v1100 · PR #8 메모 ① memberStatus — 여러 Task에 걸린 단계 중 FAILED/apiError를 WORKING보다 우선 ERROR로 표시",
@@ -1272,7 +1277,7 @@
     {
       "name": "v1100 · Phase 6 AI 수정 요청 — 요청 본문에 현재 파일 원문·프로젝트 기억(AI/MASTER.md 캐시)·Task 요구사항·LOCKED FILES·추가 지시·[코드 작업 결과] 템플릿이 들어간다",
       "ok": true,
-      "detail": "{\"system\": \"v110 테스트 빌더 지시문\\n\\n코드 수정 요청을 받는다. 현재 파일 원문과 프로젝트 기억·요구사항을 지키고, 기존 기능을 깨지 않는 최소 수정만 하세요. 응답은 반드시 [코드 작업\", \"userLen\": 3838, \"idem\": \"aioffice-codeedit-22413ca8-8f16-425a-b81e-60b11bb9d8fa\", \"error\": \"\", \"calls\": 1}"
+      "detail": "{\"system\": \"v110 테스트 빌더 지시문\\n\\n코드 수정 요청을 받는다. 현재 파일 원문과 프로젝트 기억·요구사항을 지키고, 기존 기능을 깨지 않는 최소 수정만 하세요. 응답은 반드시 [코드 작업\", \"userLen\": 3838, \"idem\": \"aioffice-codeedit-6bde31b1-68fc-454a-977e-94de5174a2d2\", \"error\": \"\", \"calls\": 1}"
     },
     {
       "name": "v1100 · Phase 6 [코드 작업 결과] 화면·자동 채움 — 템플릿 5항목 구조화 + 반환 코드가 편집기·LCS Diff에 채워지고(+1/-1) GitHub 파일 링크 표시",
@@ -1308,6 +1313,21 @@
       "name": "v1100 · Phase 6 패치 응답 — 통합 diff 패치로 분류해 자동 적용하지 않고(편집기 원본 유지·적용 버튼 비활성) 패치 내용으로 표시",
       "ok": true,
       "detail": "{\"kind\": \"patch\", \"applyDisabled\": true, \"diff\": \"+0\\n-0\\n9줄 유지 · 9줄 비교\\n변경 없음 — 원본과 동일합니다.\"}"
+    },
+    {
+      "name": "v1100 · Phase 6 XSS — [코드 작업 결과]의 HTML·스크립트 태그는 이스케이프되어 실행되지 않고 원문 텍스트로만 보인다",
+      "ok": true,
+      "detail": "{\"injected\": 0, \"xss\": null, \"xss2\": null}"
+    },
+    {
+      "name": "v1100 · Phase 6 AI 수정 요청 실패(401) — 실제 오류만 표시(가짜 수정안 없음)·draft 유지·키 값 마스킹·CODE_EDIT_ERROR 기록",
+      "ok": true,
+      "detail": "{\"code\": \"AUTH\", \"status\": \"error\", \"hasResult\": false, \"btnDisabled\": false}"
+    },
+    {
+      "name": "v1100 · Phase 6 응답 도중 다른 파일로 전환 — 이전 파일의 AI 응답이 현재 파일 수정안에 덮어쓰지 않고 CODE_EDIT_DONE(미반영) 기록",
+      "ok": true,
+      "detail": "{\"file\": \"README.md\", \"aiNone\": true, \"draft\": \"# mock readme\\nline two\\n\", \"act\": \"CODE_EDIT_DONE:js/app.js — GPT 테스트 코드 수정 응답(422자)을 받았지만 다른 파일로 전환되어 수정안에 반영하지 않았습니다.\"}"
     },
     {
       "name": "v1100 · PR #8 메모 ② 삭제한 기본 시드(Kling)·프리셋(까바) 멤버가 새로고침 후에도 재추가되지 않는다(teamSeedMerged)",

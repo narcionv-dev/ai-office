@@ -34,6 +34,7 @@
 - **변경 이유**: 까바·까비 합의 `ai-office` 1단계 정적 구조 세 번째 작업 — 갭 분석 Phase 6(코드 분석·수정 요청·Diff 자동 연결) + PR #8 비차단 메모 4건
 - **테스트 결과**: `python3 -u tests/verify.py` **ALL PASS (287/287)** — v1.10.0 검사 20개 추가([코드 작업 결과] 파서·scopeFiles·codeEditGuard·memberStatus 오류 우선·kkabi 감지·AI 수정 요청 카드/맥락/경고 배지/화면 가드/커밋 가드·모킹된 수정 요청 1건과 구조화 결과·Diff 자동 채움·파일 링크·패치 미자동 적용·확인 모달 경고·취소 거절·확인 후에만 커밋/PR(merge 없음)·삭제한 시드 멤버 재추가 방지·legacy 1회 merge·speaker-prefix 중복 제거·1440/390 넘침 0px). 1440×900·390×844 가로 넘침 0px · 콘솔/페이지 오류 0건 · 스크린샷 `work/ai-office-v1100-shots/ai-office-v1100-code-result-*.png`
 - **주의사항**: `ai_office_state_v1` 스키마 그대로(새 상태는 `meta.teamSeedMerged`만 추가, 기존 state 필드는 선택·보존). 코드 수정 요청은 실제 API 키(sessionStorage)가 있는 API 멤버만 호출하며, 결과는 사용자가 편집기·Diff에서 검토한 뒤 확인 모달로만 커밋된다. 통합 diff 패치는 자동 적용하지 않는다. 파일 락은 여전히 단일 브라우저 락이다.
+- **검수 보강 (2026-12-19, 까비)**: ① `codeWorkSections()`가 코드 펜스(```·~~~) 안의 `1) …` 같은 번호 줄을 섹션 머리말로 오인하지 않게 보강 — 문서·코드 안 번호 목록 때문에 전체 코드가 잘려 수정안에 자동 채워지던 경계를 막음. ② `wf-ai-request` 응답 대기 중 다른 파일로 전환하면 이전 파일의 AI 응답이 현재 파일 수정안을 덮어쓰지 않고 `CODE_EDIT_DONE`(미반영)으로만 기록. `tests/verify.py`에 파서 경계·XSS 이스케이프·401 실패 경로(가짜 수정안 없음·draft 유지·키 마스킹)·응답 중 파일 전환 경합·`codeEditGuard` canRead 검사 추가 → **ALL PASS (291/291)**.
 
 ## 2026-12-19 (v1.9.0 — Phase 1: AI 멤버 관리·6종 상태 + Phase 2 1단계: AI 회의실·[이름] 머리말, 까바)
 - **날짜**: 2026-12-19

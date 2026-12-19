@@ -488,10 +488,11 @@ AI OFFICE가 대신 만들어 주지 않습니다.
 python3 tests/verify.py      # 로컬 서버 기동 → 1440×900 / 390×844 헤드리스 검증 → 서버 종료
 ```
 
-검증 항목(287개, GitHub 실데이터 경로 포함 — 비인증 한도 시 AI/ 문서 검사 SKIP): JS 모듈 로드(13개), 콘솔/페이지 오류 0건, 두 뷰포트(1440×900·390×844, 신규 UI는 360×640 추가) 가로 넘침 0px,
+검증 항목(291개, GitHub 실데이터 경로 포함 — 비인증 한도 시 AI/ 문서 검사 SKIP): JS 모듈 로드(13개), 콘솔/페이지 오류 0건, 두 뷰포트(1440×900·390×844, 신규 UI는 360×640 추가) 가로 넘침 0px,
 **v1.10.0(Phase 6 + PR #8 메모 4건): [코드 작업 결과] 템플릿·파서(전체 코드/패치), scopeFiles 판정(포함·밖), codeEditGuard(canWrite/canReview/canCommit/담당 프로젝트/canMerge false), memberStatus 오류 우선, kkabi 별칭 감지,
 워크플로 AI 수정 요청 카드·맥락 칩·`scopeFiles 외 파일` 경고 배지, 화면 권한 가드와 커밋 가드, 모킹된 수정 요청 1건(원문·AI/MASTER.md 캐시·Task 요구사항·LOCKED FILES·추가 지시·템플릿·Idempotency-Key), 결과 5항목 구조화와 편집기·Diff 자동 채움(+1/-1), 패치 미자동 적용,
-승인 모달 경고·취소 거절·확인 후에만 브랜치·커밋·PR(merge 없음), 삭제한 시드 멤버 재추가 방지·legacy 1회 merge, 병렬/비교 speaker-prefix 중복 제거, 1440·390 AI 카드/결과 넘침 0px**,
+승인 모달 경고·취소 거절·확인 후에만 브랜치·커밋·PR(merge 없음), 삭제한 시드 멤버 재추가 방지·legacy 1회 merge, 병렬/비교 speaker-prefix 중복 제거, 1440·390 AI 카드/결과 넘침 0px,
+**검수 보강: 코드 펜스 안 번호 줄 파서 경계, XSS 이스케이프, 401 실패 경로(가짜 수정안 없음·키 마스킹), 응답 중 파일 전환 경합 미반영, codeEditGuard canRead**,
 **v1.9.0: 4인 프리셋·기존 시드 팀 보존 merge·담당 프로젝트·권한(canMerge 항상 false)·AI 상태 6종 파생(저장 필드 없음)·팀/대시보드 상태 표시·멤버 추가/편집 모달,
 `#/meeting` 라우트·내비 11개·Notion 안건 초안 11개 항목·phase/승인 이력 재사용·한줄 결론·클립보드 복사·`.md` 저장·프로젝트/Task 선택·`[이름]` 머리말(카드 OUTPUT FORMAT·결과 표시)·
 state/task approvals 초기화·stale PENDING 자동 거절·390px 회의실/팀 카드 넘침 0px**,

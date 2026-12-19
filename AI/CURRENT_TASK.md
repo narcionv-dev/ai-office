@@ -12,7 +12,8 @@
 - **Status**: 구현·검증 완료 — 브랜치 `feat/phase6-code-edit-requests`, PR 까비 검수·병합 대기(자동 merge 금지)
 - **핵심 구현**: `js/workflow.js`(`CODE_WORK_RESULT_*`·`buildCodeEditPrompt`·`parseCodeWorkResult`·`matchFileEnding`·`workflowScopeCheck`·`codeEditGuard`), `js/llm.js`(`callCodeEditRequest`·`CODE_EDIT_SYSTEM_RULE`), `js/github.js`(`fileUrl`),
   `js/data.js`(`memberStatus` 오류 우선·`meta.teamSeedMerged` migrate), `js/planner.js`(`maskProjectWords` AI 별칭 보호), `js/app.js`(`wfAiPanel`·`wf-ai-request`·`wf-ai-apply`·`wf-commit` 가드·scope 경고·`hasSpeakerHead`), `styles.css`
-- **검증**: `python3 -u tests/verify.py` **ALL PASS (287/287)** — v1.10.0 검사 20개 추가 · 캐시 버전 `1.10.0` 일괄(ES 모듈 13개) · 1440×900·390×844 가로 넘침 0px · 콘솔/페이지 오류 0건 · 스크린샷 `work/ai-office-v1100-shots/ai-office-v1100-code-result-*.png`
+- **검증**: `python3 -u tests/verify.py` **ALL PASS (291/291)** — v1.10.0 검사 20개 + 검수 보강 4개(파서 코드 펜스 경계·XSS 이스케이프·401 실패 경로·응답 중 파일 전환 경합, canRead 가드는 기존 검사에 포함) · 캐시 버전 `1.10.0` 일괄(ES 모듈 13개) · 1440×900·390×844 가로 넘침 0px · 콘솔/페이지 오류 0건 · 스크린샷 `work/ai-office-v1100-shots/ai-office-v1100-code-result-*.png`
+- **검수 보강 (까비)**: `codeWorkSections()` 코드 펜스 안 번호 줄 오인 방지 · `wf-ai-request` 응답 중 다른 파일로 전환 시 이전 응답 미반영(CODE_EDIT_DONE 기록)
 - **Next**: 까비 검수·병합 후 Pages 배포 확인. Phase 7(Diff 요약 카드)·Phase 8(PR 체크/배포 상태)·Phase 2 2단계(Notion API 실연동)는 이후 작업
 
 ---

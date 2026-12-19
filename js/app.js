@@ -5908,6 +5908,10 @@ const actions = {
       return;
     }
     const task = wfLinkedTask(wf);
+    // v1.10.0 검수 보강 — 응답 대기 중 다른 파일로 바꿨다면 그 응답을 현재 파일 수정안에 덮어쓰지 않는다.
+    const requestFile = wf.file;
+    const requestProjectId = p.id;
+    const isStaleResponse = () => ui.wf !== wf || wf.file !== requestFile || ui.ghProjectId !== requestProjectId;
     const step = task && wf.fromStep ? (task.steps || []).find((s) => s.index === Number(wf.fromStep)) : null;
     const prompt = W.buildCodeEditPrompt({
       task,
@@ -5947,6 +5951,19 @@ const actions = {
         idempotencyKey: idemKey,
         forceIdempotencyHeader: state.settings.idempotencyHeader === true,
       });
+      if (isStaleResponse()) {
+        member.apiStatus = API_STATUS.CONNECTED;
+        W.activityPush(state, {
+          type: 'CODE_EDIT_DONE',
+          level: 'warn',
+          actor: member.id,
+          taskId: task ? task.id : null,
+          message: `${requestFile} — ${member.name} 코드 수정 응답(${out.text.length.toLocaleString()}자)을 받았지만 다른 파일로 전환되어 수정안에 반영하지 않았습니다.`,
+        });
+        save();
+        toast(`${requestFile} AI 수정 응답을 받았지만 파일이 바뀌어 현재 파일에는 반영하지 않았습니다.`, 'warn');
+        return;
+      }
       const parsed = W.parseCodeWorkResult(out.text);
       let applied = false;
       let applyNote = '';
@@ -5989,6 +6006,18 @@ const actions = {
       toast(`AI 코드 수정 결과를 받았습니다 — ${applyNote}`, applied ? 'ok' : 'warn');
     } catch (err) {
       const message = LLM.redactKey((err && err.message) || '알 수 없는 오류', LLM.getMemberKey(member.id));
+      if (isStaleResponse()) {
+        W.activityPush(state, {
+          type: 'CODE_EDIT_ERROR',
+          level: 'err',
+          actor: member.id,
+          taskId: task ? task.id : null,
+          message: `${requestFile} — ${member.name} 코드 수정 요청 실패 (${(err && err.code) || 'ERROR'}): ${message} (다른 파일로 전환되어 현재 파일에는 표시하지 않음)`,
+        });
+        save();
+        toast(`${requestFile} AI 수정 요청 실패: ${message}`, 'err');
+        return;
+      }
       if (err && err.code !== 'NO_KEY') member.apiStatus = API_STATUS.ERROR;
       wf.ai = {
         status: 'error',

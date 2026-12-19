@@ -1877,7 +1877,15 @@ export function buildCodeEditPrompt({ task = null, project = null, file = '', or
 
 function codeWorkSections(lines) {
   const marks = [];
+  // v1.10.0 검수 보강 — 코드 펜스(```·~~~) 안의 "1) …" 같은 번호 줄은 섹션 머리말이 아니다.
+  // (문서·코드 안의 번호 목록을 섹션 경계로 오인해 전체 코드가 잘려 자동 채워지는 것을 막는다)
+  let inFence = false;
   lines.forEach((line, i) => {
+    if (/^\s*(?:```|~~~)/.test(line)) {
+      inFence = !inFence;
+      return;
+    }
+    if (inFence) return;
     const m = line.match(/^\s*(?:\*\*)?([1-5])\)\s*(?:\*\*)?\s*(.*)$/);
     if (m) marks.push({ n: Number(m[1]), idx: i, rest: m[2] || '' });
   });

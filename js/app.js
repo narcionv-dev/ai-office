@@ -60,20 +60,20 @@ import {
   memberProjects,
   memberAssignedToProject,
   TEAM_PRESETS,
-} from './data.js?v=1.11.0';
-import { planTask, PLAN_SAMPLES } from './planner.js?v=1.11.0';
-import * as W from './workflow.js?v=1.11.0';
-import * as GH from './github.js?v=1.11.0';
-import * as LLM from './llm.js?v=1.11.0';
-import * as D from './diff.js?v=1.11.0';
-import * as KEYS from './keyshare.js?v=1.11.0';
-import * as RELAY from './relay.js?v=1.11.0';
-import * as IDEM from './idem.js?v=1.11.0';
-import * as LOCKS from './locks.js?v=1.11.0';
-import * as NOTION from './notion.js?v=1.11.0';
-import * as REVIEW from './review.js?v=1.11.0';
-import * as COST from './cost.js?v=1.11.0';
-import * as ORCH from './orchestrator.js?v=1.11.0';
+} from './data.js?v=1.11.1';
+import { planTask, PLAN_SAMPLES } from './planner.js?v=1.11.1';
+import * as W from './workflow.js?v=1.11.1';
+import * as GH from './github.js?v=1.11.1';
+import * as LLM from './llm.js?v=1.11.1';
+import * as D from './diff.js?v=1.11.1';
+import * as KEYS from './keyshare.js?v=1.11.1';
+import * as RELAY from './relay.js?v=1.11.1';
+import * as IDEM from './idem.js?v=1.11.1';
+import * as LOCKS from './locks.js?v=1.11.1';
+import * as NOTION from './notion.js?v=1.11.1';
+import * as REVIEW from './review.js?v=1.11.1';
+import * as COST from './cost.js?v=1.11.1';
+import * as ORCH from './orchestrator.js?v=1.11.1';
 
 /* ── State ───────────────────────────────────────────────────────────────── */
 
@@ -2034,9 +2034,194 @@ function cardField(node, inputName) {
   return el ? el.value : '';
 }
 
+/** 워크플로 AI 코드 수정 요청 프롬프트(현재 파일 원문·프로젝트 기억·Task·LOCKED FILES·추가 지시). */
+function wfCodeEditPrompt(p, wf, member) {
+  const task = wfLinkedTask(wf);
+  const step = task && wf.fromStep ? (task.steps || []).find((s) => s.index === Number(wf.fromStep)) : null;
+  return W.buildCodeEditPrompt({
+    task,
+    project: p,
+    file: wf.file,
+    original: wf.original,
+    branch: wf.branch,
+    state,
+    member,
+    instruction: wf.aiInstruction || '',
+    step,
+  });
+}
+
+/**
+ * v1.11.1 (PR #10 메모 ①) — 워크플로 AI 코드 수정 요청도 실행 전 예상 비용이 세션 누적과 함께
+ * 경고 상한을 넘으면 approvalConfirm(COST_INCREASE) 확인 모달을 먼저 연다. 취소 시 호출 0건.
+ */
+function budgetConfirmCodeEdit(p, wf, member, prompt) {
+  const prov = LLM.providerOf(member);
+  const est = COST.estimateCallCost({
+    providerId: prov ? prov.id : '',
+    model: LLM.resolveModel(member),
+    provider: prov,
+    promptText: prompt,
+    maxTokens: LLM.MAX_TOKENS,
+  });
+  const check = COST.budgetCheck(state, est, { since: ui.sessionStartedAt });
+  if (!check.exceeded) return false;
+  approvalConfirm({
+    task: wfLinkedTask(wf),
+    kinds: ['COST_INCREASE'],
+    summary: `${wf.file} AI 코드 수정 요청 — 예상 ${COST.formatUsd(est.costUsd)} (세션 누적 ${COST.formatUsd(check.soFarUsd)} → 예상 ${COST.formatUsd(check.projectedUsd)}, 상한 ${COST.formatUsd(check.warnUsd)})`,
+    target: `${wf.file} · ${member.name}`,
+    title: '예상 비용 경고 — 예산 상한 초과',
+    message: `이 코드 수정 요청의 예상 비용은 ${COST.formatUsd(est.costUsd)}(${est.kindLabel})이고, 세션 누적 예상 비용은 ${COST.formatUsd(check.projectedUsd)}로 경고 상한 ${COST.formatUsd(check.warnUsd)}을 넘습니다(로컬 추정치). 계속 요청하시겠습니까?`,
+    confirmLabel: '확인 — 이번 요청 계속',
+    action: 'do-codeedit-budget-run',
+    dataset: { project: p.id, member: member.id, file: wf.file },
+  });
+  return true;
+}
+
+/** AI 코드 수정 요청 실제 실행(프롬프트 준비 후 — 가드·예산 확인을 마친 뒤에만 호출). */
+async function sendWfCodeEditRequest(p, wf, member, prompt) {
+  const task = wfLinkedTask(wf);
+  // v1.10.0 검수 보강 — 응답 대기 중 다른 파일로 바꿨다면 그 응답을 현재 파일 수정안에 덮어쓰지 않는다.
+  const requestFile = wf.file;
+  const requestProjectId = p.id;
+  const isStaleResponse = () => ui.wf !== wf || wf.file !== requestFile || ui.ghProjectId !== requestProjectId;
+  const step = task && wf.fromStep ? (task.steps || []).find((s) => s.index === Number(wf.fromStep)) : null;
+  const idemKey = IDEM.newRunKey('codeedit');
+  wf.ai = {
+    status: 'running',
+    memberId: member.id,
+    memberName: member.name,
+    providerLabel: LLM.providerLabel(member),
+    model: LLM.resolveModel(member),
+    at: nowIso(),
+    idemKey,
+    promptChars: prompt.length,
+  };
+  W.activityPush(state, {
+    type: 'CODE_EDIT_REQUESTED',
+    level: 'info',
+    actor: member.id,
+    taskId: task ? task.id : null,
+    message: `${wf.file} — ${member.name}(${LLM.providerLabel(member)})에게 AI 코드 수정 요청을 보냈습니다 (프롬프트 ${prompt.length.toLocaleString()}자 · Idempotency-Key ${idemKey}).`,
+  });
+  save();
+  render();
+  try {
+    const out = await LLM.callCodeEditRequest({
+      member,
+      prompt,
+      idempotencyKey: idemKey,
+      forceIdempotencyHeader: state.settings.idempotencyHeader === true,
+    });
+    if (isStaleResponse()) {
+      member.apiStatus = API_STATUS.CONNECTED;
+      W.activityPush(state, {
+        type: 'CODE_EDIT_DONE',
+        level: 'warn',
+        actor: member.id,
+        taskId: task ? task.id : null,
+        message: `${requestFile} — ${member.name} 코드 수정 응답(${out.text.length.toLocaleString()}자)을 받았지만 다른 파일로 전환되어 수정안에 반영하지 않았습니다.`,
+      });
+      save();
+      toast(`${requestFile} AI 수정 응답을 받았지만 파일이 바뀌어 현재 파일에는 반영하지 않았습니다.`, 'warn');
+      return;
+    }
+    const parsed = W.parseCodeWorkResult(out.text);
+    let applied = false;
+    let applyNote = '';
+    if (parsed.code && parsed.codeKind === 'file') {
+      const nextDraft = W.matchFileEnding(parsed.code, wf.original);
+      if (nextDraft !== wf.draft) applied = true;
+      wf.draft = nextDraft;
+      applyNote = '전체 수정 코드를 수정안 에디터·Diff에 채웠습니다.';
+    } else if (parsed.code && parsed.codeKind === 'patch') {
+      applyNote = '통합 diff 패치로 받았습니다 — 자동 적용하지 않으니 복사해 직접 적용하세요.';
+    } else {
+      applyNote = '응답에서 적용할 코드 블록을 찾지 못했습니다 — 원문을 확인하세요.';
+    }
+    member.apiStatus = API_STATUS.CONNECTED;
+    // v1.11.0 (Phase 10) — 코드 수정 요청도 누적 예상 비용에 기록
+    COST.recordUsage(state, {
+      taskId: task ? task.id : '',
+      memberId: member.id,
+      memberName: member.name,
+      providerId: out.providerId,
+      providerLabel: out.providerLabel,
+      model: out.model,
+      provider: LLM.providerOf(member),
+      inputTokens: (out.usage && out.usage.inputTokens) || 0,
+      outputTokens: (out.usage && out.usage.outputTokens) || 0,
+      source: 'codeedit',
+    });
+    wf.ai = {
+      status: 'done',
+      memberId: member.id,
+      memberName: member.name,
+      providerLabel: out.providerLabel,
+      model: out.model,
+      latencyMs: out.latencyMs,
+      usage: out.usage,
+      stopReason: out.stopReason,
+      idemKey,
+      at: nowIso(),
+      raw: out.text,
+      parsed,
+      applied,
+      applyNote,
+    };
+    W.activityPush(state, {
+      type: 'CODE_EDIT_DONE',
+      level: 'success',
+      actor: member.id,
+      taskId: task ? task.id : null,
+      message: `${wf.file} — ${member.name} 코드 수정 결과 수신 (${out.text.length.toLocaleString()}자 · ${parsed.structured ? '[코드 작업 결과] 템플릿' : '템플릿 외 응답'}${parsed.codeKind ? ` · ${parsed.codeKind === 'patch' ? '패치' : '전체 코드'}` : ''}). ${applyNote}`,
+    });
+    save();
+    render();
+    toast(`AI 코드 수정 결과를 받았습니다 — ${applyNote}`, applied ? 'ok' : 'warn');
+  } catch (err) {
+    const message = LLM.redactKey((err && err.message) || '알 수 없는 오류', LLM.getMemberKey(member.id));
+    if (isStaleResponse()) {
+      W.activityPush(state, {
+        type: 'CODE_EDIT_ERROR',
+        level: 'err',
+        actor: member.id,
+        taskId: task ? task.id : null,
+        message: `${requestFile} — ${member.name} 코드 수정 요청 실패 (${(err && err.code) || 'ERROR'}): ${message} (다른 파일로 전환되어 현재 파일에는 표시하지 않음)`,
+      });
+      save();
+      toast(`${requestFile} AI 수정 요청 실패: ${message}`, 'err');
+      return;
+    }
+    if (err && err.code !== 'NO_KEY') member.apiStatus = API_STATUS.ERROR;
+    wf.ai = {
+      status: 'error',
+      code: (err && err.code) || 'ERROR',
+      statusCode: (err && err.status) || null,
+      memberId: member.id,
+      memberName: member.name,
+      idemKey,
+      error: message,
+      at: nowIso(),
+    };
+    W.activityPush(state, {
+      type: 'CODE_EDIT_ERROR',
+      level: 'err',
+      actor: member.id,
+      taskId: task ? task.id : null,
+      message: `${wf.file} — ${member.name} 코드 수정 요청 실패 (${wf.ai.code}): ${message}`,
+    });
+    save();
+    render();
+    toast(`코드 수정 요청 실패: ${message}`, 'err');
+  }
+}
+
 /**
  * v1.11.0 (Phase 9) — AI 자동 검수 요청.
- * canReview·담당 프로젝트 가드 → 키 확인 → 실제 호출 → [검수 결과] 파싱까지.
+ * canReview·담당 프로젝트 가드 → 키 확인 → 예산 상한 확인(v1.11.1) → 실제 호출 → [검수 결과] 파싱까지.
  * 실패·키 없음은 실제 오류를 card에 남기고, 가짜 판정을 만들지 않는다.
  */
 async function runReviewAi(task, member, opts = {}) {
@@ -2082,6 +2267,37 @@ async function runReviewAi(task, member, opts = {}) {
   const wfUse = opts.wf && opts.wf.fromTask === task.id ? opts.wf : null;
   const ctx = reviewPromptContext(task, wfUse);
   const prompt = REVIEW.buildReviewPrompt({ task, project: p, state, member, ...ctx });
+  // v1.11.1 (PR #10 메모 ①) — AI 검수도 실행 전 예상 비용이 세션 누적과 함께 경고 상한을 넘으면
+  // requestApiRun()과 같은 approvalConfirm(COST_INCREASE) 확인 모달을 먼저 연다. 취소 시 호출 0건.
+  if (!opts.budgetApproved) {
+    const prov = LLM.providerOf(member);
+    const est = COST.estimateCallCost({
+      providerId: prov ? prov.id : '',
+      model: LLM.resolveModel(member),
+      provider: prov,
+      promptText: prompt,
+      maxTokens: LLM.MAX_TOKENS,
+    });
+    const check = COST.budgetCheck(state, est, { since: ui.sessionStartedAt });
+    if (check.exceeded) {
+      approvalConfirm({
+        task,
+        kinds: ['COST_INCREASE'],
+        summary: `${task.id} AI 검수 — 예상 ${COST.formatUsd(est.costUsd)} (세션 누적 ${COST.formatUsd(check.soFarUsd)} → 예상 ${COST.formatUsd(
+          check.projectedUsd,
+        )}, 상한 ${COST.formatUsd(check.warnUsd)})`,
+        target: `${task.id} · AI 검수 · ${member.name}`,
+        title: '예상 비용 경고 — 예산 상한 초과',
+        message: `이 AI 검수의 예상 비용은 ${COST.formatUsd(est.costUsd)}(${est.kindLabel})이고, 세션 누적 예상 비용은 ${COST.formatUsd(
+          check.projectedUsd,
+        )}로 경고 상한 ${COST.formatUsd(check.warnUsd)}을 넘습니다(로컬 추정치). 계속 검수를 요청하시겠습니까?`,
+        confirmLabel: '확인 — 이번 검수 계속',
+        action: 'do-review-budget-run',
+        dataset: { task: task.id, member: member.id, scope: wfUse ? 'wf' : '' },
+      });
+      return;
+    }
+  }
   const idemKey = IDEM.newRunKey('review');
   ui.reviewRun = { taskId: task.id, memberId: member.id };
   r.ai = {
@@ -4951,12 +5167,13 @@ function viewSettings() {
         <div class="card">
           <div class="card-head"><h2>이 앱에 대해</h2></div>
           <div class="card-body stack" style="gap:10px">
-            <p class="small">AI OFFICE v1.11 — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). Claude API 연동 포함. GitHub Pages에 그대로 올릴 수 있습니다.</p>
+            <p class="small">AI OFFICE v1.11.1 — 무빌드 정적 웹앱(HTML/CSS/Vanilla JS). Claude API 연동 포함. GitHub Pages에 그대로 올릴 수 있습니다.</p>
             <div class="kv">
               <dt>파일</dt><dd class="mono small">index.html · styles.css · js/data.js · js/planner.js · js/workflow.js · js/github.js · js/claude.js · js/llm.js · js/idem.js · js/locks.js · js/notion.js · js/review.js · js/cost.js · js/orchestrator.js · js/app.js</dd>
               <dt>워크플로</dt><dd>9단계 · 선택 단계 1개(모션)</dd>
               <dt>QA</dt><dd>15항목 + PASS/FAIL/WARNING + 이슈 루프</dd>
               <dt>실행</dt><dd>API 실행 · 병렬 · 토론 · 비교(Compare) · Idempotency-Key</dd>
+              <dt>v1.11.1</dt><dd>PR #10 메모 3건 — AI 검수·워크플로 코드 수정 요청 예산 상한 확인 모달(COST_INCREASE) · 워크플로 원클릭 검수(orch-review) Diff 문맥 · README 예산 기본값 문구 보완</dd>
               <dt>v1.11.0</dt><dd>Phase 9 검수·테스트 실행기(review_passed/review_failed · 재수정 루프) · Phase 10 예상 비용·예산 상한 · Phase 11 통합 오케스트레이션 파이프라인 · PR #9 메모 2건</dd>
               <dt>v1.10.0</dt><dd>Phase 6 — 이 파일 AI에게 수정 요청 · [코드 작업 결과] 템플릿 · scopeFiles 밖 경고 배지 · 멤버 권한/담당 프로젝트 가드</dd>
               <dt>v1.9.0</dt><dd>AI 멤버 담당 프로젝트·권한 · 6종 AI 상태(파생) · AI 회의실(#/meeting, 안건 초안 수동 복사 / 2단계 API 연동 예정)</dd>
@@ -5292,6 +5509,47 @@ const actions = {
     closeModal();
     if (!member || !LLM.isApiMember(member)) return;
     await runApiStep(task, step, member);
+  },
+  async 'do-review-budget-run'(node) {
+    const task = taskById(state, node.dataset.task);
+    const member = memberById(state, node.dataset.member);
+    if (!task || !member) return;
+    decidePendingApproval(APPROVAL_STATUS.APPROVED);
+    closeModal();
+    const wf = node.dataset.scope === 'wf' ? ui.wf : ui.wf && ui.wf.fromTask === task.id ? ui.wf : null;
+    await runReviewAi(task, member, { wf, budgetApproved: true });
+  },
+  async 'do-codeedit-budget-run'(node) {
+    const p = projectById(state, node.dataset.project) || projectById(state, ui.ghProjectId);
+    const wf = ui.wf;
+    const member = memberById(state, node.dataset.member);
+    decidePendingApproval(APPROVAL_STATUS.APPROVED);
+    closeModal();
+    if (!p || !wf || !wf.file || !member) return;
+    if (node.dataset.file && wf.file !== node.dataset.file) {
+      toast(`${node.dataset.file} 승인 뒤 다른 파일로 바뀌어 AI 코드 수정 요청을 보내지 않았습니다.`, 'warn');
+      return;
+    }
+    const guard = W.codeEditGuard(state, member, p.id, W.CODE_EDIT_ACTIONS.REQUEST);
+    if (!guard.ok) {
+      W.activityPush(state, {
+        type: 'CODE_EDIT_BLOCKED',
+        level: 'warn',
+        actor: member.id,
+        taskId: wf.fromTask || null,
+        message: `${wf.file} 코드 수정 요청 차단 — ${guard.message}`,
+      });
+      save();
+      render();
+      toast(guard.message, 'err');
+      return;
+    }
+    if (!LLM.isApiMember(member) || !LLM.getMemberKey(member.id)) {
+      toast('API 키가 없습니다.', 'err');
+      return;
+    }
+    const prompt = wfCodeEditPrompt(p, wf, member);
+    await sendWfCodeEditRequest(p, wf, member, prompt);
   },
   'skip-step'(node) {
     const task = taskById(state, node.dataset.task);
@@ -6578,152 +6836,9 @@ const actions = {
       toast('API 키가 없습니다.', 'err');
       return;
     }
-    const task = wfLinkedTask(wf);
-    // v1.10.0 검수 보강 — 응답 대기 중 다른 파일로 바꿨다면 그 응답을 현재 파일 수정안에 덮어쓰지 않는다.
-    const requestFile = wf.file;
-    const requestProjectId = p.id;
-    const isStaleResponse = () => ui.wf !== wf || wf.file !== requestFile || ui.ghProjectId !== requestProjectId;
-    const step = task && wf.fromStep ? (task.steps || []).find((s) => s.index === Number(wf.fromStep)) : null;
-    const prompt = W.buildCodeEditPrompt({
-      task,
-      project: p,
-      file: wf.file,
-      original: wf.original,
-      branch: wf.branch,
-      state,
-      member,
-      instruction: wf.aiInstruction || '',
-      step,
-    });
-    const idemKey = IDEM.newRunKey('codeedit');
-    wf.ai = {
-      status: 'running',
-      memberId: member.id,
-      memberName: member.name,
-      providerLabel: LLM.providerLabel(member),
-      model: LLM.resolveModel(member),
-      at: nowIso(),
-      idemKey,
-      promptChars: prompt.length,
-    };
-    W.activityPush(state, {
-      type: 'CODE_EDIT_REQUESTED',
-      level: 'info',
-      actor: member.id,
-      taskId: task ? task.id : null,
-      message: `${wf.file} — ${member.name}(${LLM.providerLabel(member)})에게 AI 코드 수정 요청을 보냈습니다 (프롬프트 ${prompt.length.toLocaleString()}자 · Idempotency-Key ${idemKey}).`,
-    });
-    save();
-    render();
-    try {
-      const out = await LLM.callCodeEditRequest({
-        member,
-        prompt,
-        idempotencyKey: idemKey,
-        forceIdempotencyHeader: state.settings.idempotencyHeader === true,
-      });
-      if (isStaleResponse()) {
-        member.apiStatus = API_STATUS.CONNECTED;
-        W.activityPush(state, {
-          type: 'CODE_EDIT_DONE',
-          level: 'warn',
-          actor: member.id,
-          taskId: task ? task.id : null,
-          message: `${requestFile} — ${member.name} 코드 수정 응답(${out.text.length.toLocaleString()}자)을 받았지만 다른 파일로 전환되어 수정안에 반영하지 않았습니다.`,
-        });
-        save();
-        toast(`${requestFile} AI 수정 응답을 받았지만 파일이 바뀌어 현재 파일에는 반영하지 않았습니다.`, 'warn');
-        return;
-      }
-      const parsed = W.parseCodeWorkResult(out.text);
-      let applied = false;
-      let applyNote = '';
-      if (parsed.code && parsed.codeKind === 'file') {
-        const nextDraft = W.matchFileEnding(parsed.code, wf.original);
-        if (nextDraft !== wf.draft) applied = true;
-        wf.draft = nextDraft;
-        applyNote = '전체 수정 코드를 수정안 에디터·Diff에 채웠습니다.';
-      } else if (parsed.code && parsed.codeKind === 'patch') {
-        applyNote = '통합 diff 패치로 받았습니다 — 자동 적용하지 않으니 복사해 직접 적용하세요.';
-      } else {
-        applyNote = '응답에서 적용할 코드 블록을 찾지 못했습니다 — 원문을 확인하세요.';
-      }
-      member.apiStatus = API_STATUS.CONNECTED;
-      // v1.11.0 (Phase 10) — 코드 수정 요청도 누적 예상 비용에 기록
-      COST.recordUsage(state, {
-        taskId: task ? task.id : '',
-        memberId: member.id,
-        memberName: member.name,
-        providerId: out.providerId,
-        providerLabel: out.providerLabel,
-        model: out.model,
-        provider: LLM.providerOf(member),
-        inputTokens: (out.usage && out.usage.inputTokens) || 0,
-        outputTokens: (out.usage && out.usage.outputTokens) || 0,
-        source: 'codeedit',
-      });
-      wf.ai = {
-        status: 'done',
-        memberId: member.id,
-        memberName: member.name,
-        providerLabel: out.providerLabel,
-        model: out.model,
-        latencyMs: out.latencyMs,
-        usage: out.usage,
-        stopReason: out.stopReason,
-        idemKey,
-        at: nowIso(),
-        raw: out.text,
-        parsed,
-        applied,
-        applyNote,
-      };
-      W.activityPush(state, {
-        type: 'CODE_EDIT_DONE',
-        level: 'success',
-        actor: member.id,
-        taskId: task ? task.id : null,
-        message: `${wf.file} — ${member.name} 코드 수정 결과 수신 (${out.text.length.toLocaleString()}자 · ${parsed.structured ? '[코드 작업 결과] 템플릿' : '템플릿 외 응답'}${parsed.codeKind ? ` · ${parsed.codeKind === 'patch' ? '패치' : '전체 코드'}` : ''}). ${applyNote}`,
-      });
-      save();
-      render();
-      toast(`AI 코드 수정 결과를 받았습니다 — ${applyNote}`, applied ? 'ok' : 'warn');
-    } catch (err) {
-      const message = LLM.redactKey((err && err.message) || '알 수 없는 오류', LLM.getMemberKey(member.id));
-      if (isStaleResponse()) {
-        W.activityPush(state, {
-          type: 'CODE_EDIT_ERROR',
-          level: 'err',
-          actor: member.id,
-          taskId: task ? task.id : null,
-          message: `${requestFile} — ${member.name} 코드 수정 요청 실패 (${(err && err.code) || 'ERROR'}): ${message} (다른 파일로 전환되어 현재 파일에는 표시하지 않음)`,
-        });
-        save();
-        toast(`${requestFile} AI 수정 요청 실패: ${message}`, 'err');
-        return;
-      }
-      if (err && err.code !== 'NO_KEY') member.apiStatus = API_STATUS.ERROR;
-      wf.ai = {
-        status: 'error',
-        code: (err && err.code) || 'ERROR',
-        statusCode: (err && err.status) || null,
-        memberId: member.id,
-        memberName: member.name,
-        idemKey,
-        error: message,
-        at: nowIso(),
-      };
-      W.activityPush(state, {
-        type: 'CODE_EDIT_ERROR',
-        level: 'err',
-        actor: member.id,
-        taskId: task ? task.id : null,
-        message: `${wf.file} — ${member.name} 코드 수정 요청 실패 (${wf.ai.code}): ${message}`,
-      });
-      save();
-      render();
-      toast(`코드 수정 요청 실패: ${message}`, 'err');
-    }
+    const prompt = wfCodeEditPrompt(p, wf, member);
+    if (budgetConfirmCodeEdit(p, wf, member, prompt)) return;
+    await sendWfCodeEditRequest(p, wf, member, prompt);
   },
   'wf-ai-apply'() {
     const wf = ui.wf;
@@ -7409,7 +7524,9 @@ const actions = {
       const p = projectById(state, task.projectId);
       const sel = reviewSelected(p, task);
       if (sel.row && sel.row.eligible) {
-        await runReviewAi(task, sel.row.member, { wf: null });
+        // v1.11.1 (PR #10 메모 ②) — 워크플로 화면 원클릭 검수도 현재 파일·Diff 문맥을 검수 프롬프트에 넘긴다.
+        const wfCtx = node.dataset.scope === 'wf' ? ui.wf : ui.wf && ui.wf.fromTask === task.id ? ui.wf : null;
+        await runReviewAi(task, sel.row.member, { wf: wfCtx });
         return;
       }
       const card = document.getElementById('review-card');
@@ -9059,6 +9176,6 @@ if (!window.__AIOFFICE_BOOTED__) {
       all: COST.costTotals(state),
       warnUsd: COST.budgetWarnUsd(state),
     }),
-    version: '1.11.0',
+    version: '1.11.1',
   };
 }

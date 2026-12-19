@@ -9,9 +9,9 @@
  *   커밋·PR·Merge는 항상 `approvalConfirm()` 확인 모달을 거친다(자동 merge 없음).
  */
 
-import { STEP_STATUS, TASK_STATUS, TASK_PHASE, deriveTaskPhase, memberById } from './data.js?v=1.11.0';
-import * as LOCKS from './locks.js?v=1.11.0';
-import * as REVIEW from './review.js?v=1.11.0';
+import { STEP_STATUS, TASK_STATUS, TASK_PHASE, deriveTaskPhase, memberById } from './data.js?v=1.11.1';
+import * as LOCKS from './locks.js?v=1.11.1';
+import * as REVIEW from './review.js?v=1.11.1';
 
 export const ORCH_STAGE_STATUS = Object.freeze({
   DONE: 'done',

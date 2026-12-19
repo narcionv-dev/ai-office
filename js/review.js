@@ -19,8 +19,8 @@ import {
   memberAssignedToProject,
   normalizeMemberPermissions,
   taskPhaseLabel,
-} from './data.js?v=1.11.0';
-import * as W from './workflow.js?v=1.11.0';
+} from './data.js?v=1.11.1';
+import * as W from './workflow.js?v=1.11.1';
 
 export const REVIEW_VERDICT = Object.freeze({
   PASSED: 'review_passed',

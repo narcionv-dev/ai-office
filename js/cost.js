@@ -10,7 +10,7 @@
  * - 기록은 `state.cost.records[]`에만 쌓이고 API 키는 들어가지 않는다.
  */
 
-import { uid, nowIso } from './data.js?v=1.11.0';
+import { uid, nowIso } from './data.js?v=1.11.1';
 
 export const COST_NOTICE = '로컬 추정치 — 실제 청구·한도는 각 프로바이더 콘솔에서 확인하세요.';
 export const COST_BASIS_NOTE =

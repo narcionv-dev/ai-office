@@ -7,7 +7,7 @@
  * No token is hardcoded anywhere. No fake endpoints.
  */
 
-import { GH_API_BASE, GH_TOKEN_KEY } from './data.js?v=1.11.0';
+import { GH_API_BASE, GH_TOKEN_KEY } from './data.js?v=1.11.1';
 
 export class GitHubError extends Error {
   constructor(message, { status = 0, url = '', hint = '' } = {}) {

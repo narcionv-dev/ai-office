@@ -5,7 +5,7 @@
  * Deterministic, rule-based, no network. The plan is editable before START.
  */
 
-import { WORKFLOW_STEPS, PRIORITY, uid, nowIso, uniqueTaskId, AI_PRESETS } from './data.js?v=1.9.0';
+import { WORKFLOW_STEPS, PRIORITY, uid, nowIso, uniqueTaskId, AI_PRESETS } from './data.js?v=1.10.0';
 
 /* ── Keyword tables ───────────────────────────────────────────────────────── */
 
@@ -167,8 +167,14 @@ function pickStep(clause, candidate) {
  * 예: 팀 멤버 "까비"가 프로젝트 이름 "까비오피스" 안의 글자와 매칭되어
  * 잘못 감지되지 않도록 프로젝트 이름/힌트를 공백으로 바꿔 둔다.
  */
-function maskProjectWords(text, projects = []) {
+/**
+ * v1.10.0 (PR #8 메모 ③) — 프로젝트 힌트 `kkabi`는 팀 멤버 까비의 영문 별칭 `kkabi`와
+ * 같다. 프로젝트 이름·저장소(`까비오피스`·`kkabi-office`)는 그대로 지우되,
+ * AI 이름/별칭과 겹치는 단어는 마스킹에서 빼서 `kkabi`·`까비` 호칭을 감지할 수 있게 한다.
+ */
+function maskProjectWords(text, projects = [], keepWords = []) {
   let out = String(text || '').toLowerCase();
+  const keep = new Set((keepWords || []).map((w) => String(w || '').toLowerCase()).filter(Boolean));
   const masks = new Set();
   (projects || []).forEach((p) => {
     if (!p) return;
@@ -178,7 +184,7 @@ function maskProjectWords(text, projects = []) {
     if (Array.isArray(hints)) hints.forEach((h) => masks.add(String(h || '').toLowerCase()));
   });
   [...masks]
-    .filter((w) => w && w.length >= 2)
+    .filter((w) => w && w.length >= 2 && !keep.has(w))
     .sort((a, b) => b.length - a.length)
     .forEach((w) => {
       out = out.split(w).join(' ');
@@ -211,10 +217,17 @@ export function detectAiMentions(input, team = [], projects = []) {
     candidates.push({ ...p, existingId: null });
   });
 
+  const aiAliasWords = [];
+  candidates.forEach((c) => {
+    [c.name, c.key, ...(c.aliases || [])].forEach((w) => {
+      if (w) aiAliasWords.push(String(w));
+    });
+  });
+
   const found = [];
   splitClauses(raw).forEach((clause) => {
-    // v1.9.0 — 프로젝트 이름(예: 까비오피스)을 지운 문장에서 AI 이름을 찾는다.
-    const lower = maskProjectWords(clause, projects);
+    // v1.10.0 — 프로젝트 이름(예: 까비오피스)은 지우되, AI 이름/별칭(kkabi 포함)과 겹치는 단어는 남긴다.
+    const lower = maskProjectWords(clause, projects, aiAliasWords);
     candidates
       .slice()
       .sort((a, b) => b.name.length - a.name.length)

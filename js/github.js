@@ -7,7 +7,7 @@
  * No token is hardcoded anywhere. No fake endpoints.
  */
 
-import { GH_API_BASE, GH_TOKEN_KEY } from './data.js?v=1.9.0';
+import { GH_API_BASE, GH_TOKEN_KEY } from './data.js?v=1.10.0';
 
 export class GitHubError extends Error {
   constructor(message, { status = 0, url = '', hint = '' } = {}) {
@@ -314,6 +314,20 @@ export async function readFile(owner, repo, path, ref = '') {
     /* sha is optional */
   }
   return { content, sha };
+}
+
+/**
+ * v1.10.0 (Phase 6) — AI 수정 결과에 나온 파일 경로를 실제 GitHub에서 열어 볼 링크.
+ * owner/repo/ref/path만으로 만들며 네트워크 요청은 하지 않는다.
+ */
+export function fileUrl(owner, repo, path, ref = '') {
+  const encPath = String(path || '')
+    .split('/')
+    .filter(Boolean)
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+  const encRef = encodeURIComponent(String(ref || 'HEAD'));
+  return `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/blob/${encRef}/${encPath}`;
 }
 
 /* ── Writes (require PAT) ────────────────────────────────────────────────── */

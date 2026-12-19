@@ -9,7 +9,7 @@
 - HTML5 + CSS3 + **Vanilla JS ES modules**. 번들러·npm·서버 코드 없음. `file://`로는 동작하지 않는다(정적 서버 필요).
 - 실행: `python3 -m http.server 8080` → `http://localhost:8080`
 - 배포: GitHub Pages(`main` 루트) → `https://narcionv-dev.github.io/ai-office/`
-- 캐시: `index.html`의 `styles.css?v=`·`js/app.js?v=`와 `js/*.js`의 import `?v=`를 같은 값으로 유지한다(현재 `1.9.0`).
+- 캐시: `index.html`의 `styles.css?v=`·`js/app.js?v=`와 `js/*.js`의 import `?v=`를 같은 값으로 유지한다(현재 `1.10.0`).
 
 ## 2. 파일 구조
 
@@ -20,10 +20,10 @@ ai-office/
 ├── js/
 │   ├── data.js         스키마·시드(팀·프로젝트·작업)·localStorage 저장/복원/마이그레이션
 │   ├── planner.js      자연어 → 작업 계획(프로젝트·의도·우선순위·요구사항·9단계)
-│   ├── workflow.js     상태 머신·AI Task Card·이전 결과 주입·QA·수정 작업 루프
-│   ├── github.js       GitHub REST API v3 읽기/쓰기(브랜치·커밋·PR), PAT·시크릿 검사
+│   ├── workflow.js     상태 머신·AI Task Card·이전 결과 주입·QA·수정 작업 루프 · 코드 수정 요청 프롬프트·[코드 작업 결과] 파서·scopeFiles/권한 가드
+│   ├── github.js       GitHub REST API v3 읽기/쓰기(브랜치·커밋·PR), PAT·시크릿 검사 · fileUrl
 │   ├── claude.js       Anthropic Messages API 어댑터 + 키 슬롯
-│   ├── llm.js          LLM 프로바이더 레지스트리·호출·연결 테스트·무료 API 상태판·로컬 브리지
+│   ├── llm.js          LLM 프로바이더 레지스트리·호출·연결 테스트·무료 API 상태판·로컬 브리지 · callCodeEditRequest
 │   ├── idem.js         Idempotency-Key 발급·실행 상태(SENDING/DONE/UNCERTAIN)·확인 안내
 │   ├── keyshare.js     PIN 키 번들(WebCrypto AES-GCM + PBKDF2) 내보내기/불러오기
 │   ├── relay.js        Cloudflare Workers 릴레이 설정(sessionStorage)·호출·worker.js 템플릿
@@ -46,7 +46,8 @@ ai-office/
 | `docs` | 상태 안 | 프로젝트별 `AI/*.md` 캐시(`content·sha·fetchedAt`) |
 
 - `loadState()` → `migrate()`: 기본 상태와 병합하고, 시드 팀·프로젝트가 없으면 채우며, 프로젝트별로 **빠진 시드 프로젝트와 빠진 `docPaths`만**, 작업은 **`id`가 없는 시드 작업만** 보충한다(사용자가 고친 메모·작업·단계 결과·문서 내용은 유지).
-- **v1.9.0 팀 merge**: `mergeSeedTeam(existing, base.team)`·`normalizeMemberFields()`가 기존 저장 팀(SEED_TEAM 6명, Pickle 1/2 포함)을 덮어쓰지 않고 **없는 id만** 더한다. 기본 팀은 9명(기존 6 + `까비(kkabi)`·`까바(kkaba)`·`키링(kiring)`; `Muse(muse)`는 이미 시드에 있어 중복 없음). 기존 멤버에는 빠진 선택 필드(`assignedProjectIds: []`, `permissions`)만 채운다.
+- **v1.9.0 팀 merge · v1.10.0 삭제 존중**: `mergeSeedTeam()`·`normalizeMemberFields()`가 기존 저장 팀(SEED_TEAM 6명, Pickle 1/2 포함)을 덮어쓰지 않고 **없는 id만** 더한다. 기본 팀은 9명(기존 6 + `까비(kkabi)`·`까바(kkaba)`·`키링(kiring)`; `Muse(muse)`는 이미 시드에 있어 중복 없음). 기존 멤버에는 빠진 선택 필드(`assignedProjectIds: []`, `permissions`)만 채운다.
+  **v1.10.0 (PR #8 메모 ②)** — `defaultState().meta.teamSeedMerged = true`이고, `migrate()`는 이 표시가 없는 **legacy 상태에서만 1회** `TEAM_PRESETS` 4종 중 없는 id를 merge한 뒤 표시를 남긴다. 이미 merge된 상태에서는 멤버를 더하지 않으므로 **사용자가 삭제한 기본 시드 멤버가 새로고침마다 재추가되지 않는다**.
 - 저장 실패(용량 초과)는 `false`를 돌려주고 토스트로 알린다.
 - 백업 JSON에는 상태만 들어가고 키는 들어가지 않는다.
 
@@ -163,6 +164,7 @@ ai-office/
 - `AI_STATUS = ONLINE | WORKING | WAITING | REVIEWING | ERROR | OFFLINE`, `AI_STATUS_LIST`(이름·tone·hint), `aiStatusMeta(key)`.
 - **저장 필드가 아니다** — `memberStatus(state, member, opts)`가 렌더 시 파생한다(`member.status`/`aiStatus` 같은 필드를 만들지 않음).
 - 우선순위: ① `enabled=false` → OFFLINE ② `apiStatus=ERROR` 또는 `apiCheck` 401/402/429 → ERROR ③ 진행 중 Task의 배정 단계 — `step.apiError`/`FAILED` → ERROR, 검수 단계(qa/test/review) WORKING·입력 대기·(READY & phase REVIEWING) → REVIEWING, WORKING → WORKING, READY·WAITING_FOR_INPUT → WAITING ④ API 멤버 호출 불가(릴레이 필요·키 없음·모델 ID 없음·미지원 엔드포인트) → OFFLINE ⑤ 그 외 → ONLINE(MANUAL은 reason에 수동 연결 명시).
+  **v1.10.0 (PR #8 메모 ①)** — `activeMemberStep()`의 단계 순위가 **오류(`FAILED` 또는 `apiError`) → WORKING → 입력 대기 → READY** 순이라, 여러 Task에 단계가 걸려 있어도 오류 상태가 WORKING에 가려지지 않는다.
 - 반환: `{ status, name, tone, hint, reason, memberId, memberName, taskId, taskTitle, stepIndex, stepName }`.
 - `app.js`의 `memberStatusOf(m)`가 `LLM.providerOf/isApiMember/getMemberKey`·`RELAY.relayConfigured`를 `opts`로 넘겨 호출하고, `#/team` 카드·상태 요약(`#team-status-summary`)과 `#/dashboard`의 AI 상태 카드(`#ai-status-card`)에 표시한다.
 
@@ -174,7 +176,23 @@ ai-office/
 - `agendaMarkdown({ task, state, opts })` — 첫 줄 `[작성자]`(기본 `까바`) + `# 🗣️ AI 공용 회의실 — 안건: …` + 11개 항목 표 + `## 2. AI 발언`(각 단계 결과를 `[멤버이름]` 머리말과 함께, 1600자 초과는 전문 위치 안내) + `## 3. 승인 이력`(`approvalHistory()`·`approvalTotals()` 재사용) + `## 4. 단계(phase) 이력`.
 - `agendaFileName(task)` → `AGENDA-TASK-….md`. `speakerTag(name)` · `withSpeakerPrefix(text, name)`.
 - 화면 `#/meeting`(상단 내비·드로어에 기존 10개 라우트를 유지한 채 추가): 프로젝트/Task 선택(`data-change="meeting-project"`·`meeting-task"`), 한줄 결론 입력, `[안건 초안 생성]`·`[클립보드로 복사]`(`meeting-copy`, 활동 로그 `NOTION_AGENDA`)·`[Markdown .md 저장]`(`meeting-download`), 11개 항목 카드(`#meeting-fields`), Markdown 미리보기(`#meeting-preview`). 작업 상세에서 `[💬 회의실 안건 초안]`으로 바로 열 수 있다.
-- `planner.js`의 `detectAiMentions(input, team, projects)`는 프로젝트 이름·힌트를 지운 문장에서 AI 이름을 찾는다(팀 멤버 `까비`가 `까비오피스` 안에서 잘못 감지되지 않도록).
+- `planner.js`의 `detectAiMentions(input, team, projects)`는 프로젝트 이름·힌트를 지운 문장에서 AI 이름을 찾는다(팀 멤버 `까비`가 `까비오피스` 안에서 잘못 감지되지 않도록). **v1.10.0 (PR #8 메모 ③)** — 마스킹 대상 중 AI 이름/별칭과 겹치는 단어(`kkabi`)는 남기므로 `kkabi`는 까비로 감지되고 `kkabi-office`/`까비오피스`는 프로젝트로만 마스킹된다.
+- **v1.10.0 (PR #8 메모 ③)** — 병렬·비교 결과 패널은 응답 첫 줄이 이미 `[멤버이름]` 머리말로 시작하면(`hasSpeakerHead()`) `.speaker-prefix`를 중복 렌더하지 않고 `.par-text[data-speaker-inline="1"]`로 표시한다. 머리말이 없는 응답에만 `.speaker-prefix`를 렌더한다.
+
+### 4.7 코드 수정 요청 · `[코드 작업 결과]` · scopeFiles 밖 경고 (v1.10.0 · Phase 6)
+
+- **진입점** — GitHub 「워크플로 (PR)」 탭의 수정안 카드(`wfEditor`)와 AI 카드(`#wf-ai-card`, `wfAiPanel`)에 **「🤖 이 파일 AI에게 수정 요청」** 버튼(`data-action="wf-ai-request"`). 연결 Task는 `send-to-workflow`(`wf.fromTask`·`wf.fromStep`) 또는 AI 카드의 연결 Task 선택(`data-change="wf-task"`)으로 정한다.
+- **프롬프트 (`workflow.js` `buildCodeEditPrompt`)** — ① 요청 대상 파일·브랜치·프로젝트·담당 AI·연결 Task·scopeFiles·추가 지시 ② 프로젝트 기억(`project.memory`) + **`state.docs`의 `AI/MASTER.md` 등 AI 문서 캐시**(문서당 3,000자·최대 3개, 없으면 캐시 없음 명시) ③ 연결 Task의 요구사항·수용 기준·하지 말 것·scopeFiles·연결 단계 결과 ④ **`LOCKED FILES`**(`LOCKS.locksFor`, 다른 작업이 락 중인 파일) ⑤ 현재 파일 원문(최대 60,000자, 초과분은 생략 명시) ⑥ `[코드 작업 결과]` OUTPUT FORMAT. 파일 원문·기억·요구사항·락은 모두 실제 저장 값만 넣는다.
+- **호출 (`llm.js` `callCodeEditRequest`)** — `providerOf`·`getMemberKey`·`resolveModel`로 API 멤버를 호출하고 시스템 지시문에 `CODE_EDIT_SYSTEM_RULE`을 붙인다. 키 없음·미지원 엔드포인트는 실제 오류로 표시하며 가짜 수정안을 만들지 않는다. `IDEM.newRunKey('codeedit')` 키를 `wf.ai.idemKey`·활동 로그에 남긴다.
+- **`[코드 작업 결과]` 템플릿** — `CODE_WORK_RESULT_TAG`·`CODE_WORK_RESULT_FIELDS`(요약·수정 파일·변경 이유·전체 수정 코드 또는 패치·테스트/검증 포인트)·`CODE_WORK_RESULT_FORMAT`. `parseCodeWorkResult(text)`가 `[담당 AI]`·`[Task]`·`[수정 파일]` 헤더와 1)~5) 섹션을 파싱하고, 4) 섹션(없으면 응답 전체)의 코드 펜스를 추출해 `codeKind`를 `file`(전체 코드) 또는 `patch`(통합 diff)로 구분한다. 템플릿이 아니면 `structured:false`로 정직하게 원문을 표시한다.
+- **편집기·Diff 자동 채움** — `parsed.codeKind === 'file'`이면 `matchFileEnding()`으로 원본의 줄바꿈 끝맺음에 맞춰 `wf.draft`에 채우고 기존 LCS Diff(`js/diff.js`)를 즉시 다시 그린다. `patch`는 자동으로 덮어쓰지 않고 패치 표시·복사만 한다(`[수정안에 넣기]` 비활성). 커밋은 자동으로 하지 않는다.
+- **`scopeFiles` 밖 파일 경고** — `workflowScopeCheck(task, file)`이 정확 일치·디렉터리(`/`로 끝)·`*` 와일드카드로 범위를 판정하고 `outOfScope`·`label:'scopeFiles 외 파일'`을 돌려준다. 화면은 편집기 헤더·커밋 카드·AI 카드의 `.wf-scope-badge[data-scope-out]` 배지와 `.wf-scope-warn[data-scope-warning]` 공지로 표시하지만 **차단하지 않는다**. 커밋 확인 모달 문구·승인 레코드 summary에도 `scopeFiles 외 파일`을 넣어 한 번 더 확인한다.
+- **권한·담당 프로젝트 가드 (PR #8 메모 ④)** — `codeEditGuard(state, member, projectId, action)`:
+  - `request`: `enabled`·`memberAssignedToProject()`·`canRead`·`canWrite`
+  - `review`: `canReview` (커밋 모달의 검수 AI 안내 `wfReviewerGuard`)
+  - `commit`: `canCommit` (`wfCommitGuard` — AI 수정안을 만든 멤버가 권한이 없으면 커밋 버튼 비활성·게이트 오류·핸들러 차단)
+  - `permissions.canMerge`는 항상 `false`이며 커밋·PR 승인 종류는 `COMMIT`·`PR`(+대규모 변경 `LARGE_CHANGE`)뿐이다. 승인은 기존 `approvalConfirm()` 확인 모달을 반드시 거치고 취소하면 거절로 기록된다.
+- **활동 로그** — `CODE_EDIT_REQUESTED` · `CODE_EDIT_DONE` · `CODE_EDIT_ERROR` · `CODE_EDIT_BLOCKED`.
 
 ## 5. 외부 연동
 
@@ -258,7 +276,11 @@ ai-office/
 python3 tests/verify.py     # 로컬 서버 기동 → 헤드리스 검증 → 서버 종료
 ```
 
-- 1440×900·390×844(신규 v1.5.0·v1.6.0 화면은 360×640 추가)에서 11개 라우트(`#/meeting` 포함) 가로 넘침 0px, 콘솔/페이지 오류 0건, ES 모듈 13개 로드(2026-12-19 기준 267항목).
+- 1440×900·390×844(신규 v1.5.0·v1.6.0 화면은 360×640 추가)에서 11개 라우트(`#/meeting` 포함) 가로 넘침 0px, 콘솔/페이지 오류 0건, ES 모듈 13개 로드(2026-12-19 기준 287항목).
+- v1.10.0(Phase 6 + PR #8 메모 4건): `[코드 작업 결과]` 파서(전체 코드/패치)·scopeFiles 판정·`codeEditGuard`(canWrite/canReview/canCommit/담당 프로젝트/canMerge false)·`memberStatus` 오류 우선·`kkabi` 별칭 감지,
+  워크플로 AI 수정 요청 카드·맥락 칩·`scopeFiles 외 파일` 경고 배지·화면 권한/커밋 가드, 모킹된 OpenAI 수정 요청 1건(원문·AI/MASTER.md 캐시·요구사항·LOCKED FILES·추가 지시·템플릿·Idempotency-Key),
+  구조화 결과·편집기/Diff 자동 채움(+1/-1)·파일 링크·패치 미자동 적용, 확인 모달 경고·취소 거절·확인 후에만 브랜치/커밋/PR(merge 없음), 삭제한 시드 멤버 재추가 방지·legacy 1회 merge,
+  병렬/비교 `.speaker-prefix` 중복 제거, 1440·390 AI 카드/결과 넘침 0px(총 267항목 → 287항목).
 - v1.9.0(Phase 1 + Phase 2 1단계): 4인 프리셋·기존 시드 팀 보존 merge·담당 프로젝트/권한(canMerge 항상 false)·AI 상태 6종 파생(저장 필드 없음)·팀/대시보드 상태 표시·멤버 추가/편집 모달, `#/meeting` 라우트·내비 11개(기존 10개 유지)·Notion 안건 초안 11개 항목·phase/승인 이력 재사용·한줄 결론·클립보드 복사·`.md` 다운로드·프로젝트/Task 선택·카드 OUTPUT FORMAT `[이름]` 머리말·결과 표시 `.speaker-prefix`(저장 결과 원문 보존)·state/task `approvals` 초기화·stale PENDING 자동 거절·390px 회의실/팀 카드 넘침 0px.
 - v1.8.0(Phase 3): 12상태 정의·시드/legacy 마이그레이션, 전이표 허용/금지, 화면 변경/재계산과 이력·활동 로그,
   락 획득 4개·충돌 비탈취·강제 인수·해제, 작업 로그 MD 클립보드/다운로드, 승인 PENDING→REJECTED/APPROVED와 phase 전이,

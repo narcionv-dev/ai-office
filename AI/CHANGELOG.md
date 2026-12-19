@@ -14,6 +14,27 @@
 
 ---
 
+## 2026-12-19 (v1.10.0 — Phase 6: 코드 분석·수정 요청·Diff 연결 + PR #8 비차단 메모 4건, 까바)
+- **날짜**: 2026-12-19
+- **작업 내용**:
+  - **① 「이 파일 AI에게 수정 요청」 (Phase 6)** — GitHub 「워크플로 (PR)」 수정안 카드(`wfEditor`)와 새 **AI 코드 수정 요청** 카드(`#wf-ai-card`)에 버튼을 추가했다.
+    `workflow.js` `buildCodeEditPrompt()`가 **현재 파일 원문 + 프로젝트 기억(`project.memory`·`state.docs`의 `AI/MASTER.md` 등 AI 문서 캐시) + 연결된 Task 요구사항·수용 기준·scopeFiles·단계 결과 + `LOCKED FILES`(단일 브라우저 락) + 추가 지시**를 한 프롬프트로 묶고,
+    `llm.js` `callCodeEditRequest()`가 선택한 API 멤버(키는 sessionStorage)에게 `Idempotency-Key`(`aioffice-codeedit-…`)와 함께 보낸다. 연결 Task는 워크플로로 보낸 Task 또는 AI 카드의 연결 Task 선택으로 바꾼다. 실패는 실제 오류로만 표시하고 가짜 수정안을 만들지 않는다.
+  - **② `[코드 작업 결과]` 표준 템플릿** — `CODE_WORK_RESULT_TAG`·`CODE_WORK_RESULT_FIELDS`(요약·수정 파일·변경 이유·전체 수정 코드 또는 패치·테스트/검증 포인트)·`CODE_WORK_RESULT_FORMAT`을 정의하고,
+    `parseCodeWorkResult()`가 헤더(`[담당 AI]`·`[Task]`·`[수정 파일]`)와 1)~5) 섹션을 구조화한다. 반환된 **전체 수정 코드**는 `matchFileEnding()`으로 원본 줄바꿈에 맞춰 `wf.draft`에 바로 채우고 기존 LCS Diff(`js/diff.js`)로 비교하며(파일 링크는 `GH.fileUrl`), **통합 diff 패치**는 자동으로 덮어쓰지 않고 패치 표시·복사만 한다. 템플릿 외 응답은 정직하게 원문으로 표시한다.
+  - **③ `scopeFiles` 밖 파일 경고 배지** — `workflowScopeCheck(task, file)`이 정확 일치·디렉터리(`/`)·`*` 와일드카드로 판정해 `scopeFiles 외 파일` 배지를 편집기·커밋 카드·AI 카드에 띄우고 `차단하지 않음`을 명시한다. 커밋 확인 모달 문구·승인 summary에도 경고를 넣어 한 번 더 확인한다.
+  - **④ 수동 커밋/PR 경계 유지** — 수정안 적용·커밋·PR은 자동으로 하지 않고 기존 `approvalConfirm()` 확인 모달(승인 레코드 `COMMIT`·`PR`·`LARGE_CHANGE`, 취소는 `REJECTED`)만 거친다. 자동 merge는 없다.
+  - **PR #8 비차단 메모 4건**:
+    1. `memberStatus()`/`activeMemberStep()` — 여러 Task에 단계가 걸려 있을 때 **`FAILED`/`apiError`를 `WORKING`보다 먼저** 보아 오류 상태를 놓치지 않게 보정.
+    2. `mergeSeedTeam()`/`migrate()` — `defaultState().meta.teamSeedMerged=true` · `migrate()`는 표시 없는 legacy 상태에서만 **1회 `TEAM_PRESETS` 4종만** merge. 이미 merge된 상태에서는 멤버를 더하지 않아 사용자가 삭제한 기본 시드 멤버가 새로고침마다 재추가되지 않는다.
+    3. 병렬·비교 결과 패널 `.speaker-prefix` — 응답 첫 줄에 이미 `[이름]` 머리말이 있으면(`hasSpeakerHead()`) 패널 머리말을 중복 표시하지 않는다(`data-speaker-inline="1"`). `planner.js` `detectAiMentions()`는 마스킹에서 AI 이름/별칭(`kkabi`)을 보호해 `kkabi` 호칭은 까비로 감지하고 `kkabi-office`·`까비오피스`는 프로젝트로만 마스킹한다.
+    4. `codeEditGuard()` — 코드 수정 요청(`request`: `canRead`·`canWrite`) · 검수 안내(`review`: `canReview`) · 커밋(`commit`: `canCommit`)에 멤버 권한과 `memberAssignedToProject()`를 연결하고 `canMerge`는 항상 false로 유지한다. 화면에서도 막힌 이유를 표시하고 버튼을 비활성화하며, 승인 흐름은 기존 `approvalConfirm()` 경계를 그대로 유지한다.
+  - 활동 로그 `CODE_EDIT_REQUESTED`·`CODE_EDIT_DONE`·`CODE_EDIT_ERROR`·`CODE_EDIT_BLOCKED` 추가. 캐시 버전을 `1.10.0`으로 일괄 갱신(`index.html`·`styles.css`·`js/*.js` import, 화면 표기 `v1.10`).
+- **변경 파일**: `js/workflow.js` · `js/llm.js` · `js/github.js` · `js/data.js` · `js/planner.js` · `js/app.js` · `styles.css` · `index.html` · `js/{claude,locks,notion}.js`(import 캐시 버전) · `tests/verify.py` · `tests/last-run.json` · `README.md` · `AI/MASTER.md` · `AI/TECHNICAL.md` · `AI/UX.md` · `AI/CHANGELOG.md` · `AI/CURRENT_TASK.md`
+- **변경 이유**: 까바·까비 합의 `ai-office` 1단계 정적 구조 세 번째 작업 — 갭 분석 Phase 6(코드 분석·수정 요청·Diff 자동 연결) + PR #8 비차단 메모 4건
+- **테스트 결과**: `python3 -u tests/verify.py` **ALL PASS (287/287)** — v1.10.0 검사 20개 추가([코드 작업 결과] 파서·scopeFiles·codeEditGuard·memberStatus 오류 우선·kkabi 감지·AI 수정 요청 카드/맥락/경고 배지/화면 가드/커밋 가드·모킹된 수정 요청 1건과 구조화 결과·Diff 자동 채움·파일 링크·패치 미자동 적용·확인 모달 경고·취소 거절·확인 후에만 커밋/PR(merge 없음)·삭제한 시드 멤버 재추가 방지·legacy 1회 merge·speaker-prefix 중복 제거·1440/390 넘침 0px). 1440×900·390×844 가로 넘침 0px · 콘솔/페이지 오류 0건 · 스크린샷 `work/ai-office-v1100-shots/ai-office-v1100-code-result-*.png`
+- **주의사항**: `ai_office_state_v1` 스키마 그대로(새 상태는 `meta.teamSeedMerged`만 추가, 기존 state 필드는 선택·보존). 코드 수정 요청은 실제 API 키(sessionStorage)가 있는 API 멤버만 호출하며, 결과는 사용자가 편집기·Diff에서 검토한 뒤 확인 모달로만 커밋된다. 통합 diff 패치는 자동 적용하지 않는다. 파일 락은 여전히 단일 브라우저 락이다.
+
 ## 2026-12-19 (v1.9.0 — Phase 1: AI 멤버 관리·6종 상태 + Phase 2 1단계: AI 회의실·[이름] 머리말, 까바)
 - **날짜**: 2026-12-19
 - **작업 내용**:

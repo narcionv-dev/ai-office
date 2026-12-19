@@ -11,6 +11,9 @@
 - GitHub는 실제 `https://api.github.com`만 사용. 가짜 엔드포인트 없음
 - API 멤버는 **실제 LLM API를 브라우저에서 직접 호출**합니다(Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI · Z.ai · Cohere). 실패하면 그 프로바이더의 실제 오류를 보여주고, 가짜 응답은 만들지 않습니다. 브라우저 CORS로 막히는 무료 API(NVIDIA NIM · HASA · Cloudflare Workers AI · SambaNova)는 직접 호출 대신 이유·키 링크를 안내하고, **직접 배포한 Cloudflare Workers 릴레이**를 설정하면 그 Worker를 거쳐 실행됩니다.
 - 팀끼리 API 키를 나눌 때는 **PIN으로 암호화한 1줄 키 번들**(`AIOFFICE-KEY:1:…`, WebCrypto AES-GCM + PBKDF2)을 쓰고, 불러온 키도 `sessionStorage`에만 둡니다.
+- **v1.10.0** — GitHub 워크플로에 **「이 파일 AI에게 수정 요청」**을 더했습니다. 현재 파일 원문 + 프로젝트 기억(`AI/MASTER.md` 캐시 등) + 연결된 Task 요구사항 + `LOCKED FILES` 컨텍스트를 자동으로 넘겨 **`[코드 작업 결과]` 표준 템플릿**(요약·수정 파일·변경 이유·전체 수정 코드 또는 패치·테스트/검증 포인트)으로 받고, 반환된 전체 코드는 편집기·LCS Diff에 바로 채워 비교합니다(통합 diff 패치는 자동 적용하지 않음).
+  연결된 Task의 `scopeFiles` 밖 파일은 **`scopeFiles 외 파일` 경고 배지**로 표시하고(차단하지 않고 커밋·PR 확인 모달에서 한 번 더 확인), 멤버 **`canRead/canWrite/canReview/canCommit`·담당 프로젝트(`assignedProjectIds`) 가드**를 코드 수정 요청·커밋 흐름에 연결했습니다(`canMerge`는 항상 false, 커밋·PR은 언제나 `approvalConfirm()` 확인 모달, 자동 커밋·자동 merge 없음).
+  PR #8 비차단 메모 4건도 함께 반영했습니다 — `memberStatus()` FAILED/apiError 우선, 삭제한 기본 시드 멤버 재추가 방지(`meta.teamSeedMerged`), 병렬·비교 결과 `.speaker-prefix` 중복 제거와 `kkabi` 별칭 마스킹 분리, 권한/담당 프로젝트 가드.
 - **v1.9.0** — AI 멤버에 **담당 프로젝트·권한**(`permissions`, `canMerge`는 항상 false)을 더하고, 기존 시드 팀을 보존한 채 **까비·까바·키링·Muse 4인 프리셋**을 merge하며,
   **AI 상태 6종**(`ONLINE / WORKING / WAITING / REVIEWING / ERROR / OFFLINE`)을 렌더 시 파생해 팀·대시보드에 표시합니다.
   **`#/meeting` AI 공용 회의실**에서 Task를 골라 **Notion 안건 초안**(11개 항목·`[이름]` 머리말)을 클립보드로 복사하거나 `.md`로 저장합니다(수동 복사 / 2단계 API 연동 예정).
@@ -41,7 +44,7 @@ GitHub Pages에 올릴 때는 저장소 루트에 이 폴더 내용을 그대로
 | `#/tasks` | 작업·파이프라인 | 작업 목록·필터(**12상태 phase 배지**), 작업 상세(9단계 스텝퍼, AI Task Card, **병렬·토론 모드**, **한 줄 수정 지시로 재실행**, **노션 [이름] 양식 복사**, **프로젝트 메모리 승격**, **12상태 스테퍼·승인 이력·파일 락·작업 로그 MD 내보내기**, GitHub 트래커, QA 요약) |
 | `#/team` | AI 팀·커넥터 | + AI 멤버 추가(프리셋·이름만 입력), **담당 프로젝트(`assignedProjectIds`)·권한(`permissions`) 설정·카드 표시**, **6종 AI 상태(파생)·상태 요약**, 9명 기본 커넥터 구성 편집(기존 6명 + 까비·까바·키링, MANUAL/API/MCP/WEBHOOK, 상태, endpoint, model, 지시문, 바로가기 링크), **0원 무료 AI 팀 세팅**, **무료 API CORS/인증 제약 안내**, **무료 릴레이(Cloudflare Workers) 설정·worker.js 템플릿**, 연결 확인 배지 |
 | `#/qa` | QA 시스템 | 15항목 체크리스트 + **모바일 페르소나 4종**, PASS/FAIL/WARNING 판정, **재현 경로(Steps to Reproduce)** 이슈 로거, Create Fix Task, 프로젝트 메모리 승격 |
-| `#/github` | GitHub·문서 | 실제 저장소 개요·브랜치·커밋·PR·이슈·릴리스·Actions, `AI/*.md` 뷰어/에디터, **파일 확인 → 수정안 → diff → 커밋·PR 워크플로** |
+| `#/github` | GitHub·문서 | 실제 저장소 개요·브랜치·커밋·PR·이슈·릴리스·Actions, `AI/*.md` 뷰어/에디터, **파일 확인 → 수정안 → diff → 커밋·PR 워크플로**, **이 파일 AI에게 수정 요청·`[코드 작업 결과]`·`scopeFiles 외 파일` 경고** |
 | `#/meeting` | AI 회의실 | 프로젝트/Task를 골라 **Notion AI 공용 회의실 안건 초안**(11개 항목·단계(phase)·승인 이력·`[이름]` 발언 머리말)을 미리 보고 **클립보드 복사 / `.md` 저장** — **수동 복사 / 2단계 API 연동 예정**(토큰 입력 없음) |
 | `#/activity` | 활동 로그 | 유형별 필터 타임라인 |
 | `#/notifications` | 알림 | 다음 단계 준비·QA 실패 알림 |
@@ -59,10 +62,10 @@ work/ai-office/
 ├── js/
 │   ├── data.js         스키마, 시드 데이터(팀·프로젝트·작업), localStorage 저장/복원/백업
 │   ├── planner.js      자연어 → 작업 계획(프로젝트·의도·우선순위·요구사항·9단계)
-│   ├── workflow.js     상태 머신, AI Task Card 생성, 이전 AI 결과 주입, QA, 수정 작업 루프
-│   ├── github.js       GitHub REST API v3 읽기/쓰기(브랜치·커밋·PR), PAT·시크릿 검사(sessionStorage)
+│   ├── workflow.js     상태 머신, AI Task Card 생성, 이전 AI 결과 주입, QA, 수정 작업 루프 · 코드 수정 요청 프롬프트·[코드 작업 결과] 파서·scopeFiles/권한 가드
+│   ├── github.js       GitHub REST API v3 읽기/쓰기(브랜치·커밋·PR), PAT·시크릿 검사(sessionStorage) · fileUrl
 │   ├── claude.js       Anthropic Messages API 어댑터(헤더·오류 분류) + 키 슬롯
-│   ├── llm.js          LLM 프로바이더 레지스트리·호출·연결 테스트·429 폴백·무료 API 상태판·로컬 브리지
+│   ├── llm.js          LLM 프로바이더 레지스트리·호출·연결 테스트·429 폴백·무료 API 상태판·로컬 브리지 · callCodeEditRequest(코드 수정 요청)
 │   │                   (Anthropic · Gemini · Groq · OpenRouter · OpenAI · xAI · Z.ai · Cohere,
 │   │                    + 직접 호출 제약 목록 NVIDIA · HASA · Cloudflare · SambaNova — 릴레이 시 API,
 │   │                    + 로컬 브리지 127.0.0.1:8085 / :8790 / 커스텀)
@@ -113,8 +116,9 @@ work/ai-office/
 | 까바 (`kkaba`) | PROJECT MANAGER / REVIEWER | MANUAL (프리셋) |
 | 키링 (`kiring`) | REVIEWER / CUSTOM | MANUAL (프리셋) |
 
-기존 저장 상태(`localStorage`)의 팀은 **덮어쓰지 않고** `mergeSeedTeam()`이 없는 id만 더하며(Pickle 1/2 포함),
+기존 저장 상태(`localStorage`)의 팀은 **덮어쓰지 않고** 최초 1회만 `mergeSeedTeam()`이 없는 4인 프리셋 id를 더하며(Pickle 1/2 포함),
 기존 멤버에는 빠진 선택 필드(`assignedProjectIds`·`permissions`)만 채웁니다.
+**v1.10.0** — `meta.teamSeedMerged`로 1회 merge를 표시해 **사용자가 삭제한 기본 시드 멤버가 새로고침마다 재추가되지 않습니다**.
 
 **MANUAL 멤버는 API로 호출하지 않습니다.** AI OFFICE는 작업 카드를 만들어 복사하게 하고,
 사용자가 붙여넣은 결과를 회수해 다음 AI의 카드에 넣습니다. API 키 입력칸은
@@ -395,8 +399,9 @@ CORS로 막혀 있던 무료 API도 이때는 AI 팀에 멤버로 추가해 실�
 - **[클립보드로 복사]** · **Markdown .md 저장**(`AGENDA-TASK-….md`) — 1단계는 정적 구조로 **수동 복사 / 2단계 API 연동 예정**(Notion API·토큰 입력 없음, 자동 업로드 없음)
 - 워크플로 카드 `OUTPUT FORMAT`·결과 표시에도 `[멤버이름]` 머리말 규칙을 일관되게 적용(기존 1)~4) 카드 형식 유지)
 
-**AI 상태 6종 (v1.9.0)** — `ONLINE / WORKING / WAITING / REVIEWING / ERROR / OFFLINE`을 저장하지 않고 `memberStatus(state, member)`가 렌더 시 파생합니다.
+**AI 상태 6종 (v1.9.0, v1.10.0 보정)** — `ONLINE / WORKING / WAITING / REVIEWING / ERROR / OFFLINE`을 저장하지 않고 `memberStatus(state, member)`가 렌더 시 파생합니다.
 연결 상태(`apiStatus`·`apiCheck` 401/402/429), 진행 중인 Task/Step(WORKING·READY·입력 대기·검수 단계), API 오류/실패에서 계산하며 팀 카드와 대시보드에 표시합니다.
+**v1.10.0** — 여러 Task에 단계가 걸려 있을 때 `FAILED`/`apiError` 단계를 `WORKING`보다 먼저 보아 오류 상태를 놓치지 않습니다.
 
 ### GitHub 워크플로 트래커
 
@@ -437,6 +442,15 @@ AI OFFICE가 대신 만들어 주지 않습니다.
   워크플로 탭으로 이동하며, 결과가 수정안 초안(`pendingDraft`)으로, 단계 이름이 브랜치·커밋 메시지·PR 제목/본문으로
   프리필됩니다. 파일을 고르는 순간 초안이 에디터에 들어가고 diff가 바로 계산됩니다(2단계를 건너뛰지 않음).
 
+### 이 파일 AI에게 수정 요청 · `[코드 작업 결과]` · scopeFiles 밖 경고 (v1.10.0 · Phase 6)
+
+1. **「🤖 이 파일 AI에게 수정 요청」** — 워크플로 수정안 카드와 AI 카드에서 누르면 **현재 파일 원문 + 프로젝트 기억(`AI/MASTER.md` 등 `AI/*.md` 캐시) + 연결된 Task 요구사항·수용 기준·scopeFiles + `LOCKED FILES`(단일 브라우저 락)** 를 자동으로 묶어 API 멤버에게 보냅니다. 연결 Task는 `GitHub PR 워크플로로 보내기`로 이어지거나 AI 카드의 연결 Task 선택으로 바꿉니다.
+2. **`[코드 작업 결과]` 표준 템플릿** — AI 응답을 **1) 요약 · 2) 수정 파일 · 3) 변경 이유 · 4) 전체 수정 코드 또는 패치 · 5) 테스트/검증 포인트** 로 구조화해 보여줍니다(템플릿과 다르면 정직하게 "템플릿 외 응답"으로 원문 표시).
+3. **Diff 자동 채움** — 반환된 **전체 수정 코드**는 수정안 에디터와 기존 LCS Diff(`js/diff.js`)에 바로 채워 비교합니다. **통합 diff 패치**는 자동으로 덮어쓰지 않고 패치로 표시·복사만 합니다.
+4. **`scopeFiles 외 파일` 경고 배지** — 연결된 Task의 `scopeFiles`에 없는 파일을 편집·요청·커밋할 때 편집기·커밋 카드·AI 카드에 경고 배지를 띄웁니다. **차단하지 않고**, 커밋·PR 확인 모달에서 한 번 더 확인합니다.
+5. **권한·담당 프로젝트 가드** — 수정 요청은 `canRead`·`canWrite`와 `memberAssignedToProject()`, 커밋 요청은 `canCommit`, 검수 안내는 `canReview`를 확인합니다. `canMerge`는 항상 false이며 **수정안 적용·커밋·PR은 기존 `approvalConfirm()` 확인 모달을 반드시 거칩니다(자동 커밋·자동 merge 없음)**.
+6. **PR #8 메모 반영** — 병렬·비교 결과 패널은 응답 첫 줄에 이미 `[이름]` 머리말이 있으면 `.speaker-prefix`를 중복 표시하지 않고, `detectAiMentions()`는 `kkabi`(까비 영문 별칭)와 프로젝트 이름 마스킹(`kkabi-office`·`까비오피스`)을 구분합니다.
+
 ## 7. 보안 원칙
 
 1. 코드·로그·백업 JSON에 API 키/토큰을 넣지 않습니다. 백업에는 상태만 들어갑니다.
@@ -474,7 +488,10 @@ AI OFFICE가 대신 만들어 주지 않습니다.
 python3 tests/verify.py      # 로컬 서버 기동 → 1440×900 / 390×844 헤드리스 검증 → 서버 종료
 ```
 
-검증 항목(267개, GitHub 실데이터 경로 포함 — 비인증 한도 시 AI/ 문서 검사 SKIP): JS 모듈 로드(13개), 콘솔/페이지 오류 0건, 두 뷰포트(1440×900·390×844, 신규 UI는 360×640 추가) 가로 넘침 0px,
+검증 항목(287개, GitHub 실데이터 경로 포함 — 비인증 한도 시 AI/ 문서 검사 SKIP): JS 모듈 로드(13개), 콘솔/페이지 오류 0건, 두 뷰포트(1440×900·390×844, 신규 UI는 360×640 추가) 가로 넘침 0px,
+**v1.10.0(Phase 6 + PR #8 메모 4건): [코드 작업 결과] 템플릿·파서(전체 코드/패치), scopeFiles 판정(포함·밖), codeEditGuard(canWrite/canReview/canCommit/담당 프로젝트/canMerge false), memberStatus 오류 우선, kkabi 별칭 감지,
+워크플로 AI 수정 요청 카드·맥락 칩·`scopeFiles 외 파일` 경고 배지, 화면 권한 가드와 커밋 가드, 모킹된 수정 요청 1건(원문·AI/MASTER.md 캐시·Task 요구사항·LOCKED FILES·추가 지시·템플릿·Idempotency-Key), 결과 5항목 구조화와 편집기·Diff 자동 채움(+1/-1), 패치 미자동 적용,
+승인 모달 경고·취소 거절·확인 후에만 브랜치·커밋·PR(merge 없음), 삭제한 시드 멤버 재추가 방지·legacy 1회 merge, 병렬/비교 speaker-prefix 중복 제거, 1440·390 AI 카드/결과 넘침 0px**,
 **v1.9.0: 4인 프리셋·기존 시드 팀 보존 merge·담당 프로젝트·권한(canMerge 항상 false)·AI 상태 6종 파생(저장 필드 없음)·팀/대시보드 상태 표시·멤버 추가/편집 모달,
 `#/meeting` 라우트·내비 11개·Notion 안건 초안 11개 항목·phase/승인 이력 재사용·한줄 결론·클립보드 복사·`.md` 저장·프로젝트/Task 선택·`[이름]` 머리말(카드 OUTPUT FORMAT·결과 표시)·
 state/task approvals 초기화·stale PENDING 자동 거절·390px 회의실/팀 카드 넘침 0px**,

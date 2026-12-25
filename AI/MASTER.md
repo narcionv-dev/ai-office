@@ -60,6 +60,7 @@
 8. 작업 전 `git pull`, 같은 파일 동시 수정 금지. `main` 병합은 검증 후.
 9. **코드 수정 요청 경계 (v1.10.0)**: 「이 파일 AI에게 수정 요청」은 현재 파일 원문·프로젝트 기억·연결 Task·`LOCKED FILES`만 넘기고, 반환 코드는 편집기·Diff에 채워 검토한 뒤 기존 `approvalConfirm()` 확인 모달로만 커밋·PR한다(자동 커밋·자동 merge 금지). `scopeFiles` 밖 파일은 차단하지 않고 `scopeFiles 외 파일` 경고 배지·확인 문구로 알린다. 멤버 `canWrite`/`canReview`/`canCommit`·담당 프로젝트를 확인하고 `canMerge`는 항상 false다.
 10. **검수·비용·오케스트레이션 경계 (v1.11.0)**: ① 검수 판정은 `review_passed` / `review_failed`로 `task.review`에 남기고, `review_failed`는 phase `NEEDS_FIX`를 거쳐 재수정 루프(`review-rework` → `IN_PROGRESS`, 개발 단계 READY)로만 되돌린다. ② AI 자동 검수는 `canReview`·담당 프로젝트 가드를 통과한 API 멤버만 호출하고, 키 없음·권한 없음·실패는 실제 오류로 표시하며 **가짜 판정을 만들지 않는다**. ③ 예상 비용은 **로컬 추정치**이며 실제 청구로 표시하지 않는다(무료 티어·구독/수동·API 키·로컬 브리지·단가 미등록 구분, `state.cost.records[]`에는 키가 없다). 예산 상한 초과 시 `approvalConfirm()`(종류 `COST_INCREASE`) 확인 모달을 거친다 — v1.11.1부터 API 단계 실행뿐 아니라 **AI 검수 요청**과 **워크플로 AI 코드 수정 요청**(오케스트레이터 `orch-review` 포함)에도 적용되며, 취소하면 `REJECTED`·호출 0건이다. 워크플로 `orch-run` → `orch-review`는 현재 파일·Diff 문맥(`wf`)을 AI 검수 프롬프트에 넘긴다. ④ 통합 오케스트레이션의 원클릭 실행(`orch-run`)은 **API 멤버 단계만 자동 호출**하고, 커밋·PR·Merge는 언제나 확인 모달을 거치며 자동 merge는 없다.
+11. **토큰 절약 규칙**: 명령 출력 압축 패턴·실측 비교·팀 규칙 7항은 [`AI/TOKEN_RULES.md`](TOKEN_RULES.md) 참조 — 위 1~10을 그대로 두고 함께 적용한다.
 
 ---
 

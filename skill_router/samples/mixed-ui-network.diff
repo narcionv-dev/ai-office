@@ -1,0 +1,26 @@
+diff --git a/js/app.js b/js/app.js
+--- a/js/app.js
++++ b/js/app.js
+@@ -10,6 +10,30 @@ class ReaderScreen : Fragment() {
++    @Composable
++    fun Reader(viewModel: ReaderViewModel) {
++        Modifier.fillMaxSize()
++        Text(text = viewModel.uiState.value)
++    }
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++    }
+diff --git a/js/network.js b/js/network.js
+--- a/js/network.js
++++ b/js/network.js
+@@ -1,3 +1,25 @@
++val client = OkHttpClient.Builder()
++    .connectTimeout(10, TimeUnit.SECONDS)
++    .retryOnConnectionFailure(true)
++    .build()
++val request = Request.Builder().url("https://api.example.com/items").build()
++val response = client.newCall(request).execute()
++val body = response.body?.string()
++if (response.code == 429) { delay(500) }
++val retry = 3
++val timeout = 10

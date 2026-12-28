@@ -1,0 +1,387 @@
+{
+  "skill_registry_version": "1.0.0",
+  "updated_at": "2026-12-29",
+  "notes": "1단계 MVP 레지스트리. 실제 운영 스킬(team-qa-rules·android-quality-audit·code-review 등)만 담는다. token_cost_source=measured는 원문 바이트/4(rtk gain 규칙) 실측, estimate는 미설치·미측정 스킬의 보수적 추정값이다.",
+  "skills": [
+    {
+      "skill_id": "team-qa-rules",
+      "display_name": "Team QA Rules",
+      "domain": "RULES",
+      "overlap_group": "team-rules",
+      "priority": "high",
+      "supported_paths": [
+        "*"
+      ],
+      "supported_features": [
+        "DOCUMENTATION",
+        "CONFIG",
+        "DEPENDENCY",
+        "TEST"
+      ],
+      "supported_extensions": [
+        ".md"
+      ],
+      "risk_level": "low",
+      "token_cost": 702,
+      "token_cost_source": "measured",
+      "version": "1.0.0",
+      "summary": "AI OFFICE 공용 QA 규약 1장 — 데이터 출처 3단 라벨, 외부 스킬 보안 원칙, PR 검수 완료 기준. 문서·설정·의존성 변경에 1장만 붙인다.",
+      "source": ".agents/skills/team-qa-rules/SKILL.md"
+    },
+    {
+      "skill_id": "android-code-review-expert",
+      "display_name": "Android Code Review Expert",
+      "domain": "ANDROID",
+      "overlap_group": "android-review",
+      "priority": "high",
+      "supported_paths": [
+        "app/",
+        "ui/",
+        "screen/",
+        "viewmodel/",
+        "repository/",
+        "network/",
+        "service/",
+        "worker/",
+        "download/",
+        "parser/",
+        "database/",
+        "test/",
+        "tests/",
+        "androidTest/"
+      ],
+      "supported_features": [
+        "UI",
+        "STATE",
+        "NETWORK",
+        "WEBVIEW",
+        "FILE_IO",
+        "DATABASE",
+        "CONCURRENCY",
+        "COROUTINE",
+        "FLOW",
+        "LIFECYCLE",
+        "API",
+        "CACHE",
+        "PARSER",
+        "DOWNLOAD",
+        "BUILD",
+        "DEPENDENCY",
+        "TEST",
+        "CONFIG"
+      ],
+      "supported_extensions": [
+        ".kt",
+        ".java",
+        ".xml",
+        ".gradle",
+        ".kts"
+      ],
+      "risk_level": "medium",
+      "token_cost": 1367,
+      "token_cost_source": "measured",
+      "version": "1.0.0",
+      "summary": "안드로이드 PR 검수 체크리스트(보안·메모리·성능). 원문 5,469자 실측으로 경쟁 스킬보다 38% 가볍다. Kotlin/Java 변경의 기본 검수자.",
+      "source": "Muse 커스텀 스킬 폴더 실측 목록(2026-12-29), 미설치 후보"
+    },
+    {
+      "skill_id": "android-quality-audit",
+      "display_name": "Android Quality Audit",
+      "domain": "ANDROID",
+      "overlap_group": "android-review",
+      "priority": "medium",
+      "supported_paths": [
+        "app/",
+        "service/",
+        "worker/",
+        "build.gradle",
+        "*.gradle",
+        "gradle/",
+        "AndroidManifest.xml"
+      ],
+      "supported_features": [
+        "BUILD",
+        "DEPENDENCY",
+        "CONCURRENCY",
+        "LIFECYCLE",
+        "CACHE"
+      ],
+      "supported_extensions": [
+        ".gradle",
+        ".kts",
+        ".xml"
+      ],
+      "risk_level": "medium",
+      "token_cost": 1400,
+      "token_cost_source": "estimate",
+      "version": "1.0.0",
+      "summary": "안드로이드 APK 품질 진단 — R8·메모리 누수·ANR·워치. 코드 검수와 70% 이상 겹쳐 같은 overlap_group으로 묶어 동시 호출하지 않는다.",
+      "source": "Muse 커스텀 스킬 폴더 실측 목록(2026-12-29)"
+    },
+    {
+      "skill_id": "code-review",
+      "display_name": "Code Review",
+      "domain": "CODE",
+      "overlap_group": "general-code-review",
+      "priority": "medium",
+      "supported_paths": [
+        "js/",
+        "lib/",
+        "pkg/",
+        "*.py",
+        "*.js",
+        "*.ts"
+      ],
+      "supported_features": [
+        "UI",
+        "STATE",
+        "API",
+        "SECURITY",
+        "CONCURRENCY",
+        "DATABASE",
+        "NETWORK",
+        "CONFIG"
+      ],
+      "supported_extensions": [
+        ".py",
+        ".js",
+        ".ts",
+        ".go"
+      ],
+      "risk_level": "medium",
+      "token_cost": 1600,
+      "token_cost_source": "estimate",
+      "version": "1.0.0",
+      "summary": "기준점 이후 변경을 표준·스펙 두 축으로 검수. 언어 공통 검수자로, Android/WEB 전문 스킬이 없는 저장소의 기본값.",
+      "source": "Muse 커스텀 스킬 폴더 실측 목록(2026-12-29)"
+    },
+    {
+      "skill_id": "github_pr_merge_readiness",
+      "display_name": "GitHub PR Merge Readiness",
+      "domain": "PR",
+      "overlap_group": "pr-readiness",
+      "priority": "high",
+      "supported_paths": [
+        ".github/workflows/",
+        "*.yml",
+        "*.yaml",
+        "build.gradle",
+        "package.json",
+        "pyproject.toml"
+      ],
+      "supported_features": [
+        "CI",
+        "TEST",
+        "BUILD",
+        "DEPENDENCY"
+      ],
+      "supported_extensions": [
+        ".yml",
+        ".yaml",
+        ".gradle",
+        ".toml",
+        ".json"
+      ],
+      "risk_level": "low",
+      "token_cost": 900,
+      "token_cost_source": "estimate",
+      "version": "1.0.0",
+      "summary": "PR diff·댓글·체크런으로 머지 가능 여부를 판단. CI 워크플로·빌드 설정 변경에 붙인다.",
+      "source": "Muse 커스텀 스킬 폴더 실측 목록(2026-12-29)"
+    },
+    {
+      "skill_id": "web-design-guidelines",
+      "display_name": "Web Design Guidelines",
+      "domain": "WEB",
+      "overlap_group": "web-ui-review",
+      "priority": "high",
+      "supported_paths": [
+        "*.html",
+        "*.css",
+        "styles.css",
+        "css/",
+        "web/"
+      ],
+      "supported_features": [
+        "UI",
+        "WEBVIEW",
+        "CONFIG"
+      ],
+      "supported_extensions": [
+        ".html",
+        ".css",
+        ".scss",
+        ".jsx",
+        ".tsx"
+      ],
+      "risk_level": "low",
+      "token_cost": 1200,
+      "token_cost_source": "estimate",
+      "version": "1.0.0",
+      "summary": "웹 화면 검수 체크리스트 — 여백·배치·폼·접근성. 매장 태블릿·모바일 화면 검수용.",
+      "source": "Muse 커스텀 스킬 폴더 실측 목록(2026-12-29)"
+    },
+    {
+      "skill_id": "workers-best-practices",
+      "display_name": "Workers Best Practices",
+      "domain": "EDGE",
+      "overlap_group": "edge-worker",
+      "priority": "high",
+      "supported_paths": [
+        "worker/",
+        "workers/",
+        "functions/",
+        "wrangler.toml",
+        "src/worker/"
+      ],
+      "supported_features": [
+        "NETWORK",
+        "API",
+        "CACHE",
+        "CONCURRENCY",
+        "CONFIG",
+        "SECURITY"
+      ],
+      "supported_extensions": [
+        ".js",
+        ".ts",
+        ".toml"
+      ],
+      "risk_level": "high",
+      "token_cost": 1500,
+      "token_cost_source": "estimate",
+      "version": "1.0.0",
+      "summary": "Cloudflare Workers 작업 기준 — 릴레이·KV·CORS·한도. 리모트웹 릴레이 검수에 쓴다.",
+      "source": "Muse 커스텀 스킬 폴더 실측 목록(2026-12-29)"
+    },
+    {
+      "skill_id": "diagnosing-bugs",
+      "display_name": "Diagnosing Bugs",
+      "domain": "DEBUG",
+      "overlap_group": "bug-diagnosis",
+      "priority": "medium",
+      "supported_paths": [
+        "*"
+      ],
+      "supported_features": [
+        "NETWORK",
+        "CONCURRENCY",
+        "COROUTINE",
+        "LIFECYCLE",
+        "CACHE",
+        "DOWNLOAD",
+        "PARSER",
+        "FILE_IO"
+      ],
+      "supported_extensions": [],
+      "risk_level": "medium",
+      "token_cost": 1200,
+      "token_cost_source": "estimate",
+      "version": "1.0.0",
+      "summary": "어려운 버그·성능 저하 진단 루프. 네트워크 재시도/타임아웃, 동시성, 다운로드 결함의 전문 검수자로 붙인다.",
+      "source": "Muse 커스텀 스킬 폴더 실측 목록(2026-12-29)"
+    },
+    {
+      "skill_id": "tdd",
+      "display_name": "TDD",
+      "domain": "TEST",
+      "overlap_group": "test-strategy",
+      "priority": "medium",
+      "supported_paths": [
+        "test/",
+        "tests/",
+        "androidTest/",
+        "spec/"
+      ],
+      "supported_features": [
+        "TEST",
+        "API"
+      ],
+      "supported_extensions": [
+        ".kt",
+        ".py",
+        ".js",
+        ".ts"
+      ],
+      "risk_level": "low",
+      "token_cost": 1100,
+      "token_cost_source": "estimate",
+      "version": "1.0.0",
+      "summary": "테스트 먼저(red-green-refactor). 테스트 파일만 바뀌었거나 새 테스트가 필요한 변경에 쓴다.",
+      "source": "Muse 커스텀 스킬 폴더 실측 목록(2026-12-29)"
+    },
+    {
+      "skill_id": "verification-before-completion",
+      "display_name": "Verification Before Completion",
+      "domain": "VERIFY",
+      "overlap_group": "completion-verify",
+      "priority": "high",
+      "supported_paths": [
+        "*"
+      ],
+      "supported_features": [
+        "TEST",
+        "CI",
+        "BUILD"
+      ],
+      "supported_extensions": [],
+      "risk_level": "low",
+      "token_cost": 500,
+      "token_cost_source": "estimate",
+      "version": "1.0.0",
+      "summary": "완료 주장 전에 검증 명령을 실제로 돌려 확인. 테스트·CI·빌드 변경에 붙는 저비용 규칙.",
+      "source": "Muse 커스텀 스킬 폴더 실측 목록(2026-12-29)"
+    },
+    {
+      "skill_id": "security-review",
+      "display_name": "Security Review",
+      "domain": "SECURITY",
+      "overlap_group": "security-review",
+      "priority": "high",
+      "supported_paths": [
+        "*"
+      ],
+      "supported_features": [
+        "SECURITY",
+        "AUTH",
+        "DEPENDENCY",
+        "CONFIG"
+      ],
+      "supported_extensions": [],
+      "risk_level": "high",
+      "token_cost": 700,
+      "token_cost_source": "estimate",
+      "version": "1.0.0",
+      "summary": "내장 경량 보안 체크 — 시크릿 노출, 인증/권한 경계, 의존성 공급망. 점수가 낮아도 위험 신호가 있으면 승격한다.",
+      "source": "내장 경량 체크(이 저장소 .agents/skills/team-qa-rules §2 보안 원칙 기반)"
+    },
+    {
+      "skill_id": "docs-light-review",
+      "display_name": "Docs Light Review",
+      "domain": "DOCS",
+      "overlap_group": "docs-review",
+      "priority": "low",
+      "supported_paths": [
+        "docs/",
+        "*.md",
+        "*.txt",
+        "README",
+        "README*"
+      ],
+      "supported_features": [
+        "DOCUMENTATION",
+        "CONFIG"
+      ],
+      "supported_extensions": [
+        ".md",
+        ".txt"
+      ],
+      "risk_level": "low",
+      "token_cost": 300,
+      "token_cost_source": "estimate",
+      "version": "1.0.0",
+      "summary": "문서 전용 경량 검수 — 링크·버전·숫자 정합성만 본다. 코드 동작·API 계약을 바꾸는 문서면 예외로 코드 검수까지 승격한다.",
+      "source": "문서 전용 경량 규칙(이 저장소 AI/TOKEN_RULES.md §4-5 기반)"
+    }
+  ]
+}

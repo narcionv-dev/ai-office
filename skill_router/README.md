@@ -1,0 +1,120 @@
+# Skill Router (1단계 MVP)
+
+AI OFFICE 저장소의 검수·QA 스킬을 **diff 내용·프로젝트 구조·위험도·중복도·토큰 예산**으로 골라 주는 라우터.
+파일 확장자만 보고 스킬을 고르지 않고, "이번 변경에 실제로 필요한 스킬만" 부르는 것이 목적이다.
+
+우선순위: **검수 품질 > Critical 탐지 > 탐지 범위(Coverage) > 오탐 감소 > 토큰 절감.**
+같은 품질이면 토큰이 적은 경로를 택한다.
+
+## 1. 이번 단계에서 하는 것 / 안 하는 것
+
+| 구분 | 내용 |
+| --- | --- |
+| 함 (MVP) | 프로젝트 자동 탐색 · Project Routing Map 생성 · diff 특징 23종 탐지 · 가중치 스코어링 · 임계치(Primary/Secondary/Additional) · Confidence · Overlap 제거 · Detected/Selected/Skipped 분리 · 변경 규모 분류(SMALL~DEEP) · 문서/리소스 전용 정책 · 토큰 예산 최적화 · Human Override 4종 · Secret Redaction · Decision Log · RTK 선택 연동 · CLI |
+| 미룸 (2단계) | Finding Fingerprint 기반 중복 통합, Accepted/Rejected 지표 자동 집계, A/B 테스트(1→5→10→20 PR), Router Accuracy 누적 평가, 단계적(Phase 1→2→3) 호출 오케스트레이션 |
+| 안 함 | 기존 파일·스킬·규칙(`AI/`, `.agents/skills/`, `tests/`, 앱 코드) 삭제·수정·교체. 이 라우터는 **읽기만** 한다 |
+
+- 외부 패키지 의존성 0. Python 3.8+ 표준 라이브러리만 쓴다(Termux/Windows/Linux 공통).
+- RTK는 있으면 쓰고 없으면 일반 git으로 떨어진다. 필수 의존성이 아니다.
+
+## 2. 파일
+
+```
+skill_router/
+  registry.json        # Skill Registry 1.0.0 — 운영 스킬 12종 메타데이터
+  router.py            # 라우터 1.0.0 · CLI 진입점
+  tests/test_router.py # 회귀 테스트 24개
+  samples/*.diff       # 문서 전용 / UI+Network / Security 샘플 diff
+```
+
+## 3. 사용법
+
+```bash
+# diff 파일로 판정 (가장 단순)
+python3 skill_router/router.py --repo . --diff-file skill_router/samples/docs-only.diff
+
+# 작업 트리 / 특정 리비전
+python3 skill_router/router.py --repo . --git-diff
+git diff | python3 skill_router/router.py --repo . --budget 4000
+
+# 상세 Decision Log + JSON
+python3 skill_router/router.py --repo . --diff-file x.diff --log-file /tmp/decision.json --json
+
+# 사람이 결정을 덮어쓰기
+python3 skill_router/router.py --repo . --diff-file x.diff \
+  --override 'FORCE_SELECT:security-review:API timeout이 사업 핵심' \
+  --override 'FORCE_SKIP:android-quality-audit' \
+  --override 'REPLACE:android-code-review-expert=android-quality-audit:APK 품질 확인'
+```
+
+출력(콘솔)은 이 형식만 쓴다.
+
+```
+Router Result
+
+Primary: Android Code Review Expert
+Secondary: Diagnosing Bugs
+
+Confidence: 1.0
+Risk: Medium
+
+Estimated Tokens: 2,967
+Actual Tokens: null
+
+Reason: MEDIUM network+ui+state change — android-code-review-expert; diagnosing-bugs added for risk/전문 영역
+
+Router: android-code-review-expert primary + diagnosing-bugs secondary, 2 skill(s) selected, 37% token budget used
+Skipped 1: overlap_group 1
+```
+
+- `Actual Tokens`는 이 단계에서 **항상 null**이다. 추정값을 실측값으로 쓰지 않는다.
+- 상세 근거(점수·제외 이유·오버라이드 기록)는 `--log-file` JSON에만 남긴다.
+
+## 4. 판정 방식
+
+1. **탐색**: `--repo` 아래 디렉터리를 스캔해 역할(UI·STATE·DATA·NETWORK·BACKGROUND·DOWNLOAD·PARSER·DATABASE·TEST·DOCS·CI·BUILD·SOURCE)과 프로젝트 유형(android/web/python/node/worker)을 만든다. 하드코딩된 프로젝트 지도는 없고, 이름 표(`ROLE_DIRS`)로만 매핑한다.
+2. **특징 탐지**: 경로·확장자 규칙 + diff 본문 패턴으로 UI·STATE·NETWORK·WEBVIEW·FILE_IO·DATABASE·CONCURRENCY·COROUTINE·FLOW·LIFECYCLE·SECURITY·AUTH·PARSER·DOWNLOAD·CACHE·BUILD·CI·TEST·DOCUMENTATION·CONFIG·DEPENDENCY·API·RESOURCE를 찾는다.
+3. **점수**(합계 0~110):
+
+| 항목 | 범위 | 규칙 |
+| --- | --- | --- |
+| Diff Feature | 0~50 | 5 × 매칭 특징 가중치 합(상한 50) |
+| Path Pattern | 0~25 | 변경 파일별 최고 경로 가중치 평균 × 25 (디렉터리 1.0, 글롭 0.9, 전역 0.24) |
+| Project Map | 0~15 | 스킬 도메인의 역할이 프로젝트에 있으면 15, 유형만 맞으면 9 |
+| Risk | 0~15 | diff 위험도(HIGH/MEDIUM/LOW) × 스킬 위험 등급 정합표 |
+| Extension | 0~5 | 지원 확장자 일치율 × 5 |
+| Overlap Penalty | 0~-30 | 같은 `overlap_group`의 상위 스킬이 이미 선택됐을 때 |
+
+4. **후보 게이트**: 경로가 맞거나, 전역 경로/확장자가 맞으면서 특징도 맞아야 후보가 된다(도메인만 같다는 이유의 오탐 차단).
+5. **선택**: Primary ≥ 60, Secondary ≥ 45, Additional ≥ 70 + 위험 근거. 기본 최대 3개, 변경 규모별 상한(SMALL 1 · MEDIUM 2 · LARGE 3 · DEEP 3). SMALL이라도 NETWORK·CONCURRENCY·SECURITY 같은 위험 특징이 보이면 Secondary 1개만 예외 허용.
+6. **정책**: 문서만 바뀌면 `DOCS`/`RULES`/`PR` 도메인만 후보(시크릿 신호는 예외로 `security-review` 승격). 리소스만 바뀌면 RESOURCE 지원 스킬이 없으므로 기본 검수로 떨어진다.
+7. **예산**: 초과 시 Overlap → Low Confidence(<0.55) → Low Risk → Secondary 후순위 → diff hunk 축소 순으로 줄인다. Primary는 유지하고, 그래도 넘으면 `over_budget: true`로 정직하게 남긴다.
+8. **버전**: `router_version` · `skill_registry_version` · `scoring_config_version` · `risk/overlap/token_policy_version`을 결과에 함께 남겨 과거 결정을 재현한다.
+
+## 5. 안전
+
+- `.env` 값, `API_KEY`/`TOKEN`/`PASSWORD` 대입값, `Authorization`/`Bearer` 헤더, `ghp_`·`sk-`·`AIza`·`AKIA`·JWT, PEM 개인키를 diff 분석 전에 `[REDACTED]`로 바꾼다. Decision Log에는 diff 원문을 저장하지 않는다.
+- 시크릿 값이 보이면 `SECURITY` 특징으로 승격하고 diff 위험도를 HIGH로 올린다.
+- 같은 입력(프로젝트 스냅샷 + diff + 레지스트리/스코어링 버전 + 예산)이면 항상 같은 결과 JSON이 나온다. 시각은 `--now`로 고정할 수 있다.
+- 기존 파일은 건드리지 않는다. `git status`에 `skill_router/` 추가분만 untracked로 남아야 한다(테스트로 확인).
+
+## 6. 레지스트리
+
+`registry.json`의 각 스킬은 `skill_id`, `domain`, `overlap_group`, `priority`, `supported_paths`, `supported_features`, `risk_level`, `token_cost`, `version`, `summary`를 가진다. `token_cost_source`가 `measured`면 원문 바이트/4 실측(예: `team-qa-rules` 2,809 B → 702), `estimate`면 보수적 추정값이다.
+
+스킬을 추가·수정하면 `skill_registry_version`을 올린다. 같은 검수 범위의 스킬은 같은 `overlap_group`으로 묶는다(예: `android-code-review-expert` ↔ `android-quality-audit` → `android-review`).
+
+## 7. 회귀 테스트
+
+```bash
+python3 -m unittest discover -s skill_router/tests -v
+```
+
+UI·Network·Repository·Worker·Download·Mixed·Docs·Resource·Security·Dependency 10종 + 결정론, 중복 제거, 시크릿 마스킹, 예산 감축 순서, Override, 기존 파일 무변경을 검사한다. 실패하면 병합하지 않는다.
+
+## 8. 알려진 한계 (1단계)
+
+- Finding Fingerprint·품질 지표·A/B는 아직 없다. 지금은 "어떤 스킬을 부를지"만 결정하고, 실제 검수 품질 비교는 2단계다.
+- 특징 탐지는 정규식 기반이라 주석·문자열에 있는 단어도 잡는다(예: `retry`가 리소스 문자열에 있어도 NETWORK). 문서/리소스 정책과 후보 게이트로 대부분 걸러지지만 오탐이 남을 수 있다.
+- Primary가 예산보다 크면 `over_budget: true`로 남기고 Primary를 유지한다(조용히 빼지 않는다).
+- 스킬 실행 자체는 하지 않는다. 이 라우터는 "무엇을 부를지"만 정하고, 호출은 상위 오케스트레이터(AI OFFICE/S21)가 맡는다.

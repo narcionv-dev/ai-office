@@ -28,7 +28,7 @@ skill_router/
   registry.json        # Skill Registry 1.0.0 — 운영 스킬 12종 메타데이터
   router.py            # 라우터 1.1.0 · CLI 진입점
   tests/test_router.py # 회귀 테스트 24개 (1.0.0)
-  tests/test_router_v11.py # v1.1.0 신규 테스트 27개
+  tests/test_router_v11.py # v1.1.0 신규 테스트 32개
   samples/*.diff       # 문서 전용 / UI+Network / Security 샘플 diff
 ```
 
@@ -84,7 +84,7 @@ Skipped 1: overlap_group 1
 
 1. **탐색**: `--repo` 아래 디렉터리를 스캔해 역할(UI·STATE·DATA·NETWORK·BACKGROUND·DOWNLOAD·PARSER·DATABASE·TEST·DOCS·CI·BUILD·SOURCE)과 프로젝트 유형(android/web/python/node/worker)을 만든다. 하드코딩된 프로젝트 지도는 없고, 이름 표(`ROLE_DIRS`)로만 매핑한다.
 2. **특징 탐지**: 경로·확장자 규칙 + diff 본문 패턴으로 UI·STATE·NETWORK·WEBVIEW·FILE_IO·DATABASE·CONCURRENCY·COROUTINE·FLOW·LIFECYCLE·SECURITY·AUTH·PARSER·DOWNLOAD·CACHE·BUILD·CI·TEST·DOCUMENTATION·CONFIG·DEPENDENCY·API·RESOURCE를 찾는다. (v1.1.0부터 정규식은 모듈 로드 때 1회 컴파일하고 `search`로 존재 여부를 본다. `detected_features` 값은 존재 표시다.)
-   - **코드 파일**: 추가(`+`) 라인만 매칭한다. 추가가 없는 순수 삭제 파일만 삭제(`-`) 라인을 본다.
+   - **코드 파일**: 추가(`+`) 라인으로 모든 특징을 매칭한다. 추가가 없는 순수 삭제 파일만 삭제(`-`) 라인을 전부 본다. 추가(`+`) 라인이 있는 파일에서도 삭제(`-`) 라인의 **위험 특징(`RISK_FEATURES` — SECURITY·AUTH·NETWORK·CONCURRENCY·DOWNLOAD·DATABASE·FILE_IO)** 은 항상 함께 판정한다(인증·암호화 코드 삭제를 놓치지 않기 위해).
    - **주석 제외**: `//`, `#`, `/* … */`, `*` 연속줄, `<!-- … -->` 주석 라인은 빼고 본다(문자열 안의 `//`·`#`는 보존).
    - **리소스 문자열 제외**: `res/`·`assets/` 아래 XML의 텍스트 노드·속성 값은 비우고 태그 구조만 본다(`strings.xml`의 "Retry" 등 오탐 방지).
    - **문서**: `.md` 등 문서 파일 내용에서는 검증 명령 성격의 `TEST`·`CI`·`BUILD`만 인정한다(산문의 `OkHttp`·`password` 등은 무시).
@@ -110,7 +110,8 @@ Skipped 1: overlap_group 1
 - `.env` 값, `API_KEY`/`TOKEN`/`PASSWORD` 대입값, `Authorization`/`Bearer` 헤더, `ghp_`·`sk-`·`AIza`·`AKIA`·JWT, PEM 개인키를 diff 분석 전에 `[REDACTED]`로 바꾼다. Decision Log에는 diff 원문을 저장하지 않는다. (v1.1.0: `subn` 1회 스캔으로 마스킹하고, `has_secret_signal`의 중복 `redact` 호출을 없애 `redaction_count > 0`을 재사용한다.)
 - 시크릿 값이 보이면 `SECURITY` 특징으로 승격하고 diff 위험도를 HIGH로 올린다.
 - **입력 크기 상한**: diff가 `MAX_DIFF_BYTES`(기본 2MB)를 넘으면 줄 경계에서 안전 절단하고 `truncated: true`(최상위·`diff.truncated`)를 남긴다. `_snippet`도 같은 상한을 지킨다.
-- **git 안전**: `--git-diff REV`에서 `REV`가 `-`로 시작하면 즉시 거부한다(옵션 주입 차단, exit 2). git 호출에는 `timeout=15`초를 건다.
+- **git 안전**: `--git-diff REV`에서 `REV`가 `-`로 시작하면 즉시 거부한다(옵션 주입 차단, exit 2). git diff는 `Popen`으로 stdout을 `MAX_DIFF_BYTES + 1`바이트까지만 읽고, 넘으면 프로세스를 `terminate()`→`kill()`한다(거대 diff OOM 방지). 15초를 넘기면 프로세스를 `kill()`하고 실패 처리한다.
+- **로그 쓰기 실패**: `--log-jsonl`/`--log-file` 경로가 디렉터리·권한 없음 등으로 쓸 수 없으면(`OSError`) traceback 없이 `오류: ...` 메시지와 함께 exit 2로 끝낸다.
 - 같은 입력(프로젝트 스냅샷 + diff + 레지스트리/스코어링 버전 + 예산)이면 항상 같은 결과 JSON이 나온다. 시각은 `--now`로 고정할 수 있다.
 - 기존 파일은 건드리지 않는다. `git status`에 `skill_router/` 추가분만 untracked로 남아야 한다(테스트로 확인).
 
@@ -126,7 +127,7 @@ Skipped 1: overlap_group 1
 python3 -m unittest discover -s skill_router/tests -v
 ```
 
-기존 24개(UI·Network·Repository·Worker·Download·Mixed·Docs·Resource·Security·Dependency 10종 + 결정론, 중복 제거, 시크릿 마스킹, 예산 감축 순서, Override, 기존 파일 무변경) + v1.1.0 신규 27개(크기 상한·`truncated`, `-` 리비전 거부·timeout 15s, 중복 redact 제거, 주석/리소스 문자열/문서 오탐 방지, `+변경` 중심·순수 삭제, `--metrics`·`--log-jsonl`). 총 51개. 실패하면 병합하지 않는다.
+기존 24개(UI·Network·Repository·Worker·Download·Mixed·Docs·Resource·Security·Dependency 10종 + 결정론, 중복 제거, 시크릿 마스킹, 예산 감축 순서, Override, 기존 파일 무변경) + v1.1.0 신규 32개(크기 상한·`truncated`, `-` 리비전 거부·Popen 상한 읽기·timeout 15s, 중복 redact 제거, 주석/리소스 문자열/문서 오탐 방지, `+변경` 중심·순수 삭제·삭제 라인 보안 특징, `--metrics`·`--log-jsonl`·로그 경로 오류). 총 56개. 실패하면 병합하지 않는다.
 
 ## 8. 누적 지표 (`--metrics`)
 

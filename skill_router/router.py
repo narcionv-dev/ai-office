@@ -11,8 +11,13 @@ v1.1.0 변경점
 - diff 입력 크기 상한(MAX_DIFF_BYTES=2MB) 초과 시 안전 절단 + `truncated: true`.
 - `--git-diff REV`에서 '-'로 시작하는 REV 거부(옵션 주입 차단) + git 호출 timeout 15초.
 - 시크릿 마스킹을 subn 1회 스캔으로 줄이고 has_secret_signal의 중복 redact 제거.
-- 특징 탐지: 추가(+)/순수 삭제(-) 코드 라인만, 주석·리소스 문자열 제외, 문서는 검증 신호만,
-  정규식 사전 컴파일 + 존재 여부(search) 판정으로 오탐·시간 감소.
+- 특징 탐지: 추가(+) 코드 라인 + 추가가 없는 순수 삭제(-) 코드 라인, 주석·리소스 문자열 제외,
+  문서는 검증 신호만, 정규식 사전 컴파일 + 존재 여부(search) 판정으로 오탐·시간 감소.
+  추가(+) 라인이 있는 파일에서도 삭제(-) 라인의 위험 특징(RISK_FEATURES — SECURITY·AUTH 등)은
+  항상 함께 판정한다(인증·암호화 코드 삭제 회귀 방지).
+- `--git-diff`는 Popen으로 stdout을 MAX_DIFF_BYTES+1 바이트까지만 읽고, 넘으면 프로세스를
+  종료한다(거대 diff OOM 방지).
+- `--log-jsonl`/`--log-file` 쓰기 실패(OSError)는 traceback 대신 `오류:` 메시지와 exit 2.
 - 누적 JSONL decision log 요약: `--metrics <log.jsonl>`, append 기록 `--log-jsonl`.
 
 사용 예
@@ -31,6 +36,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 ROUTER_VERSION = "1.1.0"
@@ -289,7 +295,11 @@ RISK_ALIGN = {
 
 SIZE_CAP = {"SMALL": 1, "MEDIUM": 2, "LARGE": 3, "DEEP": 3}
 # 크기 상한(SMALL 1개)을 넘어 Secondary를 붙여도 되는 위험 특징(2단계 트리거).
+# v1.1.0 fix: 추가(+) 라인이 있어도 삭제(-) 라인에서 항상 함께 판정하는 위험 특징이기도 하다.
 RISK_FEATURES = {"NETWORK", "CONCURRENCY", "DOWNLOAD", "AUTH", "SECURITY", "DATABASE", "FILE_IO"}
+_REMOVED_RISK_PATTERNS_COMPILED = [
+    (feature, regex) for feature, regex in _FEATURE_PATTERNS_COMPILED if feature in RISK_FEATURES
+]
 
 PARTIAL_MARKERS = ("AGENTS.md", "CLAUDE.md", "README.md", "README", "CONTRIBUTING.md")
 
@@ -431,27 +441,38 @@ def _snippet(lines, max_chars=None):
 def _split_feature_entries(files):
     """파일별로 특징 탐지용 라인을 뽑는다(v1.1.0: +변경 중심, 주석·리소스 문자열 제외).
 
-    - 코드 파일: 추가(+) 라인만 사용한다. 추가가 없는 순수 삭제 파일은 삭제(-) 라인을 쓴다.
+    반환: (code_entries, removed_risk_entries, doc_entries)
+    - 코드 파일: 추가(+) 라인으로 모든 특징을 판정한다. 추가가 없는 순수 삭제 파일은
+      삭제(-) 라인으로 모든 특징을 판정한다.
+    - 추가(+) 라인이 있는 파일의 삭제(-) 라인: RISK_FEATURES(SECURITY·AUTH 등 위험 특징)만
+      따로 판정한다. 예전처럼 추가 라인만 보면 보안·인증 코드 삭제를 놓치기 때문이다.
     - 코드 주석(//, #, /* */, * 연속줄, <!-- -->)은 제거한다.
     - 리소스(res/, assets/…) XML: 텍스트 노드·속성 값 문자열은 비운다.
     - 문서(.md 등): 원문을 보되 DOC_CONTENT_FEATURES(검증 명령 신호)만 적용한다.
     """
     code_entries = []
+    removed_risk_entries = []
     doc_entries = []
     for entry in files:
         path = entry["path"].replace("\\", "/")
-        lines = entry["added"] if entry["added"] else entry["removed"]
+        added = entry["added"]
+        removed = entry["removed"]
+        lines = added if added else removed
         if not lines:
             continue
         low = path.lower()
         ext = os.path.splitext(low)[1]
         if _is_doc_path(path):
             doc_entries.append({"added": lines, "removed": []})
-        elif _is_resource_path(path) and ext in (".xml", ".html", ".htm"):
-            code_entries.append({"added": _strip_xml_literals(lines), "removed": []})
-        else:
-            code_entries.append({"added": _strip_comments(lines, ext), "removed": []})
-    return code_entries, doc_entries
+            continue
+        is_xml_resource = _is_resource_path(path) and ext in (".xml", ".html", ".htm")
+        clean_added = _strip_xml_literals(lines) if is_xml_resource else _strip_comments(lines, ext)
+        code_entries.append({"added": clean_added, "removed": []})
+        if added and removed:
+            clean_removed = (_strip_xml_literals(removed) if is_xml_resource
+                             else _strip_comments(removed, ext))
+            removed_risk_entries.append({"added": clean_removed, "removed": []})
+    return code_entries, removed_risk_entries, doc_entries
 
 
 def _detect_features(files):
@@ -466,7 +487,7 @@ def _detect_features(files):
             if regex.search(path):
                 for feature in features:
                     counts[feature] = counts.get(feature, 0) + 1
-    code_entries, doc_entries = _split_feature_entries(files)
+    code_entries, removed_risk_entries, doc_entries = _split_feature_entries(files)
     truncated = False
     if code_entries:
         body, cut = _join_entries(code_entries)
@@ -474,6 +495,14 @@ def _detect_features(files):
         if body:
             for feature, regex in _FEATURE_PATTERNS_COMPILED:
                 if regex.search(body):
+                    counts[feature] = counts.get(feature, 0) + 1
+    if removed_risk_entries:
+        # 추가(+) 라인이 있어도 삭제(-) 라인의 위험 특징은 놓치지 않는다(보안 코드 삭제 탐지).
+        removed_body, cut = _join_entries(removed_risk_entries)
+        truncated = truncated or cut
+        if removed_body:
+            for feature, regex in _REMOVED_RISK_PATTERNS_COMPILED:
+                if regex.search(removed_body):
                     counts[feature] = counts.get(feature, 0) + 1
     if doc_entries:
         doc_body, cut = _join_entries(doc_entries)
@@ -1033,26 +1062,64 @@ def resolve_git_argv(kind, rev=None, rtk_mode="auto", rtk_available=None):
     return (["rtk"] + argv if use_rtk else argv), use_rtk
 
 
+def _run_git_diff_bounded(argv, repo, limit, wait):
+    """git diff를 Popen으로 실행하고 stdout을 limit+1 바이트까지만 읽는다(OOM 방어).
+
+    - limit을 넘으면 terminate() → (2초 안에 안 죽으면) kill()로 프로세스를 끝낸다.
+    - wait초가 지나면 Timer가 프로세스를 kill()한다(읽기가 막혀 있어도 끊긴다).
+    반환: (data_bytes, returncode, stderr_text, exceeded, timed_out)
+    """
+    proc = subprocess.Popen(argv, cwd=str(repo), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    timed_out = threading.Event()
+
+    def _expire():
+        timed_out.set()
+        proc.kill()
+
+    timer = threading.Timer(wait, _expire)
+    timer.daemon = True
+    timer.start()
+    try:
+        data = proc.stdout.read(limit + 1)
+        exceeded = len(data) > limit
+        if exceeded:
+            proc.terminate()
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        else:
+            proc.wait()
+        stderr = proc.stderr.read(4096)
+        code = proc.returncode
+    finally:
+        timer.cancel()
+        proc.stdout.close()
+        proc.stderr.close()
+    return data, code, stderr.decode("utf-8", errors="replace").strip(), exceeded, timed_out.is_set()
+
+
 def read_git_diff(repo, rev=None, rtk_mode="auto", timeout=None):
-    """git diff 실행. v1.1.0: '-' 리비전 즉시 거부 + timeout(기본 15초)."""
+    """git diff 실행. v1.1.0: '-' 리비전 즉시 거부 + timeout(기본 15초).
+
+    stdout은 MAX_DIFF_BYTES+1 바이트까지만 읽는다. 초과분이 있으면 프로세스를 종료하고
+    읽은 부분만 돌려준다(넘친 바이트가 1개 남아 route의 truncate_diff가 truncated: true로 자른다).
+    """
     _validate_rev(rev)
     wait = GIT_DIFF_TIMEOUT_S if timeout is None else timeout
     argv, used_rtk = resolve_git_argv("diff", rev=rev, rtk_mode=rtk_mode)
-    try:
-        proc = subprocess.run(argv, cwd=str(repo), capture_output=True, text=True,
-                              check=False, timeout=wait)
-    except subprocess.TimeoutExpired as exc:
-        raise RuntimeError(f"git diff 시간 초과({wait}s)") from exc
-    if proc.returncode != 0 and used_rtk:
+    data, code, err, exceeded, timed_out = _run_git_diff_bounded(argv, repo, MAX_DIFF_BYTES, wait)
+    if timed_out:
+        raise RuntimeError(f"git diff 시간 초과({wait}s)")
+    if code != 0 and used_rtk and not exceeded:
         argv, used_rtk = resolve_git_argv("diff", rev=rev, rtk_mode="off")
-        try:
-            proc = subprocess.run(argv, cwd=str(repo), capture_output=True, text=True,
-                                  check=False, timeout=wait)
-        except subprocess.TimeoutExpired as exc:
-            raise RuntimeError(f"git diff 시간 초과({wait}s)") from exc
-    if proc.returncode != 0:
-        raise RuntimeError(f"git diff 실패: {proc.stderr.strip()[:300]}")
-    return proc.stdout, used_rtk
+        data, code, err, exceeded, timed_out = _run_git_diff_bounded(argv, repo, MAX_DIFF_BYTES, wait)
+        if timed_out:
+            raise RuntimeError(f"git diff 시간 초과({wait}s)")
+    if code != 0 and not exceeded:
+        raise RuntimeError(f"git diff 실패: {err[:300]}")
+    return data.decode("utf-8", errors="replace"), used_rtk
 
 
 def truncate_diff(text, max_bytes=None):
@@ -1454,10 +1521,15 @@ def main(argv=None):
             print(f"\nDecision Log: {args.log_file}")
         if args.log_jsonl:
             print(f"Decision Log JSONL: {args.log_jsonl}")
-    if args.log_file:
-        write_log(args.log_file, result)
-    if args.log_jsonl:
-        append_jsonl(args.log_jsonl, result)
+    for option, writer, path in (("--log-file", write_log, args.log_file),
+                                 ("--log-jsonl", append_jsonl, args.log_jsonl)):
+        if not path:
+            continue
+        try:
+            writer(path, result)
+        except OSError as exc:
+            print(f"오류: {option} 경로에 쓸 수 없습니다: {exc}", file=sys.stderr)
+            return 2
     return 0
 
 

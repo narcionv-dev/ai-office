@@ -12,9 +12,13 @@
 import contextlib
 import io
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -165,31 +169,95 @@ class GitSafetyTest(V11Base):
             router.resolve_git_argv("diff", rev="--output=/tmp/pwn", rtk_available=False)
 
     def test_read_git_diff_rejects_dash_without_subprocess(self):
-        with mock.patch.object(router.subprocess, "run") as run:
+        with mock.patch.object(router.subprocess, "Popen") as popen:
             with self.assertRaises(ValueError):
                 router.read_git_diff(self.repo, rev="--output=/tmp/pwn", rtk_mode="off")
-        run.assert_not_called()
+        popen.assert_not_called()
 
-    def test_git_diff_passes_timeout_15s(self):
-        fake = mock.Mock(returncode=0, stdout="", stderr="")
-        with mock.patch.object(router.subprocess, "run", return_value=fake) as run:
+    def test_git_diff_uses_popen_and_bounded_read(self):
+        fake = _FakePopenProc(out=b"")
+        with mock.patch.object(router.subprocess, "Popen", return_value=fake) as popen, \
+                mock.patch.object(router.threading, "Timer", wraps=threading.Timer) as timer:
             out, used = router.read_git_diff(self.repo, rev="HEAD", rtk_mode="off")
         self.assertEqual(out, "")
         self.assertFalse(used)
-        self.assertEqual(run.call_args.kwargs.get("timeout"), 15)
+        self.assertIs(popen.call_args.kwargs["stdout"], subprocess.PIPE)
+        self.assertIs(popen.call_args.kwargs["stderr"], subprocess.PIPE)
+        fake.stdout.read.assert_called_once_with(router.MAX_DIFF_BYTES + 1)
+        fake.terminate.assert_not_called()
         self.assertEqual(router.GIT_DIFF_TIMEOUT_S, 15)
+        self.assertEqual(timer.call_args.args[0], 15)
 
-    def test_git_diff_timeout_raises_runtime_error(self):
-        with mock.patch.object(router.subprocess, "run",
-                               side_effect=subprocess.TimeoutExpired(["git", "diff"], 15)):
-            with self.assertRaises(RuntimeError):
-                router.read_git_diff(self.repo, rev="HEAD", rtk_mode="off")
+    def test_git_diff_over_limit_terminates_process(self):
+        fake = _FakePopenProc(out=b"a" * 17)
+        with mock.patch.object(router, "MAX_DIFF_BYTES", 16), \
+                mock.patch.object(router.subprocess, "Popen", return_value=fake):
+            out, used = router.read_git_diff(self.repo, rev="HEAD", rtk_mode="off")
+        self.assertFalse(used)
+        self.assertEqual(out, "a" * 17)
+        fake.stdout.read.assert_called_once_with(17)
+        fake.terminate.assert_called_once()
+
+    def test_git_diff_bounded_read_from_real_big_diff(self):
+        if not shutil.which("git"):
+            self.skipTest("git 없음")
+        repo = self.tmp / "bigrepo"
+        repo.mkdir()
+        big = repo / "big.txt"
+        big.write_text("old\n", encoding="utf-8")
+        for args in (["init", "-q"], ["add", "."],
+                     ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "init"]):
+            subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True)
+        big.write_text("".join(f"line {i:05d} 0123456789abcdef\n" for i in range(4000)), encoding="utf-8")
+        with mock.patch.object(router, "MAX_DIFF_BYTES", 4096):
+            text, used = router.read_git_diff(repo, rtk_mode="off")
+            self.assertFalse(used)
+            raw = text.encode("utf-8")
+            self.assertGreater(len(raw), 4096)
+            self.assertLessEqual(len(raw), 4097)
+            code, out, _ = self.run_main(["--repo", str(repo), "--git-diff", "--rtk", "off",
+                                          "--json", "--now", "2026-12-29T07:00:00+09:00"])
+        self.assertEqual(code, 0)
+        payload = json.loads(out)
+        self.assertTrue(payload["truncated"])
+        self.assertTrue(payload["diff"]["truncated"])
+        self.assertGreater(payload["diff"]["changed_lines"], 0)
+
+    @unittest.skipIf(os.name == "nt", "POSIX 셸 스크립트 필요")
+    def test_git_diff_timeout_kills_and_raises_runtime_error(self):
+        bin_dir = self.tmp / "fakebin"
+        bin_dir.mkdir()
+        fake_git = bin_dir / "git"
+        fake_git.write_text("#!/bin/sh\nexec sleep 30\n", encoding="utf-8")
+        fake_git.chmod(0o755)
+        env = dict(os.environ)
+        env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
+        start = time.monotonic()
+        with mock.patch.dict(os.environ, env):
+            with self.assertRaises(RuntimeError) as ctx:
+                router.read_git_diff(self.repo, rev="HEAD", rtk_mode="off", timeout=0.3)
+        self.assertIn("시간 초과", str(ctx.exception))
+        self.assertLess(time.monotonic() - start, 5.0)
 
     def test_cli_rejects_dash_git_diff(self):
         code, _, err = self.run_main(["--repo", str(self.repo), "--git-diff=--output=/tmp/pwn",
                                       "--rtk", "off"])
         self.assertEqual(code, 2)
         self.assertIn("git 리비전", err)
+
+
+class _FakePopenProc:
+    """subprocess.Popen 대역 — stdout/stderr는 BytesIO 대신 Mock.read를 쓴다."""
+
+    def __init__(self, out=b"", err=b"", code=0):
+        self.stdout = mock.Mock()
+        self.stdout.read.return_value = out
+        self.stderr = mock.Mock()
+        self.stderr.read.return_value = err
+        self.returncode = code
+        self.terminate = mock.Mock()
+        self.kill = mock.Mock()
+        self.wait = mock.Mock(return_value=code)
 
 
 # --------------------------------------------------------------------------- redact 중복 제거
@@ -309,15 +377,16 @@ class FeaturePrecisionTest(V11Base):
         self.assertTrue(result["documentation_only"])
         self.assertEqual(result["selected_skills"], ["docs-light-review"])
 
-    def test_added_lines_only_but_pure_deletion_kept(self):
+    def test_added_lines_only_for_non_risk_and_pure_deletion_kept(self):
+        # 추가(+)가 있으면 비위험 특징은 +라인만, 위험 특징(RISK_FEATURES)은 -라인에서도 판정한다.
         mixed = unified(
             "app/src/main/java/com/x/ui/HelpScreen.kt",
-            added=["@Composable", "fun Help() { Text(\"도움\") }"],
+            added=["@Composable", 'fun Help() { Text("도움") }'],
             removed=["val retry = 3", "val timeout = 10"],
         )
         mixed_result = self.run_router(mixed)
         self.assertIn("UI", mixed_result["detected_features"])
-        self.assertNotIn("NETWORK", mixed_result["detected_features"])
+        self.assertIn("NETWORK", mixed_result["detected_features"])
 
         deletion_only = unified(
             "app/src/main/java/com/x/network/ApiClient.kt",
@@ -327,13 +396,48 @@ class FeaturePrecisionTest(V11Base):
         self.assertIn("NETWORK", deletion_result["detected_features"])
 
     def test_pure_deletion_removed_lines_not_used_when_added_exists(self):
+        # 비위험 특징(UI·STATE)은 +라인이 있으면 -라인을 쓰지 않는다(오탐 제거 유지).
+        # 위험 특징(RISK_FEATURES)은 -라인에서도 판정한다 — 아래 회귀 테스트 참조.
         diff = unified(
-            "app/src/main/java/com/x/network/ApiClient.kt",
+            "app/src/main/java/com/x/ui/HelpScreen.kt",
+            added=["val ok = 1"],
+            removed=["@Composable", 'fun OldHelp() { Text("옛 도움") }',
+                     "val vm: ViewModel = get()"],
+        )
+        result = self.run_router(diff)
+        self.assertNotIn("UI", result["detected_features"])
+        self.assertNotIn("STATE", result["detected_features"])
+        self.assertEqual(result["risk_level"], "LOW")
+
+    def test_removed_risk_feature_still_detected_with_added_line(self):
+        # 삭제(-) 라인의 위험 특징(NETWORK 등)은 +라인이 있어도 놓치지 않는다.
+        diff = unified(
+            "app/src/main/java/com/x/ui/HelpScreen.kt",
             added=["val ok = 1"],
             removed=["val client = OkHttpClient().newCall(request)", "val retry = 3"],
         )
         result = self.run_router(diff)
-        self.assertNotIn("NETWORK", result["detected_features"])
+        self.assertIn("NETWORK", result["detected_features"])
+        self.assertEqual(result["risk_level"], "MEDIUM")
+
+    def test_removed_security_auth_lines_with_unrelated_addition(self):
+        # 차단 결함 회귀: 인증/보안 코드 삭제 + 무관한 1줄 추가 → risk HIGH · security-review 호출.
+        diff = unified(
+            "app/src/main/java/com/x/ui/HelpScreen.kt",
+            added=["val ok = 1"],
+            removed=[
+                "session.authenticate()",
+                "encrypt(payload)",
+                'val cipher = Cipher.getInstance("AES")',
+                "authorization = true",
+            ],
+        )
+        result = self.run_router(diff)
+        self.assertIn("SECURITY", result["detected_features"])
+        self.assertIn("AUTH", result["detected_features"])
+        self.assertEqual(result["risk_level"], "HIGH")
+        self.assertEqual(result["final_result"]["primary"], "security-review")
+        self.assertIn("security-review", result["selected_skills"])
 
 
 # --------------------------------------------------------------------------- metrics / JSONL
@@ -434,6 +538,25 @@ class MetricsTest(V11Base):
                                       "--metrics", str(self.tmp / "nope.jsonl")])
         self.assertEqual(code, 2)
         self.assertIn("--metrics", err)
+
+    def test_cli_log_jsonl_bad_path_returns_2_without_traceback(self):
+        diff_path = self.tmp / "one.diff"
+        diff_path.write_text(
+            unified("app/src/main/java/com/x/ui/HelpScreen.kt", added=["val ok = 1"]),
+            encoding="utf-8",
+        )
+        as_dir = self.tmp / "as_dir"
+        as_dir.mkdir()
+        blocker = self.tmp / "not_a_dir"
+        blocker.write_text("x", encoding="utf-8")
+        for option in ("--log-jsonl", "--log-file"):
+            for target in (as_dir, blocker / "log.jsonl"):
+                code, _, err = self.run_main(["--repo", str(self.repo), "--diff-file", str(diff_path),
+                                              option, str(target),
+                                              "--now", "2026-12-29T07:00:00+09:00"])
+                self.assertEqual(code, 2)
+                self.assertIn(f"오류: {option}", err)
+                self.assertNotIn("Traceback", err)
 
 
 if __name__ == "__main__":

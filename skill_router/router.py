@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Skill Router MVP (1단계) — diff·프로젝트 구조·위험도·중복·토큰 예산으로 검수 스킬을 고른다.
+"""Skill Router (1.1.0) — diff·프로젝트 구조·위험도·중복·토큰 예산으로 검수 스킬을 고른다.
 
 설계 원칙
 - Python 표준 라이브러리만 사용한다(외부 패키지 0). Termux/Windows/Linux 어디서나 돈다.
@@ -7,10 +7,24 @@
 - 시크릿(.env 값·토큰 헤더·키)은 분석·로그 전에 [REDACTED]로 마스킹한다.
 - 기존 저장소 파일은 건드리지 않는다. 이 디렉터리(skill_router/)만 읽고 쓴다.
 
+v1.1.0 변경점
+- diff 입력 크기 상한(MAX_DIFF_BYTES=2MB) 초과 시 안전 절단 + `truncated: true`.
+- `--git-diff REV`에서 '-'로 시작하는 REV 거부(옵션 주입 차단) + git 호출 timeout 15초.
+- 시크릿 마스킹을 subn 1회 스캔으로 줄이고 has_secret_signal의 중복 redact 제거.
+- 특징 탐지: 추가(+) 코드 라인 + 추가가 없는 순수 삭제(-) 코드 라인, 주석·리소스 문자열 제외,
+  문서는 검증 신호만, 정규식 사전 컴파일 + 존재 여부(search) 판정으로 오탐·시간 감소.
+  추가(+) 라인이 있는 파일에서도 삭제(-) 라인의 위험 특징(RISK_FEATURES — SECURITY·AUTH 등)은
+  항상 함께 판정한다(인증·암호화 코드 삭제 회귀 방지).
+- `--git-diff`는 Popen으로 stdout을 MAX_DIFF_BYTES+1 바이트까지만 읽고, 넘으면 프로세스를
+  종료한다(거대 diff OOM 방지).
+- `--log-jsonl`/`--log-file` 쓰기 실패(OSError)는 traceback 대신 `오류:` 메시지와 exit 2.
+- 누적 JSONL decision log 요약: `--metrics <log.jsonl>`, append 기록 `--log-jsonl`.
+
 사용 예
     python3 skill_router/router.py --repo . --diff-file change.diff
-    git diff | python3 skill_router/router.py --repo . --budget 4000 --log-file /tmp/decision.json
+    python3 skill_router/router.py --repo . --budget 4000 --log-file /tmp/decision.json
     python3 skill_router/router.py --repo . --git-diff origin/main --json
+    python3 skill_router/router.py --metrics /tmp/decisions.jsonl --json
 """
 
 import argparse
@@ -22,14 +36,18 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
-ROUTER_VERSION = "1.0.0"
+ROUTER_VERSION = "1.1.0"
 SKILL_REGISTRY_VERSION = "1.0.0"
 SCORING_CONFIG_VERSION = "1.0.0"
 RISK_POLICY_VERSION = "1.0.0"
 OVERLAP_POLICY_VERSION = "1.0.0"
 TOKEN_POLICY_VERSION = "1.0.0"
+# v1.1.0: 분석 입력 크기 상한(기본 2MB)과 git 호출 제한 시간.
+MAX_DIFF_BYTES = 2 * 1024 * 1024
+GIT_DIFF_TIMEOUT_S = 15
 
 DEFAULT_BUDGET = 8000
 ROUTER_OVERHEAD_TOKENS = 400
@@ -112,6 +130,126 @@ PATH_FEATURE_RULES = [
 DOC_EXTENSIONS = {".md", ".mdx", ".txt", ".rst", ".adoc"}
 RESOURCE_DIRS = ("res/", "assets/", "drawable/", "mipmap/", "values/", "raw/")
 
+# v1.1.0: 정규식을 모듈 로드 때 한 번만 컴파일한다(루프마다 re.compile 캐시 조회 제거).
+_FEATURE_PATTERNS_COMPILED = [(feature, re.compile(pattern)) for feature, pattern in FEATURE_PATTERNS]
+_PATH_FEATURE_RULES_COMPILED = [(re.compile(pattern), features) for pattern, features in PATH_FEATURE_RULES]
+
+# v1.1.0: 문서 파일 내용에서는 '검증 명령'성 신호만 특징으로 인정한다.
+# 산문·코드 예시에 나오는 OkHttp·Retry·password 같은 단어가 NETWORK/SECURITY 오탐을 만들지 않게 한다.
+DOC_CONTENT_FEATURES = frozenset({"TEST", "CI", "BUILD"})
+
+# v1.1.0: 주석 문법별 확장자 분류(주석 라인 제외용).
+_C_LIKE_EXTS = {".kt", ".kts", ".java", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".go",
+                ".rs", ".swift", ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".scala", ".dart",
+                ".css", ".scss", ".less", ".gradle", ".proto", ".groovy"}
+_HASH_COMMENT_EXTS = {".py", ".pyw", ".sh", ".bash", ".zsh", ".rb", ".yml", ".yaml", ".toml",
+                      ".ini", ".cfg", ".conf", ".properties", ".env", ".mk", ".cmake", ".pl", ".r"}
+_SQL_EXTS = {".sql"}
+_HTML_COMMENT_EXTS = {".html", ".htm", ".xml", ".svg", ".vue"}
+_XML_TEXT_RE = re.compile(r">[^<>]*<")
+_XML_DOUBLE_ATTR_RE = re.compile(r'="[^"]*"')
+_XML_SINGLE_ATTR_RE = re.compile(r"='[^']*'")
+_XML_COMMENT_RE = re.compile(r"<!--.*?-->")
+
+
+def _is_doc_path(path):
+    low = path.replace("\\", "/").lower()
+    base = os.path.basename(low)
+    if low.startswith("docs/") or "/docs/" in low:
+        return True
+    if os.path.splitext(low)[1] in DOC_EXTENSIONS:
+        return True
+    return base.startswith("readme") or base in ("changelog.md", "license")
+
+
+def _is_resource_path(path):
+    low = path.replace("\\", "/").lower()
+    return any(f"/{d}" in f"/{low}" or low.startswith(d) for d in RESOURCE_DIRS)
+
+
+def _strip_comments(lines, ext):
+    """코드 라인에서 주석(라인·블록·`*` 연속줄)을 제거한다. 문자열 안의 //·# 는 보존한다."""
+    if ext in _HASH_COMMENT_EXTS:
+        line_tokens, block = ("#",), None
+    elif ext in _SQL_EXTS:
+        line_tokens, block = ("--",), ("/*", "*/")
+    elif ext in _HTML_COMMENT_EXTS:
+        line_tokens, block = (), ("<!--", "-->")
+    else:  # C-like(기본)
+        line_tokens, block = ("//",), ("/*", "*/")
+    markers = tuple(line_tokens) + ((block[0], block[1]) if block else ())
+    out = []
+    in_block = False
+    for line in lines:
+        if in_block and block:
+            end = line.find(block[1])
+            if end == -1:
+                continue
+            line = line[end + len(block[1]):]
+            in_block = False
+            if not line.strip():
+                continue
+        stripped = line.lstrip()
+        if block and (stripped.startswith("*") or stripped.startswith(block[1])):
+            # 블록 주석 연속줄(* ...) · 닫는 줄. hunk가 주석 중간에서 시작해도 잡힌다.
+            continue
+        if not any(marker in line for marker in markers):
+            # 빠른 경로: 주석 토큰이 없는 줄은 그대로 둔다(문자열 안의 //·# 처리 불필요).
+            if line.strip():
+                out.append(line.rstrip())
+            continue
+        buf = []
+        quote = None
+        i = 0
+        n = len(line)
+        while i < n:
+            ch = line[i]
+            if quote:
+                buf.append(ch)
+                if ch == "\\" and i + 1 < n:
+                    buf.append(line[i + 1])
+                    i += 2
+                    continue
+                if ch == quote:
+                    quote = None
+                i += 1
+                continue
+            if ch in ('"', "'", "`"):
+                quote = ch
+                buf.append(ch)
+                i += 1
+                continue
+            if block and line.startswith(block[0], i):
+                end = line.find(block[1], i + len(block[0]))
+                if end == -1:
+                    in_block = True
+                    break
+                i = end + len(block[1])
+                continue
+            if any(line.startswith(tok, i) for tok in line_tokens):
+                break
+            buf.append(ch)
+            i += 1
+        cleaned = "".join(buf).rstrip()
+        if cleaned.strip():
+            out.append(cleaned)
+    return out
+
+
+def _strip_xml_literals(lines):
+    """리소스 XML의 텍스트 노드·속성 값(사람이 읽는 문자열)을 비운다. 태그/구조만 남긴다."""
+    out = []
+    for line in lines:
+        cleaned = _XML_COMMENT_RE.sub("", line)
+        if "<" not in cleaned and ">" not in cleaned:
+            continue  # 여러 줄 텍스트 노드의 본문 줄
+        cleaned = _XML_TEXT_RE.sub("><", cleaned)
+        cleaned = _XML_DOUBLE_ATTR_RE.sub('=""', cleaned)
+        cleaned = _XML_SINGLE_ATTR_RE.sub("=''", cleaned)
+        if cleaned.strip():
+            out.append(cleaned)
+    return out
+
 # 발견된 디렉터리 이름 → 역할. 프로젝트 구조를 하드코딩하지 않고 이름 표로만 매핑한다.
 ROLE_DIRS = {
     "UI": {"ui", "screen", "screens", "compose", "view", "views", "layout", "widget", "widgets"},
@@ -157,7 +295,11 @@ RISK_ALIGN = {
 
 SIZE_CAP = {"SMALL": 1, "MEDIUM": 2, "LARGE": 3, "DEEP": 3}
 # 크기 상한(SMALL 1개)을 넘어 Secondary를 붙여도 되는 위험 특징(2단계 트리거).
+# v1.1.0 fix: 추가(+) 라인이 있어도 삭제(-) 라인에서 항상 함께 판정하는 위험 특징이기도 하다.
 RISK_FEATURES = {"NETWORK", "CONCURRENCY", "DOWNLOAD", "AUTH", "SECURITY", "DATABASE", "FILE_IO"}
+_REMOVED_RISK_PATTERNS_COMPILED = [
+    (feature, regex) for feature, regex in _FEATURE_PATTERNS_COMPILED if feature in RISK_FEATURES
+]
 
 PARTIAL_MARKERS = ("AGENTS.md", "CLAUDE.md", "README.md", "README", "CONTRIBUTING.md")
 
@@ -186,41 +328,37 @@ PRIVATE_KEY_RE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [
 
 
 def redact(text):
-    """시크릿 값을 [REDACTED]로 바꾼다. (redacted_text, count) 반환."""
+    """시크릿 값을 [REDACTED]로 바꾼다. (redacted_text, count) 반환.
+
+    v1.1.0: 기존 findall(횟수 세기) + sub(치환)의 이중 스캔을 subn 1회 스캔으로 합쳤다.
+    """
     if not text:
         return "", 0
     count = 0
-    out = text
 
-    if PRIVATE_KEY_RE.search(out):
-        count += len(PRIVATE_KEY_RE.findall(out))
-        out = PRIVATE_KEY_RE.sub("[REDACTED_PRIVATE_KEY]", out)
+    out, hits = PRIVATE_KEY_RE.subn("[REDACTED_PRIVATE_KEY]", text)
+    count += hits
 
     def _keep_prefix(m):
         return f"{m.group(1)}[REDACTED]"
 
-    hits = len(SECRET_KEY_RE.findall(out))
-    if hits:
-        count += hits
-        out = SECRET_KEY_RE.sub(
-            lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)}[REDACTED]{m.group(3)}", out
-        )
+    out, hits = SECRET_KEY_RE.subn(
+        lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)}[REDACTED]{m.group(3)}", out
+    )
+    count += hits
     for pattern in (AUTH_HEADER_RE, BEARER_RE):
-        hits = len(pattern.findall(out))
-        if hits:
-            count += hits
-            out = pattern.sub(_keep_prefix, out)
+        out, hits = pattern.subn(_keep_prefix, out)
+        count += hits
     for pattern in TOKEN_PATTERNS:
-        hits = len(pattern.findall(out))
-        if hits:
-            count += hits
-            out = pattern.sub("[REDACTED]", out)
+        out, hits = pattern.subn("[REDACTED]", out)
+        count += hits
     return out, count
 
 
 def has_secret_signal(text):
-    redacted, _ = redact(text)
-    return redacted != text
+    """시크릿 신호 유무. redact() 한 번만 돌리고 count로 판정한다."""
+    _, count = redact(text)
+    return count > 0
 
 
 # --------------------------------------------------------------------------- diff
@@ -276,46 +414,119 @@ def parse_diff(text):
     return result
 
 
-def _snippet(lines):
-    """특징 탐지를 위해 diff 본문을 합친다(상한을 두어 대형 diff에서도 선형 시간)."""
-    joined = []
-    for entry in lines:
-        joined.extend(entry["added"])
-        joined.extend(entry["removed"])
-    return "\n".join(joined)
+def _join_entries(entries, limit=None):
+    """entry의 added/removed 라인을 상한까지 합친다. (text, truncated) 반환."""
+    cap = MAX_DIFF_BYTES if limit is None else limit
+    parts = []
+    size = 0
+    for entry in entries:
+        for key in ("added", "removed"):
+            for line in entry.get(key, ()):
+                if size + len(line) + 1 > cap:
+                    room = max(0, cap - size)
+                    if room:
+                        parts.append(line[:room])
+                    return "\n".join(parts), True
+                parts.append(line)
+                size += len(line) + 1
+    return "\n".join(parts), False
 
 
-def detect_features(files):
-    """경로 규칙 + 콘텐츠 패턴으로 특징을 찾는다. {feature: count}"""
+def _snippet(lines, max_chars=None):
+    """특징 탐지를 위해 diff 본문을 합친다. MAX_DIFF_BYTES 상한(안전 절단)."""
+    text, _ = _join_entries(lines, limit=max_chars)
+    return text
+
+
+def _split_feature_entries(files):
+    """파일별로 특징 탐지용 라인을 뽑는다(v1.1.0: +변경 중심, 주석·리소스 문자열 제외).
+
+    반환: (code_entries, removed_risk_entries, doc_entries)
+    - 코드 파일: 추가(+) 라인으로 모든 특징을 판정한다. 추가가 없는 순수 삭제 파일은
+      삭제(-) 라인으로 모든 특징을 판정한다.
+    - 추가(+) 라인이 있는 파일의 삭제(-) 라인: RISK_FEATURES(SECURITY·AUTH 등 위험 특징)만
+      따로 판정한다. 예전처럼 추가 라인만 보면 보안·인증 코드 삭제를 놓치기 때문이다.
+    - 코드 주석(//, #, /* */, * 연속줄, <!-- -->)은 제거한다.
+    - 리소스(res/, assets/…) XML: 텍스트 노드·속성 값 문자열은 비운다.
+    - 문서(.md 등): 원문을 보되 DOC_CONTENT_FEATURES(검증 명령 신호)만 적용한다.
+    """
+    code_entries = []
+    removed_risk_entries = []
+    doc_entries = []
+    for entry in files:
+        path = entry["path"].replace("\\", "/")
+        added = entry["added"]
+        removed = entry["removed"]
+        lines = added if added else removed
+        if not lines:
+            continue
+        low = path.lower()
+        ext = os.path.splitext(low)[1]
+        if _is_doc_path(path):
+            doc_entries.append({"added": lines, "removed": []})
+            continue
+        is_xml_resource = _is_resource_path(path) and ext in (".xml", ".html", ".htm")
+        clean_added = _strip_xml_literals(lines) if is_xml_resource else _strip_comments(lines, ext)
+        code_entries.append({"added": clean_added, "removed": []})
+        if added and removed:
+            clean_removed = (_strip_xml_literals(removed) if is_xml_resource
+                             else _strip_comments(removed, ext))
+            removed_risk_entries.append({"added": clean_removed, "removed": []})
+    return code_entries, removed_risk_entries, doc_entries
+
+
+def _detect_features(files):
+    """경로 규칙 + 콘텐츠 패턴으로 특징을 찾는다. (features, truncated) 반환.
+
+    v1.1.0: precompiled 정규식 + search(존재 여부) 판정. 값은 존재 표시(1 이상)다.
+    """
     counts = {}
     for entry in files:
         path = entry["path"].replace("\\", "/")
-        for pattern, features in PATH_FEATURE_RULES:
-            if re.search(pattern, path):
+        for regex, features in _PATH_FEATURE_RULES_COMPILED:
+            if regex.search(path):
                 for feature in features:
                     counts[feature] = counts.get(feature, 0) + 1
-    body = _snippet(files)
-    if body:
-        for feature, pattern in FEATURE_PATTERNS:
-            hits = len(re.findall(pattern, body))
-            if hits:
-                counts[feature] = counts.get(feature, 0) + hits
-    return dict(sorted(counts.items(), key=lambda kv: (-FEATURE_WEIGHTS.get(kv[0], 0), kv[0])))
+    code_entries, removed_risk_entries, doc_entries = _split_feature_entries(files)
+    truncated = False
+    if code_entries:
+        body, cut = _join_entries(code_entries)
+        truncated = truncated or cut
+        if body:
+            for feature, regex in _FEATURE_PATTERNS_COMPILED:
+                if regex.search(body):
+                    counts[feature] = counts.get(feature, 0) + 1
+    if removed_risk_entries:
+        # 추가(+) 라인이 있어도 삭제(-) 라인의 위험 특징은 놓치지 않는다(보안 코드 삭제 탐지).
+        removed_body, cut = _join_entries(removed_risk_entries)
+        truncated = truncated or cut
+        if removed_body:
+            for feature, regex in _REMOVED_RISK_PATTERNS_COMPILED:
+                if regex.search(removed_body):
+                    counts[feature] = counts.get(feature, 0) + 1
+    if doc_entries:
+        doc_body, cut = _join_entries(doc_entries)
+        truncated = truncated or cut
+        if doc_body:
+            for feature, regex in _FEATURE_PATTERNS_COMPILED:
+                if feature in DOC_CONTENT_FEATURES and regex.search(doc_body):
+                    counts[feature] = counts.get(feature, 0) + 1
+    ordered = dict(sorted(counts.items(), key=lambda kv: (-FEATURE_WEIGHTS.get(kv[0], 0), kv[0])))
+    return ordered, truncated
+
+
+def detect_features(files):
+    """경로 규칙 + 콘텐츠 패턴으로 특징을 찾는다. {feature: presence}."""
+    counts, _ = _detect_features(files)
+    return counts
 
 
 def is_documentation_only(files):
     if not files:
         return False
     for entry in files:
-        path = entry["path"].replace("\\", "/").lower()
-        base = os.path.basename(path)
-        if path.startswith("docs/") or "/docs/" in path:
-            continue
-        if os.path.splitext(path)[1] in DOC_EXTENSIONS:
-            continue
-        if base.startswith("readme") or base in ("changelog.md", "license"):
-            continue
-        return False
+        if not _is_doc_path(entry["path"]):
+            return False
     return True
 
 
@@ -827,8 +1038,16 @@ def git_commit(repo):
         return None
 
 
+def _validate_rev(rev):
+    """git 리비전으로 '- 옵션'이 들어오는 것을 막는다(옵션 주입·파일 쓰기 차단)."""
+    if rev is not None and str(rev).startswith("-"):
+        raise ValueError(f"잘못된 git 리비전입니다(‘-’로 시작 불가): {rev!r}")
+
+
 def resolve_git_argv(kind, rev=None, rtk_mode="auto", rtk_available=None):
     """RTK가 있으면 압축 명령, 없으면 일반 git. RTK는 필수 의존성이 아니다."""
+    if kind == "diff":
+        _validate_rev(rev)
     if rtk_available is None:
         rtk_available = shutil.which("rtk") is not None
     use_rtk = rtk_available and rtk_mode != "off"
@@ -843,15 +1062,94 @@ def resolve_git_argv(kind, rev=None, rtk_mode="auto", rtk_available=None):
     return (["rtk"] + argv if use_rtk else argv), use_rtk
 
 
-def read_git_diff(repo, rev=None, rtk_mode="auto"):
+def _run_git_diff_bounded(argv, repo, limit, wait):
+    """git diff를 Popen으로 실행하고 stdout을 limit+1 바이트까지만 읽는다(OOM 방어).
+
+    - limit을 넘으면 terminate() → (2초 안에 안 죽으면) kill()로 프로세스를 끝낸다.
+    - wait초가 지나면 Timer가 프로세스를 kill()한다(읽기가 막혀 있어도 끊긴다).
+    반환: (data_bytes, returncode, stderr_text, exceeded, timed_out)
+    """
+    proc = subprocess.Popen(argv, cwd=str(repo), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    timed_out = threading.Event()
+
+    def _expire():
+        timed_out.set()
+        proc.kill()
+
+    timer = threading.Timer(wait, _expire)
+    timer.daemon = True
+    timer.start()
+    try:
+        data = proc.stdout.read(limit + 1)
+        exceeded = len(data) > limit
+        if exceeded:
+            proc.terminate()
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        else:
+            proc.wait()
+        stderr = proc.stderr.read(4096)
+        code = proc.returncode
+    finally:
+        timer.cancel()
+        proc.stdout.close()
+        proc.stderr.close()
+    return data, code, stderr.decode("utf-8", errors="replace").strip(), exceeded, timed_out.is_set()
+
+
+def read_git_diff(repo, rev=None, rtk_mode="auto", timeout=None):
+    """git diff 실행. v1.1.0: '-' 리비전 즉시 거부 + timeout(기본 15초).
+
+    stdout은 MAX_DIFF_BYTES+1 바이트까지만 읽는다. 초과분이 있으면 프로세스를 종료하고
+    읽은 부분만 돌려준다(넘친 바이트가 1개 남아 route의 truncate_diff가 truncated: true로 자른다).
+    """
+    _validate_rev(rev)
+    wait = GIT_DIFF_TIMEOUT_S if timeout is None else timeout
     argv, used_rtk = resolve_git_argv("diff", rev=rev, rtk_mode=rtk_mode)
-    proc = subprocess.run(argv, cwd=str(repo), capture_output=True, text=True, check=False)
-    if proc.returncode != 0 and used_rtk:
+    data, code, err, exceeded, timed_out = _run_git_diff_bounded(argv, repo, MAX_DIFF_BYTES, wait)
+    if timed_out:
+        raise RuntimeError(f"git diff 시간 초과({wait}s)")
+    if code != 0 and used_rtk and not exceeded:
         argv, used_rtk = resolve_git_argv("diff", rev=rev, rtk_mode="off")
-        proc = subprocess.run(argv, cwd=str(repo), capture_output=True, text=True, check=False)
-    if proc.returncode != 0:
-        raise RuntimeError(f"git diff 실패: {proc.stderr.strip()[:300]}")
-    return proc.stdout, used_rtk
+        data, code, err, exceeded, timed_out = _run_git_diff_bounded(argv, repo, MAX_DIFF_BYTES, wait)
+        if timed_out:
+            raise RuntimeError(f"git diff 시간 초과({wait}s)")
+    if code != 0 and not exceeded:
+        raise RuntimeError(f"git diff 실패: {err[:300]}")
+    return data.decode("utf-8", errors="replace"), used_rtk
+
+
+def truncate_diff(text, max_bytes=None):
+    """diff 문자열이 MAX_DIFF_BYTES를 넘으면 줄 경계에서 안전 절단한다. (text, truncated)."""
+    limit = MAX_DIFF_BYTES if max_bytes is None else max_bytes
+    if not text:
+        return text or "", False
+    raw = text.encode("utf-8", errors="ignore")
+    if len(raw) <= limit:
+        return text, False
+    cut = raw[:limit].decode("utf-8", errors="ignore")
+    nl = cut.rfind("\n")
+    if nl > 0:
+        cut = cut[: nl + 1]
+    return cut, True
+
+
+def read_diff_file(path, max_bytes=None):
+    """--diff-file 읽기. MAX_DIFF_BYTES 초과 시 상한까지만 읽고 (text, truncated)."""
+    target = Path(path)
+    limit = MAX_DIFF_BYTES if max_bytes is None else max_bytes
+    if target.stat().st_size <= limit:
+        return target.read_text(encoding="utf-8", errors="replace"), False
+    with open(target, "rb") as fh:
+        raw = fh.read(limit)
+    text = raw.decode("utf-8", errors="ignore")
+    nl = text.rfind("\n")
+    if nl > 0:
+        text = text[: nl + 1]
+    return text, True
 
 
 def build_reason(result):
@@ -870,7 +1168,7 @@ def build_reason(result):
 
 def route(repo=".", diff_text="", budget=DEFAULT_BUDGET, overrides=None, now=None, operator="cli",
           registry=None, max_skills=None, rtk_mode="auto", rtk_available=None, project=None,
-          commit=None):
+          commit=None, truncated=False, max_diff_bytes=None):
     """한 번의 라우팅. 결정론적이며 입력을 바꾸지 않는다."""
     repo_path = Path(repo).resolve()
     if project is None:
@@ -878,10 +1176,13 @@ def route(repo=".", diff_text="", budget=DEFAULT_BUDGET, overrides=None, now=Non
     if registry is None:
         registry = load_registry()
 
-    redacted_diff, redaction_count = redact(diff_text or "")
-    secret_found = has_secret_signal(diff_text or "")
+    diff_text, cut = truncate_diff(diff_text or "", max_bytes=max_diff_bytes)
+    truncated = bool(truncated or cut)
+    redacted_diff, redaction_count = redact(diff_text)
+    secret_found = redaction_count > 0
     files = parse_diff(redacted_diff)
-    features = detect_features(files)
+    features, snippet_truncated = _detect_features(files)
+    truncated = bool(truncated or snippet_truncated)
     if secret_found:
         features["SECURITY"] = features.get("SECURITY", 0) + 1
         features = dict(sorted(features.items(), key=lambda kv: (-FEATURE_WEIGHTS.get(kv[0], 0), kv[0])))
@@ -936,8 +1237,10 @@ def route(repo=".", diff_text="", budget=DEFAULT_BUDGET, overrides=None, now=Non
         "project": project,
         "project_map": project_map,
         "commit": commit if commit is not None else git_commit(repo_path),
+        "truncated": truncated,
         "diff": {
             "sha256": hashlib.sha256(redacted_diff.encode("utf-8")).hexdigest(),
+            "truncated": truncated,
             "changed_files": len(files),
             "changed_lines": change["changed_lines"],
             "redactions": redaction_count,
@@ -1027,6 +1330,8 @@ def format_console(result, registry=None):
         "",
         f"Router: {result['final_result']['summary']}",
     ]
+    if result.get("truncated"):
+        lines.append(f"Truncated: diff > {MAX_DIFF_BYTES} bytes — 상한까지만 분석")
     if result["skipped_skills"]:
         counts = {}
         for reason in result["skip_reason"].values():
@@ -1054,6 +1359,89 @@ def write_log(path, result):
     os.replace(tmp, target)
 
 
+# --------------------------------------------------------------------------- 지표 (v1.1.0)
+
+
+def append_jsonl(path, result):
+    """누적 JSONL decision log에 이번 결정을 한 줄(compact JSON)로 append한다."""
+    target = Path(path)
+    if target.parent and not target.parent.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+    line = json.dumps(result, ensure_ascii=False, sort_keys=True) + "\n"
+    with open(target, "a", encoding="utf-8") as fh:
+        fh.write(line)
+
+
+def load_jsonl(path):
+    """JSONL 파일 → (record 목록, 잘못된 줄 수). 빈 줄은 무시한다."""
+    records = []
+    invalid = 0
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for raw in fh:
+            raw = raw.strip()
+            if not raw:
+                continue
+            try:
+                record = json.loads(raw)
+            except json.JSONDecodeError:
+                invalid += 1
+                continue
+            if isinstance(record, dict):
+                records.append(record)
+            else:
+                invalid += 1
+    return records, invalid
+
+
+def compute_metrics(records, invalid_lines=0):
+    """누적 decision log 요약. human_override는 applied 기록이 1건 이상인 결정을 센다."""
+    total = len(records)
+    human_overrides = 0
+    token_values = []
+    skill_counts = []
+    overlap_total = 0
+    for record in records:
+        overrides = record.get("human_override") or []
+        if isinstance(overrides, list) and any(
+            isinstance(o, dict) and o.get("result") == "applied" for o in overrides
+        ):
+            human_overrides += 1
+        estimated = record.get("estimated_tokens")
+        if isinstance(estimated, (int, float)) and not isinstance(estimated, bool):
+            token_values.append(estimated)
+        selected = record.get("selected_skills")
+        if isinstance(selected, list):
+            skill_counts.append(len(selected))
+        overlap = record.get("overlap_removed")
+        if isinstance(overlap, list):
+            overlap_total += len(overlap)
+    return {
+        "total_decisions": total,
+        "human_overrides": human_overrides,
+        "override_rate": round(human_overrides / total, 4) if total else 0.0,
+        "avg_estimated_tokens": round(sum(token_values) / len(token_values), 1) if token_values else 0.0,
+        "avg_skills_selected": round(sum(skill_counts) / len(skill_counts), 2) if skill_counts else 0.0,
+        "overlap_removed_total": overlap_total,
+        "invalid_lines": invalid_lines,
+    }
+
+
+def format_metrics(metrics):
+    lines = [
+        "Router Metrics",
+        "",
+        f"Total Decisions: {metrics['total_decisions']}",
+        f"Human Overrides: {metrics['human_overrides']}",
+        f"Override Rate: {metrics['override_rate'] * 100:.1f}%",
+        f"Avg Estimated Tokens: {metrics['avg_estimated_tokens']:,.1f}",
+        f"Avg Skills Selected: {metrics['avg_skills_selected']}",
+        f"Overlap Removed Total: {metrics['overlap_removed_total']}",
+    ]
+    if metrics.get("invalid_lines"):
+        lines.append(f"Invalid Lines: {metrics['invalid_lines']}")
+    return "\n".join(lines)
+
+
 def build_parser():
     parser = argparse.ArgumentParser(description="Skill Router MVP — diff 기반 검수 스킬 라우팅")
     parser.add_argument("--repo", default=".", help="프로젝트 루트(기본 .)")
@@ -1067,6 +1455,10 @@ def build_parser():
     parser.add_argument("--operator", default="cli", help="오버라이드 기록자")
     parser.add_argument("--now", default=None, help="기록 시각(결정론 재현용, 예: 2026-12-29T07:00:00+09:00)")
     parser.add_argument("--log-file", help="Decision Log JSON 경로")
+    parser.add_argument("--log-jsonl", metavar="PATH",
+                        help="누적 Decision Log JSONL 경로(실행마다 한 줄 append)")
+    parser.add_argument("--metrics", metavar="LOG_JSONL",
+                        help="누적 JSONL decision log 요약 지표 출력")
     parser.add_argument("--registry", help="registry.json 경로(기본 skill_router/registry.json)")
     parser.add_argument("--rtk", choices=["auto", "on", "off"], default="auto", help="RTK 사용 여부")
     parser.add_argument("--json", action="store_true", help="결과 JSON만 출력")
@@ -1079,16 +1471,29 @@ def main(argv=None):
     if not repo.is_dir():
         print(f"오류: --repo 디렉터리가 없습니다: {repo}", file=sys.stderr)
         return 2
+    if args.metrics:
+        metrics_path = Path(args.metrics)
+        if not metrics_path.is_file():
+            print(f"오류: --metrics 파일이 없습니다: {metrics_path}", file=sys.stderr)
+            return 2
+        records, invalid = load_jsonl(metrics_path)
+        metrics = compute_metrics(records, invalid)
+        if args.json:
+            print(json.dumps(metrics, ensure_ascii=False, indent=2, sort_keys=True))
+        else:
+            print(format_metrics(metrics))
+        return 0
+    diff_truncated = False
     if args.diff_file:
         diff_path = Path(args.diff_file)
         if not diff_path.is_file():
             print(f"오류: --diff-file이 없습니다: {diff_path}", file=sys.stderr)
             return 2
-        diff_text = diff_path.read_text(encoding="utf-8", errors="replace")
+        diff_text, diff_truncated = read_diff_file(diff_path)
     else:
         try:
             diff_text, _ = read_git_diff(repo, rev=args.git_diff or None, rtk_mode=args.rtk)
-        except RuntimeError as exc:
+        except (RuntimeError, ValueError) as exc:
             print(f"오류: {exc}", file=sys.stderr)
             return 2
     try:
@@ -1107,15 +1512,24 @@ def main(argv=None):
         return 2
     result = route(repo=repo, diff_text=diff_text, budget=args.budget, overrides=args.override,
                    now=args.now, operator=args.operator, registry=registry,
-                   max_skills=args.max_skills, rtk_mode=args.rtk)
+                   max_skills=args.max_skills, rtk_mode=args.rtk, truncated=diff_truncated)
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
     else:
         print(format_console(result, registry))
         if args.log_file:
             print(f"\nDecision Log: {args.log_file}")
-    if args.log_file:
-        write_log(args.log_file, result)
+        if args.log_jsonl:
+            print(f"Decision Log JSONL: {args.log_jsonl}")
+    for option, writer, path in (("--log-file", write_log, args.log_file),
+                                 ("--log-jsonl", append_jsonl, args.log_jsonl)):
+        if not path:
+            continue
+        try:
+            writer(path, result)
+        except OSError as exc:
+            print(f"오류: {option} 경로에 쓸 수 없습니다: {exc}", file=sys.stderr)
+            return 2
     return 0
 
 

@@ -1,0 +1,340 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://narcionv-dev.github.io/ai-office/schemas/ai-office-v6-result.schema.json",
+  "title": "AI OFFICE Agent Result v6",
+  "description": "AI OFFICE Agent 실행용 Prompt v6의 OUTPUT CONTRACT(=== AI OFFICE AGENT RESULT {{boundary_id}} === ~ === END ... ===) 사이 JSON 객체 하나에 대한 JSON Schema(Draft 2020-12). 모든 key(22개)를 포함해야 하며 해당 내용이 없으면 배열은 [], 문자열·객체는 null로 쓴다. boundary_id·시작/종료 표시·ID 일치·성공 조건 ID 누락·비밀 정보 패턴처럼 JSON Schema만으로 표현할 수 없는 검사는 AI OFFICE 수신 코드가 별도로 수행한다.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "execution_id",
+    "task_id",
+    "packet_id",
+    "agent_id",
+    "provider",
+    "role",
+    "prompt_version",
+    "status",
+    "summary",
+    "criteria_results",
+    "findings",
+    "root_cause",
+    "conflicts",
+    "files_reviewed",
+    "changes",
+    "tests",
+    "risks",
+    "regression_risk",
+    "recommendations",
+    "remaining_issues",
+    "handoff",
+    "confidence"
+  ],
+  "properties": {
+    "execution_id": {
+      "description": "AI OFFICE가 발급한 Execution ID(글자 그대로 유지).",
+      "type": "string",
+      "minLength": 1
+    },
+    "task_id": {
+      "description": "Task ID(글자 그대로 유지).",
+      "type": "string",
+      "minLength": 1
+    },
+    "packet_id": {
+      "description": "Packet ID(글자 그대로 유지).",
+      "type": "string",
+      "minLength": 1
+    },
+    "agent_id": {
+      "description": "작업을 수행한 Agent ID.",
+      "type": "string",
+      "minLength": 1
+    },
+    "provider": {
+      "description": "Agent를 실행한 Provider(예: openai, anthropic).",
+      "type": "string",
+      "minLength": 1
+    },
+    "role": {
+      "description": "수행 역할(7종).",
+      "type": "string",
+      "enum": [
+        "implementation",
+        "testing",
+        "architecture",
+        "ux_review",
+        "qa",
+        "alternative_analysis",
+        "final_review"
+      ]
+    },
+    "prompt_version": {
+      "description": "사용한 Prompt 버전(예: v6).",
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "description": "결과 상태(9종). timeout·canceled는 AI OFFICE만 기록한다.",
+      "type": "string",
+      "enum": [
+        "success",
+        "partial",
+        "failed",
+        "rejected",
+        "waiting_user",
+        "waiting_external",
+        "waiting_auth",
+        "timeout",
+        "canceled"
+      ]
+    },
+    "summary": {
+      "description": "작업 결과 요약.",
+      "type": "string",
+      "minLength": 1
+    },
+    "criteria_results": {
+      "description": "성공 조건별 검증 결과 목록. 없으면 [].",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "result", "evidence"],
+        "properties": {
+          "id": {
+            "description": "성공 조건 ID(예: SC1).",
+            "type": "string",
+            "minLength": 1
+          },
+          "result": {
+            "description": "조건 충족 여부.",
+            "type": "string",
+            "enum": ["met", "unmet", "not_verified"]
+          },
+          "evidence": {
+            "description": "판정 근거(파일, 로그, 출처).",
+            "type": "string"
+          }
+        }
+      }
+    },
+    "findings": {
+      "description": "확인한 사실 목록. 없으면 [].",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["level", "statement", "evidence"],
+        "properties": {
+          "level": {
+            "description": "근거 확실성 등급.",
+            "type": "string",
+            "enum": ["CONFIRMED", "LIKELY", "UNKNOWN"]
+          },
+          "statement": {
+            "description": "확인한 내용.",
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence": {
+            "description": "근거(파일, 로그, 출처).",
+            "type": "string"
+          }
+        }
+      }
+    },
+    "root_cause": {
+      "description": "문제의 근본 원인. 없으면 null.",
+      "type": ["string", "null"]
+    },
+    "conflicts": {
+      "description": "요구 간 또는 이전 결과와의 충돌 목록. 없으면 [].",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "detail"],
+        "properties": {
+          "type": {
+            "description": "충돌 유형.",
+            "type": "string",
+            "enum": ["requirement", "previous_result"]
+          },
+          "detail": {
+            "description": "충돌 내용.",
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "files_reviewed": {
+      "description": "검토한 파일 목록. 없으면 [].",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "changes": {
+      "description": "코드 변경 목록. 없으면 [].",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "reason", "applied", "content", "ref"],
+        "properties": {
+          "file": {
+            "description": "변경 대상 파일 경로.",
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "description": "변경 이유.",
+            "type": "string",
+            "minLength": 1
+          },
+          "applied": {
+            "description": "실제 수정 적용 여부. 수정 권한이 없으면 false.",
+            "type": "boolean"
+          },
+          "content": {
+            "description": "diff/patch 또는 제안 내용. 저장소 ref가 있으면 null 가능.",
+            "type": ["string", "null"]
+          },
+          "ref": {
+            "description": "긴 diff·로그를 저장한 위치. 없으면 null.",
+            "type": ["string", "null"]
+          }
+        }
+      }
+    },
+    "tests": {
+      "description": "테스트 실행·미실행·제안 분류.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["executed", "not_executed", "proposed"],
+      "properties": {
+        "executed": {
+          "description": "실제 실행한 테스트 목록. 없으면 [].",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "result", "evidence"],
+            "properties": {
+              "name": {
+                "description": "테스트 이름.",
+                "type": "string",
+                "minLength": 1
+              },
+              "result": {
+                "description": "테스트 결과.",
+                "type": "string",
+                "enum": ["passed", "failed"]
+              },
+              "evidence": {
+                "description": "실행 근거(명령, 출력, 로그).",
+                "type": "string"
+              }
+            }
+          }
+        },
+        "not_executed": {
+          "description": "실행하지 못한 테스트와 이유 목록. 없으면 [].",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "reason"],
+            "properties": {
+              "name": {
+                "description": "테스트 이름.",
+                "type": "string",
+                "minLength": 1
+              },
+              "reason": {
+                "description": "실행하지 못한 이유.",
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "proposed": {
+          "description": "제안하는 테스트 목록(문자열). 없으면 [].",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "risks": {
+      "description": "남은 위험·영향 목록. 없으면 [].",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "regression_risk": {
+      "description": "회귀 위험 설명. 없으면 null.",
+      "type": ["string", "null"]
+    },
+    "recommendations": {
+      "description": "권장 사항 목록. 없으면 [].",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "remaining_issues": {
+      "description": "남은 문제 목록. 없으면 [].",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "handoff": {
+      "description": "다음 Agent에게 넘길 정보. 없으면 null.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["next_role", "reason", "required_context", "blocking_issue"],
+      "properties": {
+        "next_role": {
+          "description": "다음 역할(role enum 7종 중 하나).",
+          "type": "string",
+          "enum": [
+            "implementation",
+            "testing",
+            "architecture",
+            "ux_review",
+            "qa",
+            "alternative_analysis",
+            "final_review"
+          ]
+        },
+        "reason": {
+          "description": "인계 이유.",
+          "type": "string",
+          "minLength": 1
+        },
+        "required_context": {
+          "description": "다음 Agent가 필요한 문맥 목록. 없으면 [].",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "blocking_issue": {
+          "description": "막고 있는 문제. 없으면 null.",
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "confidence": {
+      "description": "결과 신뢰도(3종). 근거가 부족하면 LOW.",
+      "type": "string",
+      "enum": ["HIGH", "MEDIUM", "LOW"]
+    }
+  }
+}

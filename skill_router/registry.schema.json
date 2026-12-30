@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://narcionv-dev.github.io/ai-office/skill_router/registry.schema.json",
+  "title": "AI OFFICE Skill Registry",
+  "description": "skill_router/registry.json(Skill Registry 1.0.0)의 JSON Schema. 필수 키·타입·허용 값은 skill_router/router.py 상수(FEATURE_WEIGHTS, DOMAIN_ROLES, PRIORITY_RANK, RISK_ALIGN)와 registry.json 실제 데이터에서 가져왔다. skill_id 중복처럼 JSON Schema만으로 표현할 수 없는 규칙은 skill_router/schema_validator.py가 검사한다.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "skill_registry_version",
+    "skills"
+  ],
+  "properties": {
+    "skill_registry_version": {
+      "description": "레지스트리 형식 버전(시맨틱 3단). router.py의 SKILL_REGISTRY_VERSION과 일치시킨다.",
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "updated_at": {
+      "description": "레지스트리 마지막 갱신일(YYYY-MM-DD).",
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "notes": {
+      "description": "레지스트리 운영 메모(자유 텍스트).",
+      "type": "string",
+      "minLength": 1
+    },
+    "skills": {
+      "description": "운영 스킬 목록. 최소 1개.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/skill"
+      }
+    }
+  },
+  "$defs": {
+    "skill": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "skill_id",
+        "domain",
+        "overlap_group",
+        "priority",
+        "supported_paths",
+        "supported_features",
+        "risk_level",
+        "token_cost",
+        "version",
+        "summary"
+      ],
+      "properties": {
+        "skill_id": {
+          "description": "스킬 고유 식별자(레지스트리 내 유일). 소문자·숫자·_·-.",
+          "$ref": "#/$defs/skill_id"
+        },
+        "display_name": {
+          "description": "콘솔·로그 표시용 이름. 없으면 router.py는 skill_id를 쓴다.",
+          "type": "string",
+          "minLength": 1
+        },
+        "domain": {
+          "description": "스킬 도메인. router.py DOMAIN_ROLES 키와 동일한 허용 값.",
+          "type": "string",
+          "enum": [
+            "ANDROID",
+            "UI",
+            "STATE",
+            "NETWORK",
+            "EDGE",
+            "TEST",
+            "DOCS",
+            "PR",
+            "CODE",
+            "WEB",
+            "DEBUG",
+            "RULES",
+            "VERIFY",
+            "SECURITY"
+          ]
+        },
+        "overlap_group": {
+          "description": "같은 검수 범위를 묶는 중복 제거 그룹 키. 같은 그룹의 상위 스킬이 선택되면 나머지는 제외된다.",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+        },
+        "priority": {
+          "description": "동점일 때의 우선순위(router.py PRIORITY_RANK).",
+          "type": "string",
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "supported_paths": {
+          "description": "이 스킬이 검수하는 경로/글롭 패턴 목록(예: app/, *.py, *). 최소 1개.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "supported_features": {
+          "description": "이 스킬이 다루는 diff 특징 목록. router.py FEATURE_WEIGHTS 키만 허용.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/feature"
+          }
+        },
+        "supported_extensions": {
+          "description": "지원 파일 확장자 목록(점 포함 소문자, 예: .kt). 빈 배열 허용.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/extension"
+          }
+        },
+        "risk_level": {
+          "description": "스킬의 위험 등급(router.py RISK_ALIGN).",
+          "type": "string",
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "token_cost": {
+          "description": "이 스킬을 호출할 때 드는 토큰 추정·실측값. 0 이상 정수(bool 불가).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "token_cost_source": {
+          "description": "token_cost의 출처. measured=원문 바이트/4 실측, estimate=보수적 추정.",
+          "type": "string",
+          "enum": [
+            "measured",
+            "estimate"
+          ]
+        },
+        "version": {
+          "description": "스킬 정의 버전(시맨틱 3단).",
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "summary": {
+          "description": "스킬 한 줄 설명(비어 있지 않아야 함).",
+          "type": "string",
+          "minLength": 1
+        },
+        "source": {
+          "description": "스킬 원문 위치 또는 출처 메모.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "skill_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]*$"
+    },
+    "feature": {
+      "type": "string",
+      "enum": [
+        "UI",
+        "STATE",
+        "NETWORK",
+        "WEBVIEW",
+        "FILE_IO",
+        "DATABASE",
+        "CONCURRENCY",
+        "COROUTINE",
+        "FLOW",
+        "LIFECYCLE",
+        "SECURITY",
+        "AUTH",
+        "PARSER",
+        "DOWNLOAD",
+        "CACHE",
+        "BUILD",
+        "CI",
+        "TEST",
+        "DOCUMENTATION",
+        "CONFIG",
+        "DEPENDENCY",
+        "API",
+        "RESOURCE"
+      ]
+    },
+    "extension": {
+      "type": "string",
+      "pattern": "^\\.[A-Za-z0-9][A-Za-z0-9_+-]*$"
+    }
+  }
+}

@@ -26,9 +26,12 @@ AI OFFICE 저장소의 검수·QA 스킬을 **diff 내용·프로젝트 구조·
 ```
 skill_router/
   registry.json        # Skill Registry 1.0.0 — 운영 스킬 12종 메타데이터
+  registry.schema.json # registry.json JSON Schema (Draft 2020-12)
+  schema_validator.py  # registry 스키마 검증기 · CLI (표준 라이브러리만)
   router.py            # 라우터 1.1.0 · CLI 진입점
   tests/test_router.py # 회귀 테스트 24개 (1.0.0)
   tests/test_router_v11.py # v1.1.0 신규 테스트 32개
+  tests/test_schema_validator.py # 스키마·검증기 테스트 31개
   samples/*.diff       # 문서 전용 / UI+Network / Security 샘플 diff
 ```
 
@@ -121,13 +124,20 @@ Skipped 1: overlap_group 1
 
 스킬을 추가·수정하면 `skill_registry_version`을 올린다. 같은 검수 범위의 스킬은 같은 `overlap_group`으로 묶는다(예: `android-code-review-expert` ↔ `android-quality-audit` → `android-review`).
 
+레지스트리를 고친 뒤 스키마(Draft 2020-12)로 검증한다(표준 라이브러리만, 종료 코드 0=유효 · 2=오류).
+
+```bash
+python3 -m skill_router.schema_validator skill_router/registry.json
+python3 skill_router/schema_validator.py skill_router/registry.json --json   # 실패 목록 JSON
+```
+
 ## 7. 회귀 테스트
 
 ```bash
 python3 -m unittest discover -s skill_router/tests -v
 ```
 
-기존 24개(UI·Network·Repository·Worker·Download·Mixed·Docs·Resource·Security·Dependency 10종 + 결정론, 중복 제거, 시크릿 마스킹, 예산 감축 순서, Override, 기존 파일 무변경) + v1.1.0 신규 32개(크기 상한·`truncated`, `-` 리비전 거부·Popen 상한 읽기·timeout 15s, 중복 redact 제거, 주석/리소스 문자열/문서 오탐 방지, `+변경` 중심·순수 삭제·삭제 라인 보안 특징, `--metrics`·`--log-jsonl`·로그 경로 오류). 총 56개. 실패하면 병합하지 않는다.
+기존 24개(UI·Network·Repository·Worker·Download·Mixed·Docs·Resource·Security·Dependency 10종 + 결정론, 중복 제거, 시크릿 마스킹, 예산 감축 순서, Override, 기존 파일 무변경) + v1.1.0 신규 32개(크기 상한·`truncated`, `-` 리비전 거부·Popen 상한 읽기·timeout 15s, 중복 redact 제거, 주석/리소스 문자열/문서 오탐 방지, `+변경` 중심·순수 삭제·삭제 라인 보안 특징, `--metrics`·`--log-jsonl`·로그 경로 오류) + 스키마 검증기 31개(실제 registry 0오류, schema↔router 상수 일치, 필수 키·중복·enum·bool/음수 token_cost·타입·형식·CLI 종료 코드). 총 87개. 실패하면 병합하지 않는다.
 
 ## 8. 누적 지표 (`--metrics`)
 

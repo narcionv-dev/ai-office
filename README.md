@@ -583,4 +583,4 @@ PR 브랜치 추가 커밋·기본 브랜치 커밋 차단·모바일 390px**
 > `tests/setup_browser_libs.py`가 Debian .deb을 `/workspace/.browserlibs/`에 풀어 두고
 > `verify.py`가 `LD_LIBRARY_PATH`로 잡아 씁니다. 일반 PC에서는 필요 없는 단계입니다.
 > GitHub 비인증 한도(시간당 60회)를 다 쓰면 검증 스크립트는 실데이터 대신
-> "한도 초과 안내"가 뜨는지 확인하고 `ai-office-github-ratelimit.png`로 저장합니다.
+> "한도 초과 안내"가 뜨는지 확인하고 `ai-office-github-ratelimit.png`로 저장합니다. > S21 Termux (`s21-task-queue`) 무인 코딩 연동 확인 완료 (2026-12-31).
